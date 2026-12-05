@@ -1,0 +1,41 @@
+# swift-app-sdk
+
+iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・起動の画面を持つ。機能ごとに別のライブラリの product で、それぞれ単独で動く。`*AppGrowStack` の product は、機能を AppGrowStack のサーバーにつなぐ。
+
+[English](README.md)
+
+## 入れ方
+
+```swift
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.11.0")
+```
+
+```swift
+.product(name: "CampaignCore", package: "swift-app-sdk")
+```
+
+## product の一覧
+
+| 機能 | product | 説明 |
+|---|---|---|
+| 計測 | `AnalyticsCore`・`AnalyticsSwiftUI`・`AnalyticsBatchSink`・`AnalyticsTesting` | [docs/analytics.ja.md](docs/analytics.ja.md) |
+| キャンペーン | `CampaignCore`・`CampaignSwiftUI`・`CampaignTesting` | [docs/campaign.ja.md](docs/campaign.ja.md) |
+| リモートの設定 | `ConfigCore`・`ConfigTesting` | [docs/config.ja.md](docs/config.ja.md) |
+| リモートの画面 | `ScreensCore`・`ScreensWebKit`・`ScreensTesting` | [docs/screens.ja.md](docs/screens.ja.md) |
+| 行動の記録 | `SessionsCore`・`SessionsCapture`・`SessionsSwiftUI`・`SessionsTesting` | [docs/sessions.ja.md](docs/sessions.ja.md) |
+| 問い合わせ | `SupportCore`・`SupportSwiftUI` | [docs/support.ja.md](docs/support.ja.md) |
+| リンク | `AppLinks` | [docs/links.ja.md](docs/links.ja.md) |
+| 通知 | `RemoteNotifications` | [docs/notifications.ja.md](docs/notifications.ja.md) |
+| レビューの依頼 | `ReviewCore`・`ReviewSwiftUI` | [docs/review.ja.md](docs/review.ja.md) |
+| サインイン | `Authentication`・`AuthenticationSession`・`AuthenticationUI`・`AuthenticationApple`・`AuthenticationGoogle`・`AuthenticationFirebase` | [docs/auth.ja.md](docs/auth.ja.md) |
+| 起動の画面 | `AppLaunchCore`・`WhatsNewUI` | [docs/launch.ja.md](docs/launch.ja.md) |
+| AppGrowStack のコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`NotificationsAppGrowStack`・`ScreensAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
+
+## 動く環境
+
+- Swift 6.2
+- iOS 17・macOS 14
+
+## ライセンス
+
+MIT。[LICENSE](LICENSE) を見る。変更は [CHANGELOG.md](CHANGELOG.md)。

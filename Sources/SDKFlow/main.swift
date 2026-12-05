@@ -1,0 +1,316 @@
+import AppGrowStackCore
+import CampaignCore
+import ConfigAppGrowStack
+import ConfigCore
+import ConfigTesting
+import Foundation
+import SessionsAppGrowStack
+import SessionsCore
+import SessionsTesting
+
+struct FlowError: Error {
+    let code: String
+    let message: String
+}
+
+final class Env: @unchecked Sendable {
+    let lock = NSLock()
+    let clock = FakeSessionClock(1_795_230_000_000)
+    var answers: [(status: Int, body: String, headers: [String: String])] = []
+    var requests: [J] = []
+    var records: [J] = []
+    let stackStorage = MemoryAppGrowStackStorage()
+    let configStorage = MemoryConfigStorage()
+    let sessionStore = InMemorySessionStateStore()
+
+    var now: Date { Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000) }
+
+    func record(_ name: String, _ params: J) {
+        lock.withLock { records.append(.object(["name": .string(name), "params": params])) }
+    }
+
+    var state: J {
+        lock.withLock {
+            .object(["now_ms": .int(clock.nowMs()), "requests": .array(requests), "records": .array(records),
+                     "answers_left": .int(answers.count)])
+        }
+    }
+
+    func stack(firstSeenMs: Int?) -> AppGrowStack {
+        AppGrowStack(
+            publicKey: "pk_flow",
+            environment: .staging,
+            installID: "flow-install",
+            firstSeenAt: firstSeenMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+            app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", channel: .debug, lang: "ja", region: "JP"),
+            storage: stackStorage,
+            deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "flow-device"),
+            http: FakeHTTP(env: self),
+            segmentStore: MemoryAppGrowStackSegmentStore(),
+            now: { [clock] in Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000) }
+        )
+    }
+}
+
+struct FakeHTTP: AppGrowStackHTTP {
+    let env: Env
+
+    struct Offline: Error {}
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var entry: [String: J] = [
+            "method": .string(request.httpMethod ?? "GET"),
+            "path": .string(request.url?.path() ?? "")
+        ]
+        var headers: [String: J] = [:]
+        for name in ["If-None-Match", "Content-Type"] {
+            if let value = request.value(forHTTPHeaderField: name) { headers[name] = .string(value) }
+        }
+        entry["headers"] = .object(headers)
+        if let body = request.httpBody { entry["body"] = .string(String(decoding: body, as: UTF8.self)) }
+        let answer: (status: Int, body: String, headers: [String: String])? = env.lock.withLock {
+            env.requests.append(.object(entry))
+            return env.answers.isEmpty ? nil : env.answers.removeFirst()
+        }
+        guard let answer, answer.status != 0 else { throw Offline() }
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+        return (Data(answer.body.utf8), response)
+    }
+}
+
+@MainActor
+protocol Store: AnyObject {
+    var name: String { get }
+    var operations: [String] { get }
+    var state: J { get }
+    func run(_ op: String, _ args: J) async throws
+}
+
+@MainActor
+final class EnvStore: Store {
+    let env: Env
+    init(env: Env) { self.env = env }
+    let name = "env"
+    let operations = ["answer", "clock", "advance", "clear"]
+    var state: J { env.state }
+
+    func run(_ op: String, _ args: J) async throws {
+        switch op {
+        case "answer":
+            let status = args["status"]?.int ?? 200
+            let body = args["body"].map { $0.string ?? $0.text } ?? ""
+            let headers = (args["headers"]?.object ?? [:]).compactMapValues(\.string)
+            env.lock.withLock { env.answers.append((status, body, headers)) }
+        case "clock":
+            guard let ms = args["now_ms"]?.int else { throw FlowError(code: "bad_args", message: "now_ms") }
+            env.clock.set(ms)
+        case "advance":
+            env.clock.advance(ms: args["ms"]?.int ?? 0)
+        case "clear":
+            env.lock.withLock { env.requests = []; env.records = [] }
+        default:
+            throw FlowError(code: "unknown_op", message: op)
+        }
+    }
+}
+
+@MainActor
+final class ConfigStore: Store {
+    let env: Env
+    var config: AppConfig?
+    var lastRead: J = .null
+    var lastRefresh: J = .null
+    init(env: Env) { self.env = env }
+    let name = "config"
+    let operations = ["launch", "refresh", "read"]
+
+    var state: J {
+        var stored: J = .null
+        if let data = env.configStorage.setData {
+            stored = .object(["etag": env.configStorage.etag.map(J.string) ?? .null,
+                              "version": J.parse(data)?["version"] ?? .null])
+        }
+        return .object(["stored": stored, "set_version": .int(config?.session.setVersion ?? 0),
+                        "last_read": lastRead, "last_refresh": lastRefresh])
+    }
+
+    func run(_ op: String, _ args: J) async throws {
+        switch op {
+        case "launch":
+            let stack = env.stack(firstSeenMs: args["first_seen_ms"]?.int)
+            let bundled = args["bundled"].flatMap { $0 == .null ? nil : BundledConfigSetSource(data: $0.data) }
+            let fallback: (any ConfigSetSource)? = args["fallback"]?.bool == true ? bundled : nil
+            let env = self.env
+            config = AppConfig(
+                source: stack.configSource(fallback: fallback),
+                storage: env.configStorage,
+                bundled: bundled,
+                context: stack.configContext,
+                assignment: ConfigAssignment(id: stack.installID, source: .installID),
+                now: env.now,
+                record: { event in env.record(event.name, .object(event.parameters.mapValues { J.parse($0.data()) ?? .null })) }
+            )
+            lastRead = .null
+            lastRefresh = .null
+        case "refresh":
+            let config = try require()
+            lastRefresh = .object(["saved": .bool(await config.refresh())])
+        case "read":
+            let config = try require()
+            guard let key = args["key"]?.string, let type = args["type"]?.string.flatMap(ConfigFlagType.init(rawValue:)) else {
+                throw FlowError(code: "bad_args", message: "key and type")
+            }
+            let fallback = ConfigJSON.parse(args["default"]?.data ?? Data("null".utf8)) ?? .null
+            let read = config.read(key, as: type, default: fallback)
+            lastRead = .object(["key": .string(key), "value": J.parse(read.value.data()) ?? .null,
+                                "source": .string(read.source.rawValue), "variant": read.variant.map(J.string) ?? .null])
+        default:
+            throw FlowError(code: "unknown_op", message: op)
+        }
+    }
+
+    private func require() throws -> AppConfig {
+        guard let config else { throw FlowError(code: "op_failed", message: "launch first") }
+        return config
+    }
+}
+
+@MainActor
+final class BundledStore: Store {
+    var lastEtag: J = .null
+    let name = "bundled"
+    let operations = ["etag"]
+    var state: J { .object(["etag": lastEtag]) }
+
+    func run(_ op: String, _ args: J) async throws {
+        guard op == "etag" else { throw FlowError(code: "unknown_op", message: op) }
+        let data = Data((args["text"]?.string ?? "").utf8)
+        switch args["kind"]?.string {
+        case "config": lastEtag = .string(BundledConfigSetSource(data: data).etag)
+        case "campaign": lastEtag = BundledCampaignSetFetcher(data: data).etag.map(J.string) ?? .null
+        default: throw FlowError(code: "bad_args", message: "kind")
+        }
+    }
+}
+
+@MainActor
+final class SessionsStore: Store {
+    let env: Env
+    var sessions: AppSessions?
+    init(env: Env) { self.env = env }
+    let name = "sessions"
+    let operations = ["launch", "screen", "observe", "background", "foreground", "flush"]
+    var state: J {
+        .object(["session_id": sessions?.currentSessionID.map(J.string) ?? .null,
+                 "waiting_batches": .int(sessions?.waitingBatches ?? 0)])
+    }
+
+    func run(_ op: String, _ args: J) async throws {
+        switch op {
+        case "launch":
+            let stack = env.stack(firstSeenMs: nil)
+            let device = args["device"] ?? .object([:])
+            let info = SessionDeviceInfo(
+                installID: nil, uid: device["uid"]?.string,
+                platform: SessionPlatform(rawValue: device["platform"]?.string ?? "ios") ?? .ios,
+                appVersion: device["app_version"]?.string ?? "2.0.0", build: device["build"]?.string ?? "200",
+                channel: device["channel"]?.string ?? "debug", lang: device["lang"]?.string ?? "ja",
+                region: device["region"]?.string ?? "JP", timeZone: device["time_zone"]?.string ?? "UTC",
+                osVersion: device["os_version"]?.string ?? "1.0", deviceModel: device["device_model"]?.string ?? "flow",
+                screen: SessionDevice.Screen(w: Double(device["screen"]?["w"]?.int ?? 390), h: Double(device["screen"]?["h"]?.int ?? 844),
+                                             scale: Double(device["screen"]?["scale"]?.int ?? 3))
+            )
+            let recorder = AppSessions(sink: stack.sessionSink(), deviceInfo: { info }, store: env.sessionStore,
+                                       clock: env.clock, ids: SequenceSessionIDs())
+            sessions = recorder
+            recorder.start()
+        case "screen":
+            try require().screen(args["name"]?.string ?? "")
+        case "observe":
+            var props: [String: SessionValue?] = [:]
+            for (key, value) in args["props"]?.object ?? [:] {
+                switch value {
+                case .string(let s): props[key] = .string(s)
+                case .int(let i): props[key] = .int(i)
+                case .double(let d): props[key] = .double(d)
+                case .bool(let b): props[key] = .bool(b)
+                default: props[key] = .some(nil)
+                }
+            }
+            try require().observe(args["name"]?.string ?? "", props)
+        case "background":
+            try require().enterBackground()
+        case "foreground":
+            try require().enterForeground()
+        case "flush":
+            try await require().flush()
+        default:
+            throw FlowError(code: "unknown_op", message: op)
+        }
+    }
+
+    private func require() throws -> AppSessions {
+        guard let sessions else { throw FlowError(code: "op_failed", message: "launch first") }
+        return sessions
+    }
+}
+
+@MainActor
+func serve() async {
+    let env = Env()
+    let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env)]
+    func write(_ value: J) {
+        FileHandle.standardOutput.write(Data((value.text + "\n").utf8))
+    }
+    func store(_ request: J) throws -> any Store {
+        guard let name = request["store"]?.string, let store = stores.first(where: { $0.name == name }) else {
+            throw FlowError(code: "unknown_store", message: request["store"]?.string ?? "")
+        }
+        return store
+    }
+    write(.object(["ready": .bool(true), "protocol": .int(1)]))
+    let lines = AsyncStream<String> { continuation in
+        Thread.detachNewThread {
+            while let line = readLine() { continuation.yield(line) }
+            continuation.finish()
+        }
+    }
+    for await line in lines {
+        guard let request = J.parse(Data(line.utf8)), let id = request["id"] else {
+            write(.object(["id": .null, "ok": .bool(false), "error": .object(["code": .string("bad_request"), "message": .string(line)])]))
+            continue
+        }
+        do {
+            let result: J
+            switch request["cmd"]?.string {
+            case "ls":
+                result = .object(["protocol": .int(1), "stores": .array(stores.map { store in
+                    .object(["name": .string(store.name), "state": store.state,
+                             "operations": .array(store.operations.map { .object(["name": .string($0), "input": .object([:])]) })])
+                })])
+            case "get":
+                let store = try store(request)
+                result = .object(["name": .string(store.name), "state": store.state])
+            case "do":
+                let store = try store(request)
+                guard let op = request["op"]?.string else { throw FlowError(code: "bad_request", message: "op") }
+                guard store.operations.contains(op) else { throw FlowError(code: "unknown_op", message: op) }
+                try await store.run(op, request["args"] ?? .object([:]))
+                for _ in 0..<20 { await Task.yield() }
+                result = .object(["name": .string(store.name), "state": store.state])
+            case "quit":
+                write(.object(["id": id, "ok": .bool(true), "result": .object([:])]))
+                return
+            default:
+                throw FlowError(code: "bad_request", message: request["cmd"]?.string ?? "")
+            }
+            write(.object(["id": id, "ok": .bool(true), "result": result]))
+        } catch let error as FlowError {
+            write(.object(["id": id, "ok": .bool(false), "error": .object(["code": .string(error.code), "message": .string(error.message)])]))
+        } catch {
+            write(.object(["id": id, "ok": .bool(false), "error": .object(["code": .string("op_failed"), "message": .string("\(error)")])]))
+        }
+    }
+}
+
+await serve()

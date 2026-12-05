@@ -1,0 +1,69 @@
+#if canImport(UIKit)
+import ScreensCore
+import UIKit
+import WebKit
+
+@MainActor
+final class RemoteScreenViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
+    let run: RemoteScreenRun
+    private let webView: WKWebView
+    private let closeButton = UIButton(type: .system)
+
+    init(run: RemoteScreenRun, webView: WKWebView) {
+        self.run = run
+        self.webView = webView
+        super.init(nibName: nil, bundle: nil)
+        let spec = run.request.screen
+        switch spec.kind {
+        case .paywall, .fullscreen:
+            modalPresentationStyle = .fullScreen
+        case .sheet:
+            modalPresentationStyle = .pageSheet
+            sheetPresentationController?.detents = [.medium(), .large()]
+            sheetPresentationController?.prefersGrabberVisible = spec.swipeToClose
+        case .modal:
+            modalPresentationStyle = .formSheet
+            sheetPresentationController?.detents = [.medium()]
+        case .card, .banner:
+            modalPresentationStyle = .pageSheet
+        }
+        isModalInPresentation = !spec.swipeToClose
+        presentationController?.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "xmark.circle.fill")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 28, weight: .regular)
+        configuration.baseForegroundColor = .secondaryLabel
+        closeButton.configuration = configuration
+        closeButton.accessibilityLabel = String(localized: "Close")
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
+        closeButton.addAction(UIAction { [weak self] _ in self?.run.nativeClose(.closeButton) }, for: .primaryActionTriggered)
+        view.addSubview(closeButton)
+        NSLayoutConstraint.activate([
+            closeButton.widthAnchor.constraint(equalToConstant: 44),
+            closeButton.heightAnchor.constraint(equalToConstant: 44),
+            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            closeButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -4),
+        ])
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        run.nativeClose(.swipe)
+    }
+}
+#endif

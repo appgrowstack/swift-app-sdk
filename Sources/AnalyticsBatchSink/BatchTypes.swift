@@ -1,0 +1,127 @@
+import AnalyticsCore
+import Foundation
+
+public struct EnvelopeContext: Sendable, Equatable {
+
+    public var installID: String
+    public var appVersion: String
+    public var build: String
+    public var channel: BuildChannel
+    public var lang: String
+    public var region: String
+
+    public init(installID: String, appVersion: String, build: String, channel: BuildChannel, lang: String, region: String) {
+        self.installID = installID
+        self.appVersion = appVersion
+        self.build = build
+        self.channel = channel
+        self.lang = lang
+        self.region = region
+    }
+
+    public static func current(
+        defaults: UserDefaults = .standard,
+        bundle: Bundle = .main,
+        locale: Locale = .current
+    ) -> EnvelopeContext {
+        let info = bundle.infoDictionary ?? [:]
+        return EnvelopeContext(
+            installID: InstallID.current(defaults: defaults),
+            appVersion: info["CFBundleShortVersionString"] as? String ?? "",
+            build: info["CFBundleVersion"] as? String ?? "",
+            channel: .current,
+            lang: languageTag(of: locale),
+            region: locale.region?.identifier ?? ""
+        )
+    }
+}
+
+extension EnvelopeContext {
+
+    public static func languageTag(of locale: Locale) -> String {
+        guard let code = locale.language.languageCode?.identifier else { return "" }
+        guard let script = locale.language.script?.identifier else { return code }
+        let usual = Locale.Language(identifier: code).script?.identifier
+        guard code == "zh" || script != usual else { return code }
+        return "\(code)-\(script)"
+    }
+}
+
+public struct BatchTransport: Sendable {
+
+    let perform: @Sendable (URLRequest) async throws -> HTTPURLResponse
+
+    public init(_ perform: @escaping @Sendable (URLRequest) async throws -> HTTPURLResponse) {
+        self.perform = perform
+    }
+
+    public static let urlSession = BatchTransport { request in
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return http
+    }
+}
+
+enum BatchOutcome: Sendable, Equatable {
+    case delivered
+    case rejected
+    case retryLater(after: Duration?)
+
+    init(status: Int, retryAfter: String?) {
+        switch status {
+        case 200..<300:
+            self = .delivered
+        case 401, 403, 408, 429, 500..<600:
+            self = .retryLater(after: retryAfter.flatMap(Int.init).map { .seconds(max(0, $0)) })
+        default:
+            self = .rejected
+        }
+    }
+}
+
+public struct BatchPolicy: Sendable, Equatable {
+
+    public var maxEvents: Int
+
+    public var maxBytes: Int
+
+    public var capacity: Int
+
+    public var flushThreshold: Int
+
+    public var minimumInterval: Duration
+
+    public init(
+        maxEvents: Int = 100,
+        maxBytes: Int = 65_536,
+        capacity: Int = 500,
+        flushThreshold: Int = 100,
+        minimumInterval: Duration = .seconds(60)
+    ) {
+        self.maxEvents = maxEvents
+        self.maxBytes = maxBytes
+        self.capacity = capacity
+        self.flushThreshold = flushThreshold
+        self.minimumInterval = minimumInterval
+    }
+
+    public static let standard = BatchPolicy()
+}
+
+public struct FlushReport: Sendable, Equatable {
+
+    public enum Status: Sendable, Equatable {
+        case emptied
+        case throttled(until: Date)
+        case busy
+        case deferred(until: Date)
+    }
+
+    public let status: Status
+
+    public let delivered: Int
+
+    public let discarded: Int
+
+    public let remaining: Int
+}

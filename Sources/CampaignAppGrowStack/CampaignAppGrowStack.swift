@@ -1,0 +1,44 @@
+import AppGrowStackCore
+import CampaignCore
+import Foundation
+
+public struct AppGrowStackCampaignSetFetcher: CampaignSetFetching {
+    let stack: AppGrowStack
+    let fallback: (any CampaignSetFetching)?
+
+    public func fetch(etag: String?) async throws -> CampaignFetchResult {
+        do {
+            return try await fromServer(etag: etag)
+        } catch {
+            guard etag == nil, let fallback else { throw error }
+            return try await fallback.fetch(etag: nil)
+        }
+    }
+
+    private func fromServer(etag: String?) async throws -> CampaignFetchResult {
+        var request = stack.request("GET", "/v1/campaigns/sets/\(stack.publicKey)", sdk: CampaignSDK.name, version: CampaignSDK.version)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 10
+        request.setValue(nil, forHTTPHeaderField: "Authorization")
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await stack.send(request)
+        switch response.statusCode {
+        case 200: return .fetched(data, etag: response.value(forHTTPHeaderField: "ETag"))
+        case 304: return .notModified
+        default: throw CampaignSetFetchFailure(status: response.statusCode)
+        }
+    }
+}
+
+extension AppGrowStack {
+    public var campaignContext: CampaignContext {
+        CampaignContext(
+            platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel.rawValue,
+            lang: app.lang, region: app.region ?? "", firstSeenAt: firstSeenAt
+        )
+    }
+
+    public func campaignSource(fallback: (any CampaignSetFetching)? = nil) -> AppGrowStackCampaignSetFetcher {
+        AppGrowStackCampaignSetFetcher(stack: self, fallback: fallback)
+    }
+}

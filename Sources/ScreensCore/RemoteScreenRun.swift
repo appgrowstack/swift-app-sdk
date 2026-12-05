@@ -1,0 +1,292 @@
+import Foundation
+
+public protocol RemoteScreenClock: Sendable {
+    func nowMs() -> Int
+    func sleep(ms: Int) async
+}
+
+public struct SystemRemoteScreenClock: RemoteScreenClock {
+    private static let origin = ContinuousClock.now
+
+    public init() {}
+
+    public func nowMs() -> Int {
+        let elapsed = ContinuousClock.now - Self.origin
+        return Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+    }
+
+    public func sleep(ms: Int) async {
+        try? await Task.sleep(for: .milliseconds(max(0, ms)))
+    }
+}
+
+public struct RemoteScreenTimings: Sendable, Hashable {
+    public var registeredAtMs: Int
+    public var preparedAtMs: Int?
+    public var webViewAtMs: Int?
+    public var pageAtMs: Int?
+    public var bridgeAtMs: Int?
+    public var readyAtMs: Int?
+    public var warm = false
+
+    public init(registeredAtMs: Int) {
+        self.registeredAtMs = registeredAtMs
+    }
+
+    private func since(_ at: Int?) -> ScreenJSON {
+        at.map { .int(max(0, $0 - registeredAtMs)) } ?? .null
+    }
+
+    public var props: [(String, ScreenJSON)] {
+        [("prepare_ms", since(preparedAtMs)), ("webview_ms", since(webViewAtMs)), ("page_ms", since(pageAtMs)),
+         ("bridge_ms", since(bridgeAtMs)), ("ready_ms", since(readyAtMs)), ("warm", .bool(warm))]
+    }
+
+    public func applied(to event: RemoteScreenEvent) -> RemoteScreenEvent {
+        guard event.name == "screen_shown" else { return event }
+        var props = event.props
+        for (key, value) in self.props { props[key] = value }
+        return RemoteScreenEvent(name: event.name, props: props)
+    }
+}
+
+public struct RemoteScreenOrigin: Sendable, Hashable {
+    public var isMainFrame: Bool
+    public var scheme: String
+    public var host: String
+
+    public init(isMainFrame: Bool, scheme: String, host: String) {
+        self.isMainFrame = isMainFrame
+        self.scheme = scheme
+        self.host = host
+    }
+
+    public static let scheme = "ags-screen"
+
+    public func accepts(sha256: String) -> Bool {
+        isMainFrame && scheme == Self.scheme && host == sha256
+    }
+}
+
+@MainActor
+public protocol RemoteScreenSurface: AnyObject {
+    var isWarm: Bool { get }
+    func start(_ run: RemoteScreenRun)
+    func deliver(_ reply: String)
+    func tearDown()
+}
+
+public struct RemoteScreenPlatform: Sendable {
+    public var openURL: @MainActor @Sendable (URL) -> Void
+    public var haptic: @MainActor @Sendable (RemoteScreenHaptic) -> Void
+
+    public init(openURL: @escaping @MainActor @Sendable (URL) -> Void = { _ in },
+                haptic: @escaping @MainActor @Sendable (RemoteScreenHaptic) -> Void = { _ in }) {
+        self.openURL = openURL
+        self.haptic = haptic
+    }
+}
+
+@MainActor
+public final class RemoteScreenRun {
+    public enum LoadOutcome: Sendable, Hashable { case ready(height: Double?), failed }
+
+    public let request: RemoteScreenRequest
+    public private(set) var timings: RemoteScreenTimings
+    public private(set) var readyHeight: Double?
+    public var onEnd: ((RemoteScreenCloseHow) -> Void)?
+    public var surface: (any RemoteScreenSurface)?
+
+    private var machine: RemoteScreenHostMachine
+    private var paywall: RemoteScreenPaywallRecorder
+    private let purchasing: (any RemoteScreenPurchasing)?
+    private let actions: [String: RemoteScreenAppAction]
+    private let platform: RemoteScreenPlatform
+    private let clock: any RemoteScreenClock
+    private let startedAtMs: Int
+    private let record: @Sendable (RemoteScreenEvent) -> Void
+    private var outcome: LoadOutcome?
+    private var waiting: CheckedContinuation<LoadOutcome, Never>?
+    private var restored = false
+
+    public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any RemoteScreenPurchasing)?,
+                actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
+                timings: RemoteScreenTimings, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+        self.request = request
+        self.purchasing = purchasing
+        self.actions = actions
+        self.platform = platform
+        self.clock = clock
+        self.timings = timings
+        self.record = record
+        startedAtMs = clock.nowMs()
+        machine = RemoteScreenHostMachine(setup: setup)
+        paywall = RemoteScreenPaywallRecorder(plan: setup.plan)
+    }
+
+    public var phase: RemoteScreenHostPhase { machine.state.phase }
+
+    private var now: Int { max(0, clock.nowMs() - startedAtMs) }
+
+    public func load(on surface: any RemoteScreenSurface, webViewAtMs: Int) async -> LoadOutcome {
+        self.surface = surface
+        timings.webViewAtMs = webViewAtMs
+        timings.warm = surface.isWarm
+        surface.start(self)
+        let timer = Task { @MainActor [weak self, clock, startedAtMs] in
+            await clock.sleep(ms: RemoteScreenHostRules.readyTimeoutMs - max(0, clock.nowMs() - startedAtMs))
+            guard let self, !Task.isCancelled else { return }
+            self.handle(self.machine.step(.tick(atMs: max(self.now, RemoteScreenHostRules.readyTimeoutMs))))
+        }
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<LoadOutcome, Never>) in
+            if let outcome { continuation.resume(returning: outcome) } else { waiting = continuation }
+        }
+        timer.cancel()
+        return result
+    }
+
+    public func receive(_ text: String, from origin: RemoteScreenOrigin) {
+        guard origin.accepts(sha256: request.screen.sha256) else { return }
+        if timings.bridgeAtMs == nil { timings.bridgeAtMs = clock.nowMs() }
+        handle(machine.step(.message(atMs: now, text)))
+    }
+
+    public func pageLoaded() {
+        if timings.pageAtMs == nil { timings.pageAtMs = clock.nowMs() }
+    }
+
+    public func broken() {
+        handle(machine.fail(.bridgeError))
+    }
+
+    public func nativeClose(_ how: RemoteScreenCloseHow) {
+        handle(machine.step(.nativeClose(atMs: now, how: how)))
+    }
+
+    public func markShown() {
+        paywall.shown(at: Date()).forEach(record)
+    }
+
+    public func tearDown() {
+        surface?.tearDown()
+        surface = nil
+        resolve(.failed)
+    }
+
+    private func resolve(_ value: LoadOutcome) {
+        guard outcome == nil else { return }
+        outcome = value
+        waiting?.resume(returning: value)
+        waiting = nil
+    }
+
+    private func handle(_ step: RemoteScreenHostStep) {
+        if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
+            timings.readyAtMs = clock.nowMs()
+        }
+        for event in step.events { record(timings.applied(to: event)) }
+        if let reply = step.reply { surface?.deliver(reply) }
+        for effect in step.effects { perform(effect) }
+        if let call = step.waiting { Task { @MainActor in await self.answer(call) } }
+    }
+
+    private func answer(_ call: RemoteScreenStoreCall) async {
+        let answer: RemoteScreenStoreAnswer
+        switch call {
+        case .purchase(_, let packageID):
+            let product = machine.setup.products.first { $0.packageID == packageID }
+            guard let purchasing, let offering = request.offering, let product else {
+                answer = .purchase(.failed)
+                break
+            }
+            paywall.purchaseTapped(product, at: Date()).forEach(record)
+            let result = await purchasing.purchase(packageID: packageID, offering: offering)
+            paywall.purchaseResult(product, result, at: Date()).forEach(record)
+            answer = .purchase(result)
+        case .restore:
+            let result = await purchasing?.restore() ?? .failed
+            restored = result == .restored
+            answer = .restore(result)
+        }
+        handle(machine.settle(call, answer, at: now))
+    }
+
+    private func perform(_ effect: RemoteScreenHostEffect) {
+        switch effect {
+        case .show(let height):
+            readyHeight = height
+            resolve(.ready(height: height))
+        case .fallback:
+            resolve(.failed)
+        case .close(let how):
+            paywall.closed(how, restored: restored, at: Date()).forEach(record)
+            onEnd?(how)
+        case .purchase, .restore:
+            break
+        case .action(let name, let args):
+            if let action = actions[name] { Task { @MainActor in await action.run(args) } }
+        case .openURL(let text):
+            if let url = URL(string: text) { platform.openURL(url) }
+        case .haptic(let kind):
+            platform.haptic(kind)
+        }
+    }
+}
+
+@MainActor
+public final class RemoteScreenOpener {
+    public let bundles: RemoteScreenBundles
+    private let purchasing: (any RemoteScreenPurchasing)?
+    private let actions: [String: RemoteScreenAppAction]
+    private let urlHosts: Set<String>
+    private let lang: String
+    private let region: String
+    private let platform: RemoteScreenPlatform
+    public let clock: any RemoteScreenClock
+    private let record: @Sendable (RemoteScreenEvent) -> Void
+
+    public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
+                urlHosts: Set<String> = [], lang: String, region: String, platform: RemoteScreenPlatform = .init(),
+                clock: any RemoteScreenClock = SystemRemoteScreenClock(), record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+        self.bundles = bundles
+        self.purchasing = purchasing
+        self.actions = Dictionary(actions.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
+        self.urlHosts = urlHosts
+        self.lang = lang
+        self.region = region
+        self.platform = platform
+        self.clock = clock
+        self.record = record
+    }
+
+    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil,
+                     surface makeSurface: (RemoteScreenRequest, Data) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
+        let registered = registeredAtMs ?? clock.nowMs()
+        var screens = request.screens
+        screens[request.screen.id] = request.screen
+        let products = if let purchasing, let offering = request.offering { await purchasing.products(offering: offering) } else { [RemoteScreenProduct]() }
+        var tried: Set<String> = []
+        var next = request.screen.id
+        while next != "app", tried.insert(next).inserted, let spec = screens[next] {
+            next = spec.fallback.text
+            let stored = await bundles.stored(sha256: spec.sha256)
+            if let reason = RemoteScreenSelection.failure(spec, stored: stored.hash) {
+                record(.failed(screen: spec.id, reason: reason))
+                continue
+            }
+            guard case .ready(let data) = stored else { continue }
+            var timings = RemoteScreenTimings(registeredAtMs: registered)
+            timings.preparedAtMs = clock.nowMs()
+            let shown = request.with(screen: spec)
+            let setup = RemoteScreenHostSetup(
+                plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
+                products: products, screenFacts: spec.facts, facts: request.facts)
+            let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, actions: actions, platform: platform,
+                                      clock: clock, timings: timings, record: record)
+            let surface = makeSurface(shown, data)
+            if case .ready = await run.load(on: surface, webViewAtMs: clock.nowMs()) { return run }
+            run.tearDown()
+        }
+        return nil
+    }
+}

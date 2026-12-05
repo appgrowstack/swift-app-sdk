@@ -1,0 +1,160 @@
+import Foundation
+import ScreensCore
+import ScreensTesting
+import Testing
+
+private let pageA = Data("<html>a</html>".utf8)
+private let pageB = Data("<html>b</html>".utf8)
+private let hashA = RemoteScreenBundles.sha256(pageA)
+private let hashB = RemoteScreenBundles.sha256(pageB)
+
+private func screen(_ id: String, _ sha: String, fallback: String = "app", minHost: String = "0.1.0") -> RemoteScreenSpec {
+    RemoteScreenSpec(id: id, sha256: sha, kind: .paywall, minHost: ["ios": minHost], fallback: RemoteScreenFallback(fallback)!)
+}
+
+@MainActor
+private struct Harness {
+    let clock = ManualRemoteScreenClock(nowMs: 1000)
+    let sink = RecordingRemoteScreenSink()
+    let opener: RemoteScreenOpener
+
+    init(stored: [String: Data] = [hashA: pageA, hashB: pageB]) {
+        let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
+        opener = RemoteScreenOpener(bundles: bundles, purchasing: nil, lang: "ja", region: "JP", clock: clock, record: sink.record)
+    }
+
+    func request() -> RemoteScreenRequest {
+        let a = screen("a", hashA, fallback: "b")
+        let b = screen("b", hashB)
+        return RemoteScreenRequest(screen: a, screens: ["a": a, "b": b], placement: "paywall_main", campaign: "c1")
+    }
+
+    func open(_ behaviors: [String: FakeRemoteScreenSurface.Behavior], registeredAtMs: Int? = nil,
+              made: ((FakeRemoteScreenSurface) -> Void)? = nil) async -> RemoteScreenRun? {
+        await opener.open(request(), registeredAtMs: registeredAtMs) { shown, _ in
+            let surface = FakeRemoteScreenSurface(behaviors[shown.screen.id] ?? .silent, warm: shown.screen.id == "a", clock: clock, stepMs: 10)
+            made?(surface)
+            return surface
+        }
+    }
+
+    func failures() -> [String] {
+        sink.events.filter { $0.name == "screen_failed" }.map { "\($0.props["screen"]?.string ?? ""):\($0.props["reason"]?.string ?? "")" }
+    }
+
+    func shown() -> RemoteScreenEvent? { sink.events.first { $0.name == "screen_shown" } }
+}
+
+@MainActor
+struct RemoteScreenRunTests {
+    @Test func readyShowsTheFirstScreen() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        #expect(run.request.screen.id == "a")
+        #expect(run.phase == .shown)
+        #expect(harness.failures().isEmpty)
+    }
+
+    @Test func aSilentScreenTimesOutAndFallsBack() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.open(["a": .silent, "b": .ready(height: nil)]))
+        #expect(run.request.screen.id == "b")
+        #expect(harness.failures() == ["a:timeout"])
+    }
+
+    @Test func aBrokenPageFallsBackAndEveryFailureEndsInTheApp() async {
+        let harness = Harness()
+        var surfaces: [FakeRemoteScreenSurface] = []
+        let run = await harness.open(["a": .broken, "b": .broken]) { surfaces.append($0) }
+        #expect(run == nil)
+        #expect(harness.failures() == ["a:bridge_error", "b:bridge_error"])
+        #expect(surfaces.map(\.tornDown) == [true, true])
+    }
+
+    @Test func aMessageFromAnotherOriginIsIgnored() async throws {
+        let harness = Harness()
+        let other = RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: hashB)
+        let run = try #require(await harness.open(["a": .readyFrom(other), "b": .ready(height: nil)]))
+        #expect(run.request.screen.id == "b")
+        #expect(harness.failures() == ["a:timeout"])
+    }
+
+    @Test func aSubFrameIsIgnored() {
+        let origin = RemoteScreenOrigin(isMainFrame: false, scheme: RemoteScreenOrigin.scheme, host: hashA)
+        #expect(!origin.accepts(sha256: hashA))
+        #expect(RemoteScreenOrigin(isMainFrame: true, scheme: "https", host: hashA).accepts(sha256: hashA) == false)
+        #expect(RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: hashA).accepts(sha256: hashA))
+    }
+
+    @Test func aMissingBundleIsSkippedBeforeAnyWebView() async throws {
+        let harness = Harness(stored: [hashB: pageB])
+        var made: [String] = []
+        let run = try #require(await harness.open(["b": .ready(height: nil)]) { made.append($0.run?.request.screen.id ?? "?") })
+        #expect(run.request.screen.id == "b")
+        #expect(harness.failures() == ["a:bundle_missing"])
+        #expect(made.count == 1)
+    }
+
+    @Test func aChangedBundleIsAHashMismatch() async {
+        let harness = Harness(stored: [hashA: pageB])
+        let run = await harness.open(["a": .ready(height: nil)])
+        #expect(run == nil)
+        #expect(harness.failures() == ["a:hash_mismatch", "b:bundle_missing"])
+    }
+
+    @Test func aHostTooOldIsSkipped() async {
+        let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore([hashA: pageA]))
+        let sink = RecordingRemoteScreenSink()
+        let opener = RemoteScreenOpener(bundles: bundles, purchasing: nil, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
+                                        record: sink.record)
+        let a = screen("a", hashA, minHost: "99.0.0")
+        let run = await opener.open(RemoteScreenRequest(screen: a, placement: "p")) { _, _ in FakeRemoteScreenSurface(.ready(height: nil)) }
+        #expect(run == nil)
+        #expect(sink.events.map { $0.props["reason"]?.string } == ["host_too_old"])
+    }
+
+    @Test func readyIsTakenOnce() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        let origin = RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: hashA)
+        run.receive(#"{"id":2,"method":"ready"}"#, from: origin)
+        #expect(harness.sink.names.filter { $0 == "screen_shown" }.count == 1)
+    }
+
+    @Test func aSilentPageGetsNoRepliesAndTimesOut() async throws {
+        let harness = Harness()
+        var surface: FakeRemoteScreenSurface?
+        _ = await harness.opener.open(harness.request()) { shown, _ in
+            let made = FakeRemoteScreenSurface(.silent)
+            surface = made
+            return made
+        }
+        let delivered = surface?.delivered ?? []
+        #expect(delivered.isEmpty)
+        #expect(harness.failures().first == "a:timeout")
+    }
+
+    @Test func theShownEventCarriesEveryStepSinceRegister() async throws {
+        let harness = Harness()
+        _ = try #require(await harness.open(["a": .ready(height: nil)], registeredAtMs: 900))
+        let props = try #require(harness.shown()?.props)
+        #expect(props["prepare_ms"] == .int(100))
+        #expect(props["webview_ms"] == .int(100))
+        #expect(props["page_ms"] == .int(110))
+        #expect(props["bridge_ms"] == .int(120))
+        #expect(props["ready_ms"] == .int(120))
+        #expect(props["warm"] == .bool(true))
+    }
+
+    @Test func closingEndsTheRunOnce() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        var ends: [RemoteScreenCloseHow] = []
+        run.onEnd = { ends.append($0) }
+        run.nativeClose(.swipe)
+        run.nativeClose(.closeButton)
+        #expect(ends == [.swipe])
+        #expect(run.phase == .closed)
+        #expect(harness.sink.names.contains("screen_closed"))
+    }
+}

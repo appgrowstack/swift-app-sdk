@@ -1,0 +1,681 @@
+# 共通カタログ（common）。どのアプリにもある入口・ペイウォール・評価・お知らせの出来事。
+# アプリのカタログは `include: common` でこれを取り込み、`extend:` で enum の値と引数を足す。
+# 名前・引数・値を変えるときは、受ける側（集計の SQL）も同じ変更で直す。catalogVersion を上げる。
+#
+# 決まり:
+# - `extensible: true` の enum は、アプリが値を足してよい（共通の値は消せない）。
+#   共通の enum はどれも足せる。FirstOpenKind に足した値は FirstLaunch.recordLaunch(sendingTo:…, kind:) で送る
+#   （受ける側は `fresh` だけを新規と読むので、足した値で新規の数は変わらない）
+# - bucket の引数は、アプリが `extend:` の `labels:` で帯の名前を決められる（edges は変えられない）
+# - 引数はアプリが足してよい（共通の引数は消せない・型は変えられない）
+# - `optional: true` の引数は値が無いことがある。生成物は Optional で、nil なら props に載らない
+# - 時刻・人・アプリの版などは封筒（Envelope）が持つ。出来事の引数に入れない
+# - `sent_by: package` の出来事は AnalyticsCore が自分で送る（FirstLaunch・AnalyticsInternalDevice）。
+#   `sent_by: sdk` の出来事はキャンペーンの SDK（swift-app-campaign・kotlin-app-campaign）が作ってアプリの計測に渡し、
+#   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
+# - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
+
+version: 4
+name: common
+dialect: envelope
+
+events:
+  # ---- 入口 ----
+  - name: first_open
+    kind: outcome
+    dedup: install
+    sent_by: package
+    description: このインストールで初めて起動した。継続率と集団の起点
+    trigger: 起動の最初（FirstLaunch.recordLaunch が判定して送る）
+    parameters:
+      kind:
+        type: enum
+        type_name: FirstOpenKind
+        extensible: true
+        values: [fresh, upgraded]
+        description: fresh = 新しく入れた・upgraded = 前の版から更新して初めて今の計測で起動した。受ける側は fresh だけを新規と読む
+
+  - name: internal_device
+    kind: outcome
+    dedup: install
+    sent_by: package
+    description: 作り手の端末。集計から外す
+    trigger: 隠しスイッチを入れたとき（AnalyticsInternalDevice.mark が保存して1回だけ送る）
+
+  - name: screen_viewed
+    kind: screen
+    dedup: always
+    description: 画面が表示された
+    trigger: trackScreen
+    parameters:
+      screen:
+        type: enum
+        type_name: ScreenName
+        extensible: true
+        values: [onboarding, paywall, settings, whats_new]
+
+  - name: tapped
+    kind: interaction
+    dedup: always
+    description: 計測すると決めたボタンを押した
+    trigger: ボタンを押したとき
+    parameters:
+      target:
+        type: enum
+        type_name: TapTarget
+        extensible: true
+        values: [close, continue, purchase, restore, review, share]
+      screen:
+        type: enum
+        type_name: ScreenName
+        extensible: true
+        values: [onboarding, paywall, settings, whats_new]
+
+  - name: onboarding_step
+    kind: screen
+    dedup: always
+    description: オンボーディングのステップに来た
+    trigger: 各ステップの画面
+    parameters:
+      step:
+        type: enum
+        type_name: OnboardingStep
+        extensible: true
+        values: [paywall]
+      index:
+        type: count
+        description: 何番目のステップか（1から）
+
+  - name: onboarding_completed
+    kind: outcome
+    dedup: install
+    description: オンボーディングを最後まで通った
+    trigger: 最後のステップを抜けたとき
+
+  - name: signed_in
+    kind: outcome
+    dedup: always
+    description: サインインが成立した
+    parameters:
+      provider:
+        type: enum
+        type_name: SignInProvider
+        extensible: true
+        values: [apple, google, anonymous, email, other]
+        description: other = 上のどれでもないサインインの方法
+      source:
+        type: enum
+        type_name: SignInSource
+        extensible: true
+        values: [onboarding, settings, gate]
+
+  - name: experiment_assigned
+    kind: outcome
+    dedup: install
+    description: 実験の群に入った
+    parameters:
+      experiment:
+        type: token
+        pattern: "[a-z0-9_]{1,40}"
+      arm:
+        type: token
+        pattern: "[a-z0-9_]{1,40}"
+
+  # ---- ペイウォール（1回の表示を pw_id で束ねる） ----
+  - name: paywall_shown
+    kind: impression
+    dedup: always
+    description: ペイウォールが表示された
+    parameters:
+      source:
+        type: enum
+        type_name: PaywallSource
+        extensible: true
+        values: [onboarding, settings, limit]
+        description: どこから開いたか
+      pw_id:
+        type: token
+        pattern: "[a-f0-9]{8}"
+        description: 1回の表示ごとの短い ID。閉じるまで同じ
+      nth:
+        type: bucket
+        edges: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        description: このインストールで何回目の表示か（OccurrenceCount.next("paywall_shown") で数える）
+
+  - name: paywall_loaded
+    kind: outcome
+    dedup: always
+    description: 価格を読み終えた
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      result:
+        type: enum
+        type_name: PaywallLoadResult
+        extensible: true
+        values: [ok, unavailable]
+      load_s:
+        type: number
+        description: 読み始めてから読み終えるまでの秒
+
+  - name: paywall_scrolled
+    kind: impression
+    dedup: always
+    description: ペイウォールの区切りが初めて画面に入った（1回の表示につき区切りごとに1回）
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      section:
+        type: enum
+        type_name: PaywallSection
+        extensible: true
+        values: [benefits, plans, comparison]
+
+  - name: paywall_plan_selected
+    kind: interaction
+    dedup: always
+    description: プランを切り替えた
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      to:
+        type: enum
+        type_name: PlanPeriod
+        extensible: true
+        values: [yearly, monthly, weekly, lifetime]
+
+  - name: paywall_purchase_tapped
+    kind: interaction
+    dedup: always
+    description: 購入ボタンを押した
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      product: { type: enum, type_name: PlanPeriod, extensible: true, values: [yearly, monthly, weekly, lifetime] }
+      open_s: { type: count, description: 開いてから押すまでの秒 }
+
+  - name: paywall_purchase_result
+    kind: outcome
+    dedup: always
+    description: 購入の結果が返った
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      product: { type: enum, type_name: PlanPeriod, extensible: true, values: [yearly, monthly, weekly, lifetime] }
+      result:
+        type: enum
+        type_name: PurchaseResult
+        extensible: true
+        values: [purchased, cancelled, pending, failed]
+      sheet_s: { type: count, description: 押してから結果が返るまでの秒 }
+
+  - name: paywall_backgrounded
+    kind: outcome
+    dedup: always
+    description: ペイウォールを出したままアプリが裏に回った
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      open_s: { type: count }
+
+  - name: paywall_closed
+    kind: outcome
+    dedup: always
+    description: ペイウォールを閉じた
+    # 購入の失敗は result に持たない。失敗はシートの中の出来事で、ペイウォールはそのまま開いている。
+    # 失敗は paywall_purchase_result(result=failed) で数え、その後に閉じたら dismissed になる
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      result:
+        type: enum
+        type_name: PaywallCloseResult
+        extensible: true
+        values: [purchased, restored, dismissed]
+      via:
+        type: enum
+        type_name: PaywallCloseVia
+        extensible: true
+        values: [close_button, later, continue_free, auto, swipe_down]
+      product:
+        type: enum
+        type_name: PlanPeriod
+        extensible: true
+        values: [yearly, monthly, weekly, lifetime]
+        optional: true
+        description: 買った・復元したプラン。買わずに閉じたとき・プランを読めなかったときは無い
+      open_s: { type: count }
+
+  - name: purchase_completed
+    kind: outcome
+    dedup: always
+    description: ペイウォールの上で購入が成立した（ペイウォールごとの転換に使う。売上と継続の数字は RevenueCat から読む）
+    parameters:
+      source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
+      pw_id: { type: token, pattern: "[a-f0-9]{8}" }
+      product: { type: enum, type_name: PlanPeriod, extensible: true, values: [yearly, monthly, weekly, lifetime] }
+
+  - name: restore_completed
+    kind: outcome
+    dedup: always
+    description: 復元の結果が返った
+    parameters:
+      source:
+        type: enum
+        type_name: RestoreSource
+        extensible: true
+        values: [paywall, settings]
+      result:
+        type: enum
+        type_name: RestoreResult
+        extensible: true
+        values: [restored, nothing_to_restore, failed]
+
+  # ---- 評価とお知らせ ----
+  - name: review_requested
+    kind: outcome
+    dedup: always
+    description: OS の評価の画面を呼んだ（出たかはアプリから分からない。呼んだら1回と数える）
+    trigger: swift-review が頼むと決めたとき
+    parameters:
+      moment:
+        type: enum
+        type_name: ReviewMomentName
+        extensible: true
+        values: [after_whats_new]
+
+  - name: whats_new_shown
+    kind: impression
+    dedup: always
+    description: 新しいバージョンのお知らせを出した
+    parameters:
+      release:
+        type: token
+        pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}"
+        description: お知らせのバージョン
+
+  - name: whats_new_closed
+    kind: outcome
+    dedup: always
+    description: お知らせを閉じた
+    parameters:
+      release: { type: token, pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}" }
+      page: { type: count, description: 閉じたときに見ていた枚（1から） }
+      pages: { type: count, description: 枚の数 }
+      via:
+        type: enum
+        type_name: WhatsNewCloseVia
+        extensible: true
+        values: [close_button, finished, swipe_down]
+
+  # ---- アプリの中のキャンペーン（swift-app-campaign・kotlin-app-campaign が作ってアプリの計測に渡す） ----
+  # 形の正は約束の schema/inapp/events.schema.json と schema/links/link.schema.json。値は型のまま送る（set_version・hours は数）
+  - name: campaign_eligible
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 判定の holdout まで全部の条件を通った。出す側（treatment）も出さない側（holdout）も記録し、成果の比べはこの人たちで数える
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      side:
+        type: enum
+        type_name: CampaignSide
+        values: [treatment, holdout]
+        description: treatment = 出す側・holdout = 比べるために出さない側（人の id で決まり、端末に残す）
+
+  - name: campaign_skipped
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 出す側で条件は通ったが出さなかった件と理由
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      reason:
+        type: enum
+        type_name: CampaignSkipReason
+        values: [busy, lower_priority, missing_locale, image_not_ready, fact_unavailable, withdrawn]
+
+  - name: campaign_rejected
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 件か組を読めなかった・使えなかった（件の id・組のバージョン・理由ごとに1回）
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      reason:
+        type: enum
+        type_name: CampaignRejectReason
+        values: [parse_error, schema_too_new, invalid, unknown_placement, unknown_action, unknown_asset, unknown_fact, unknown_operator, unknown_target, missing_value, unknown_value, type_mismatch]
+
+  - name: campaigns_stale
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 手元の組が最後に取れてから cache_hours を過ぎた（組ごとに1回）
+    parameters:
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      hours:
+        type: count
+        description: 最後に取れてからの時間
+
+  - name: campaign_shown
+    kind: impression
+    dedup: always
+    sent_by: sdk
+    description: キャンペーンの件をプレースメントに出した（system のプレースメントは動きを動かした）
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 出したプレースメント（review_ask・whats_new など）
+
+  - name: campaign_tapped
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: キャンペーンの主のボタンをタップした
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      target:
+        type: enum
+        type_name: CampaignTapTarget
+        values: [action, link]
+
+  - name: campaign_dismissed
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: キャンペーンを閉じた・どう閉じたか
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      via:
+        type: enum
+        type_name: CampaignDismissVia
+        values: [secondary, close_button, swipe_down, outside]
+
+  - name: campaign_action_completed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: キャンペーンの動き（request_review など）・リンクが終わったか
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 件の id（組全体のときは _set・id を読めない件は _invalid）
+      set_version:
+        type: count
+        description: 配信の組のバージョン（文を変えるたびに上がる）
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけの id（テスター用の画面から出したときは debug）
+      action:
+        type: token
+        type_name: CampaignActionName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 登録した動きの名前か link
+      result:
+        type: enum
+        type_name: CampaignActionResult
+        values: [completed, failed, cancelled]
+
+  # ---- リモート画面と SDK の起動（画面の SDK が作ってアプリの計測に渡す） ----
+
+  - name: screen_shown
+    kind: impression
+    dedup: always
+    sent_by: sdk
+    description: リモート画面を出した（バンドルの ready の後）
+    parameters:
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 画面の id（screens/<id>/ のフォルダの名前）
+      sha256:
+        type: token
+        type_name: RemoteScreenSha256
+        pattern: "[0-9a-f]{64}"
+        description: 出したバンドルの中身の sha256
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: アプリが register したプレースメント
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 当たった型 screen の件の id
+      variant:
+        type: token
+        type_name: RemoteScreenVariant
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: 割り当てた案の id
+      price_tier:
+        type: token
+        type_name: PriceTierId
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: その人に割り当てた値段の段階
+      ready_ms:
+        type: count
+        description: register を呼んでから ready を受けるまでのミリ秒
+      set_version:
+        type: count
+        description: 配信の組のバージョン
+      assignment_source:
+        type: enum
+        type_name: AssignmentSource
+        values: [app_transaction, android_id, install_id]
+        optional: true
+        description: 案の割り当てに使った id の出どころ
+      prepare_ms:
+        type: count
+        optional: true
+        description: register を呼んでから画面の用意ができるまでのミリ秒
+      webview_ms:
+        type: count
+        optional: true
+        description: register を呼んでから WebView を取れるまでのミリ秒
+      page_ms:
+        type: count
+        optional: true
+        description: register を呼んでからページを読み終えるまでのミリ秒
+      bridge_ms:
+        type: count
+        optional: true
+        description: register を呼んでからブリッジがつながるまでのミリ秒
+      warm:
+        type: flag
+        optional: true
+        description: 温めておいた WebView を使ったか
+
+  - name: screen_action
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: リモート画面のブリッジの track と動き（action）。track の props は screen・action と同じ階層に並ぶ。数えたい props はアプリが extend で足す
+    parameters:
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 画面の id
+      action:
+        type: token
+        type_name: RemoteScreenAction
+        pattern: "[a-z0-9_]{1,40}"
+        description: track の名前か、動きの名前
+
+  - name: screen_closed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: リモート画面を閉じた
+    parameters:
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 画面の id
+      seconds:
+        type: number
+        description: 出してから閉じるまでの秒
+      how:
+        type: enum
+        type_name: RemoteScreenCloseHow
+        values: [close_button, swipe, action, purchased]
+
+  - name: screen_failed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: リモート画面を出せず fallback にした
+    parameters:
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 出せなかった画面の id
+      reason:
+        type: enum
+        type_name: RemoteScreenFailure
+        values: [host_too_old, bundle_missing, hash_mismatch, timeout, bridge_error]
+
+
+  - name: sdk_start
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: appgrowstack の SDK が起動の中で用意を終えた
+    parameters:
+      sdk:
+        type: token
+        type_name: SdkName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 用意を終えた SDK（appgrowstack）
+      ms:
+        type: count
+        description: 起動から用意を終えるまでのミリ秒
+
+  - name: app_updated
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: アプリのバージョンが上がった最初の起動（キャンペーンの SDK が出し、whats_new のきっかけにする。アプリは自分で送らない）
+    parameters:
+      from_version:
+        type: token
+        type_name: AppVersionText
+        pattern: "[0-9]+(\\.[0-9]+){1,2}"
+        description: 前に起動したバージョン
+      to_version:
+        type: token
+        type_name: AppVersionText
+        pattern: "[0-9]+(\\.[0-9]+){1,2}"
+        description: 今のバージョン
+
+  - name: link_opened
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: キャンペーンの SDK が製品ページを開いた（kind=store_page）。短いリンクが押されたこと（kind=short）はサーバーが数える
+    parameters:
+      kind:
+        type: enum
+        type_name: LinkOpenedKind
+        values: [short, store_page]
+      target:
+        type: token
+        type_name: LinkTarget
+        pattern: "[a-z][a-z0-9-]{1,63}"
+        optional: true
+        description: 開いた製品のプロジェクトの id（reading-memory など）
+      campaign:
+        type: token
+        type_name: LinkCampaign
+        pattern: "[a-z0-9_-]{1,64}"
+        optional: true
+        description: 開いたキャンペーンの件の id
+      code:
+        type: token
+        type_name: LinkCode
+        pattern: "[A-Za-z0-9]{8}|[A-Za-z0-9]{16}|[a-z0-9][a-z0-9-]{1,39}"
+        optional: true
+        description: 短いリンクの code（kind=short のとき）

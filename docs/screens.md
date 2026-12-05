@@ -1,0 +1,67 @@
+# Screens
+
+Show marketing screens (paywalls, offers, announcements, home cards) built as HTML bundles, in a locked-down web
+view that feels native: the close button, the presentation, the purchase sheet and the price text stay native.
+
+## Features
+
+- **Bundles named by their hash.** Each screen is one HTML file (JS, CSS, images and animations inside). Bundles
+  are fetched when a set arrives and opened only if their bytes still hash to the set's sha256
+- **Locked down.** Opened from `ags-screen://<sha256>/` with a content security policy that allows only the bundle's own script and no network, no
+  navigation outside the bundle, no persistent storage, every permission and JS dialog refused
+- **Native feel.** Loaded off screen and presented with UIKit only after the bundle says `ready`; a warm web view;
+  a native close button from the first frame; text size, dark mode, Reduce Motion and the safe area handed to CSS
+- **Fallbacks.** A host too old, a missing bundle, a hash mismatch or no `ready` within 1.5 seconds moves to the
+  screen's fallback, then to your own screen (`skipped`)
+- **Native purchases.** The bundle asks to buy a package; only packages of the Offering given to the person, once
+  the store's prices are loaded. Prices are the store's strings, never written in the bundle
+- **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
+- **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
+
+## Quick Start
+
+```swift
+import ScreensCore
+import ScreensWebKit
+
+let host = RemoteScreenHost(
+    bundles: RemoteScreenBundles(fetcher: MyBundleFetcher()),
+    purchasing: MyPurchases(),
+    actions: [RemoteScreenAppAction("open_habit_new", args: ["template": .init(.string, required: true)]) { args in
+        openHabitNew(template: args["template"]?.string)
+    }],
+    urlHosts: ["example.com"],
+    record: { event in analytics.track(event.name, event.props) }
+)
+host.warmUp()
+await host.prefetch(screens)
+
+let result = await host.present(RemoteScreenRequest(
+    screen: screens[0], placement: "locked_feature", campaign: "paywall_locked_feature", offering: "default",
+    facts: ["habit_name": .string("Run")]
+))
+if result == .skipped { showBuiltInPaywall() }
+```
+
+Inline:
+
+```swift
+VStack {
+    RemoteScreenSlot("home_top", facts: ["achieved_count": .int(count)])
+    HabitList()
+}
+.environment(\.remoteScreenHost, host)
+```
+
+## API
+
+Main types.
+
+| Type | What it is |
+|---|---|
+| `RemoteScreenHost` (`ScreensWebKit`) | Shows a remote screen in a web view and answers a `RemoteScreenResult` |
+| `RemoteScreenRequest`, `RemoteScreenResult`, `RemoteScreenSpec` | What to show, how it ended, and a screen as the set describes it |
+| `RemoteScreenBundles`, `RemoteScreenBundleFetching`, `RemoteScreenBundleStore` | Bundles fetched by sha256 and kept on the device (`FileRemoteScreenBundleStore`) |
+| `RemoteScreenPurchasing` | The port the host buys and restores through; your purchase code implements it |
+| `RemoteScreenEvent` | The measurements the host hands to your analytics |
+| `ScreensTesting` | `MemoryRemoteScreenBundleStore`, `FakeRemoteScreenBundleFetcher`, `FakeRemoteScreenPurchasing` and `RecordingRemoteScreenSink` |

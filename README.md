@@ -1,0 +1,41 @@
+# swift-app-sdk
+
+On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts and launch screens. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
+
+[Japanese](README.ja.md)
+
+## Installation
+
+```swift
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.11.0")
+```
+
+```swift
+.product(name: "CampaignCore", package: "swift-app-sdk")
+```
+
+## Products
+
+| Feature | Products | Guide |
+|---|---|---|
+| Analytics | `AnalyticsCore`, `AnalyticsSwiftUI`, `AnalyticsBatchSink`, `AnalyticsTesting` | [docs/analytics.md](docs/analytics.md) |
+| Campaigns | `CampaignCore`, `CampaignSwiftUI`, `CampaignTesting` | [docs/campaign.md](docs/campaign.md) |
+| Remote config | `ConfigCore`, `ConfigTesting` | [docs/config.md](docs/config.md) |
+| Remote screens | `ScreensCore`, `ScreensWebKit`, `ScreensTesting` | [docs/screens.md](docs/screens.md) |
+| Session records | `SessionsCore`, `SessionsCapture`, `SessionsSwiftUI`, `SessionsTesting` | [docs/sessions.md](docs/sessions.md) |
+| Support | `SupportCore`, `SupportSwiftUI` | [docs/support.md](docs/support.md) |
+| Links | `AppLinks` | [docs/links.md](docs/links.md) |
+| Notifications | `RemoteNotifications` | [docs/notifications.md](docs/notifications.md) |
+| Review prompts | `ReviewCore`, `ReviewSwiftUI` | [docs/review.md](docs/review.md) |
+| Sign-in | `Authentication`, `AuthenticationSession`, `AuthenticationUI`, `AuthenticationApple`, `AuthenticationGoogle`, `AuthenticationFirebase` | [docs/auth.md](docs/auth.md) |
+| Launch screens | `AppLaunchCore`, `WhatsNewUI` | [docs/launch.md](docs/launch.md) |
+| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `NotificationsAppGrowStack`, `ScreensAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
+
+## Requirements
+
+- Swift 6.2
+- iOS 17, macOS 14
+
+## License
+
+MIT. See [LICENSE](LICENSE). Changes are in [CHANGELOG.md](CHANGELOG.md).

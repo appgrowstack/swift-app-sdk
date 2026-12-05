@@ -1,0 +1,249 @@
+import Foundation
+import ScreensCore
+import ScreensTesting
+import Testing
+
+private let bundleA = Data("<html>a</html>".utf8)
+private let bundleB = Data("<html>b</html>".utf8)
+private let shaA = RemoteScreenBundles.sha256(bundleA)
+private let shaB = RemoteScreenBundles.sha256(bundleB)
+
+private func spec(_ id: String, sha: String, kind: RemoteScreenKind = .paywall) -> RemoteScreenSpec {
+    RemoteScreenSpec(id: id, sha256: sha, kind: kind, minHost: ["ios": "0.1.0"])
+}
+
+enum Cases {
+    static func url(_ folder: String) -> URL {
+        casesDirectory.appending(path: folder)
+    }
+
+    static func names(_ folder: String) -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: url(folder).path())) ?? []
+        return files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
+    }
+
+    static func load(_ folder: String, _ name: String) throws -> ScreenObject {
+        let data = try Data(contentsOf: url(folder).appending(path: "\(name).json"))
+        return try #require(ScreenJSON.parse(data)?.object)
+    }
+}
+
+private func fact(_ json: ScreenJSON) -> RemoteScreenFact? {
+    switch json {
+    case .string(let value): .string(value)
+    case .int(let value): .int(value)
+    case .double(let value): .double(value)
+    case .bool(let value): .bool(value)
+    default: nil
+    }
+}
+
+private func setup(_ json: ScreenObject) throws -> RemoteScreenHostSetup {
+    let plan = try #require(json["plan"]?.object)
+    let bounds = plan["inline_height"]?.object
+    let height = bounds.flatMap { b in b["min"]?.number.flatMap { lo in b["max"]?.number.map { lo...$0 } } }
+    let manifest = try #require(json["manifest"]?.object)
+    var actions: [String: [String: RemoteScreenActionArg]] = [:]
+    for (name, action) in manifest["actions"]?.object?.entries ?? [] {
+        var args: [String: RemoteScreenActionArg] = [:]
+        for (arg, value) in action.object?["args"]?.object?.entries ?? [] {
+            let kind = try #require(value.object?["type"]?.string.flatMap(RemoteScreenActionArg.Kind.init(rawValue:)))
+            args[arg] = RemoteScreenActionArg(kind, required: value.object?["required"]?.bool ?? false)
+        }
+        actions[name] = args
+    }
+    var facts: [String: RemoteScreenFact] = [:]
+    for (name, value) in json["facts"]?.object?.entries ?? [] { facts[name] = fact(value) }
+    return RemoteScreenHostSetup(
+        plan: RemoteScreenPlan(
+            screen: try #require(plan["screen"]?.string), sha256: try #require(plan["sha256"]?.string),
+            kind: try #require(plan["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:))),
+            placement: try #require(plan["placement"]?.string), campaign: try #require(plan["campaign"]?.string),
+            variant: plan["variant"]?.string, priceTier: plan["price_tier"]?.string,
+            setVersion: try #require(plan["set_version"]?.int), inlineHeight: height),
+        lang: try #require(json["lang"]?.string), region: try #require(json["region"]?.string),
+        actions: actions, urlHosts: Set(manifest["url_hosts"]?.array?.compactMap(\.string) ?? []),
+        products: json["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [],
+        screenFacts: json["screen_facts"]?.array?.compactMap(\.string) ?? [], facts: facts)
+}
+
+private func input(_ json: ScreenObject) throws -> RemoteScreenHostInput {
+    let at = try #require(json["at_ms"]?.int)
+    switch json["kind"]?.string {
+    case "message": return .message(atMs: at, try #require(json["message"]?.string))
+    case "tick": return .tick(atMs: at)
+    default: return .nativeClose(atMs: at, how: try #require(json["how"]?.string.flatMap(RemoteScreenCloseHow.init(rawValue:))))
+    }
+}
+
+private func eventJSON(_ event: RemoteScreenEvent) -> ScreenJSON {
+    .object(ScreenObject([("name", .string(event.name)), ("props", .object(event.props))]))
+}
+
+struct BridgeCaseTests {
+    @Test(arguments: Cases.names("screens/bridge"))
+    func bridge(_ name: String) throws {
+        let json = try Cases.load("screens/bridge", name)
+        let setup = try setup(try #require(json["setup"]?.object))
+        let store = try #require(json["setup"]?.object?["store"]?.object)
+        var machine = RemoteScreenHostMachine(setup: setup)
+        for (index, step) in (json["steps"]?.array ?? []).enumerated() {
+            let given = try #require(step.object?["input"]?.object)
+            let expect = try #require(step.object?["expect"]?.object)
+            var out = machine.step(try input(given))
+            if let call = out.waiting {
+                let answer: RemoteScreenStoreAnswer = switch call {
+                case .purchase: .purchase(try #require(store["purchase"]?.string.flatMap(RemoteScreenPurchaseResult.init(rawValue:))))
+                case .restore: .restore(try #require(store["restore"]?.string.flatMap(RemoteScreenRestoreResult.init(rawValue:))))
+                }
+                let settled = machine.settle(call, answer, at: try #require(given["at_ms"]?.int))
+                out.reply = settled.reply
+                out.effects += settled.effects
+                out.events += settled.events
+            }
+            let reply = try out.reply.map { try ScreenJSON(string: $0) } ?? .null
+            let where_ = "\(name) step \(index + 1)"
+            #expect(reply.sameValue(as: expect["reply"] ?? .null), "\(where_): reply \(reply.text)")
+            #expect(ScreenJSON.array(out.effects.map(\.json)).sameValue(as: expect["effects"] ?? .null), "\(where_): effects")
+            #expect(ScreenJSON.array(out.events.map(eventJSON)).sameValue(as: expect["events"] ?? .null), "\(where_): events")
+            #expect(machine.state.phase.rawValue == expect["phase"]?.string, "\(where_): phase")
+        }
+    }
+
+    @Test func everyRefusalHasAName() {
+        #expect(RemoteScreenBridgeError.allCases.count == 9)
+    }
+
+    @Test func aBridgeErrorBeforeReadyFallsBack() {
+        let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "p", campaign: "c")
+        var machine = RemoteScreenHostMachine(setup: RemoteScreenHostSetup(plan: plan, lang: "ja", region: "JP"))
+        #expect(machine.fail(.bridgeError).effects == [.fallback(.bridgeError)])
+        #expect(machine.state.phase == .failed)
+    }
+}
+
+struct SelectCaseTests {
+    @Test(arguments: Cases.names("screens/select"))
+    func select(_ name: String) throws {
+        let json = try Cases.load("screens/select", name)
+        let screens = RemoteScreenSpec.screens(json["screens"])
+        var stored: [String: String] = [:]
+        for (sha, value) in json["stored"]?.object?.entries ?? [] { stored[sha] = value.string }
+        let outcome = RemoteScreenSelection.choose(
+            show: try #require(json["show"]?.string), screens: screens, platform: try #require(json["platform"]?.string),
+            hostVersion: try #require(json["host_version"]?.string)) { sha in
+                guard let kept = stored[sha] else { return .missing }
+                return kept == sha ? .matches : .mismatch
+            }
+        let expect = try #require(json["expect"]?.object)
+        #expect((outcome.shown ?? "app") == expect["shown"]?.string, "\(name)")
+        #expect((outcome.sha256.map(ScreenJSON.string) ?? .null) == expect["sha256"], "\(name)")
+        let failed = expect["failed"]?.array?.compactMap { item -> RemoteScreenSelection.Failed? in
+            guard let screen = item.object?["screen"]?.string,
+                  let reason = item.object?["reason"]?.string.flatMap(RemoteScreenFailure.init(rawValue:)) else { return nil }
+            return .init(screen: screen, reason: reason)
+        }
+        #expect(outcome.failed == failed, "\(name)")
+    }
+
+    @Test func screensCarryTheScriptHashAndSize() throws {
+        let json = try Cases.load("screens/select", "show")
+        let p1 = try #require(RemoteScreenSpec.screens(json["screens"])["p1"])
+        #expect(p1.scriptSHA256 == "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        #expect(p1.bytes == 1000)
+    }
+}
+
+struct BundleTests {
+    @Test func prefetchKeepsOnlyBundlesWhoseHashMatches() async {
+        let store = MemoryRemoteScreenBundleStore()
+        let fetcher = FakeRemoteScreenBundleFetcher([shaA: bundleB, shaB: bundleB])
+        let bundles = RemoteScreenBundles(fetcher: fetcher, store: store)
+        let ready = await bundles.prefetch([spec("a", sha: shaA), spec("b", sha: shaB)])
+        #expect(ready == [shaB])
+        #expect(store.stored.keys.sorted() == [shaB])
+        #expect(await bundles.stored(sha256: shaA) == .missing)
+        #expect(await bundles.stored(sha256: shaB) == .ready(bundleB))
+    }
+
+    @Test func aKeptBundleIsNotFetchedAgainAndOldOnesArePruned() async {
+        let store = MemoryRemoteScreenBundleStore([shaA: bundleA, shaB: bundleB])
+        let fetcher = FakeRemoteScreenBundleFetcher([:])
+        let bundles = RemoteScreenBundles(fetcher: fetcher, store: store)
+        await bundles.prefetch([spec("a", sha: shaA)])
+        #expect(fetcher.fetches.isEmpty)
+        #expect(store.stored.keys.sorted() == [shaA])
+    }
+
+    @Test func aBundleChangedOnDiskIsAMismatch() async {
+        let store = MemoryRemoteScreenBundleStore([shaA: bundleB])
+        let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: store)
+        let stored = await bundles.stored(sha256: shaA)
+        #expect(stored == .mismatch)
+        #expect(RemoteScreenSelection.failure(spec("a", sha: shaA), stored: stored.hash) == .hashMismatch)
+    }
+
+    @Test func tooLargeIsNotKept() async {
+        let big = Data(count: RemoteScreenBundles.maxBytes + 1)
+        let sha = RemoteScreenBundles.sha256(big)
+        let store = MemoryRemoteScreenBundleStore()
+        await RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([sha: big]), store: store).prefetch([spec("a", sha: sha)])
+        #expect(store.stored.isEmpty)
+    }
+}
+
+struct PricingTests {
+    private let ladder = [
+        RemoteScreenPriceTier(id: "t4800", offering: "tier_4800"),
+        RemoteScreenPriceTier(id: "t6000", offering: "no_trial", isDefault: true),
+        RemoteScreenPriceTier(id: "t7800", offering: "tier_7800"),
+    ]
+
+    @Test func thePersonsTier() {
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t7800", assignmentSource: "app_transaction", storefront: "JPN")?.offering == "tier_7800")
+    }
+
+    @Test func theDefaultWithoutATier_onAnInstallID_inEuropeAndForAnUnknownTier() {
+        #expect(RemoteScreenPricing.tier(ladder, personTier: nil, assignmentSource: "app_transaction", storefront: "JPN")?.id == "t6000")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "install_id", storefront: "JPN")?.id == "t6000")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "app_transaction", storefront: "DEU")?.id == "t6000")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "app_transaction", storefront: "gb")?.id == "t6000")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t9999", assignmentSource: "app_transaction", storefront: "JPN")?.id == "t6000")
+        #expect(RemoteScreenPricing.tier([], personTier: "t4800", assignmentSource: nil, storefront: nil) == nil)
+    }
+}
+
+struct PaywallRecordTests {
+    private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "pro.annual", price: "¥6,000", period: .year)
+
+    @Test func aPaywallSendsThePaywallRecordsWithScreen() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "locked_feature", campaign: "c")
+        var recorder = RemoteScreenPaywallRecorder(plan: plan, paywallID: "0000abcd")
+        let shown = recorder.shown(at: start)
+        #expect(shown.map(\.name) == ["paywall_shown"])
+        #expect(shown[0].props["screen"] == .string("a"))
+        #expect(shown[0].props["source"] == .string("locked_feature"))
+        let tapped = recorder.purchaseTapped(annual, at: start.addingTimeInterval(4))
+        #expect(tapped[0].props["product"] == .string("yearly"))
+        #expect(tapped[0].props["open_s"] == .int(4))
+        #expect(recorder.purchaseResult(annual, .purchased, at: start.addingTimeInterval(7))[0].props["sheet_s"] == .int(3))
+        let closed = recorder.closed(.purchased, at: start.addingTimeInterval(9))
+        #expect(closed.map(\.name) == ["paywall_closed"])
+        #expect(closed[0].props["result"] == .string("purchased"))
+        #expect(closed[0].props["product"] == .string("yearly"))
+        #expect(closed[0].props["pw_id"] == .string("0000abcd"))
+    }
+
+    @Test func otherKindsSendNoPaywallRecords() {
+        let plan = RemoteScreenPlan(screen: "card", sha256: shaA, kind: .card, placement: "home_top", campaign: "c")
+        var recorder = RemoteScreenPaywallRecorder(plan: plan)
+        #expect(recorder.shown(at: Date()).isEmpty)
+        #expect(recorder.closed(.closeButton, at: Date()).isEmpty)
+    }
+
+    @Test func fullScreensAlwaysHaveTheCloseButton() {
+        #expect(RemoteScreenKind.allCases.filter(\.requiresCloseButton) == [.paywall, .fullscreen])
+        #expect(RemoteScreenKind.allCases.filter(\.isInline) == [.card, .banner])
+    }
+}

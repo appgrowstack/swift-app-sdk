@@ -1,0 +1,150 @@
+# AppGrowStack connectors
+
+Connect the SDK's features to an AppGrowStack server, adding only the connectors of the features you use.
+
+[Japanese](appgrowstack.ja.md)
+
+Each feature of the SDK works on its own. The connectors add the parts that talk to the
+AppGrowStack server: one `AppGrowStack` value, and one connector product per feature.
+
+## Features
+
+- **One value to connect.** `AppGrowStack` takes the public key, the environment and the install id
+  once. Every connector reads them from it, so no feature is handed a key or a URL
+- **One connector per feature.** Add the connector product of each feature you use, next to the feature's own products
+- **Shared context.** The install id is lowercased in one place, the first-seen date is the earliest
+  one known (kept in `UserDefaults` by default), and recent events and campaigns shown are kept in
+  `stack.activity` for the support connector
+- **Environments.** `.production`, `.staging` and `.local(URL)`. Every request carries the public key
+  and the `AppGrowStack-Client` header
+- **The owner's own devices.** Every request also carries `AppGrowStack-Device` (`stack.deviceHash`)
+  and `AppGrowStack-Install` (the install id), so appgrowstack can count only real users and keep the
+  owner's own devices out of the numbers. The device id is a random id made once and kept in the
+  Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synced to iCloud), so it stays the
+  same when the app is deleted and installed again and when a new account is made. Only
+  `sha256(public key + ":" + device id)` is sent; the raw id never leaves the device. The owner marks a
+  device once by opening the owner link from the appgrowstack console on that device and then opening
+  the app on the same network. If the Keychain cannot be used, the id is kept in `UserDefaults` (it then
+  changes on reinstall). Tests pass `deviceStore: MemoryAppGrowStackDeviceStore()`
+- **One answer table.** `AppGrowStackAnswer` reads every status the same way in every connector:
+  2xx is done, 401, 403, 408, 429 and 5xx are sent again later, and any other 4xx is dropped
+
+- **Segments.** `stack.refreshSegments()` reads the person's segments (`GET /v1/people/me/segments`)
+  when the saved ones are over an hour old, and keeps them in `UserDefaults`; a failure keeps the saved
+  ones. `stack.segments` is what the config and the campaigns read, and `stack.priceTier` is the person's
+  step of the price ladder from the same answer. The request carries the public key and
+  `AppGrowStack-Install`; with `assignment:` also `AppGrowStack-Assignment: <source>:<id>`, and with
+  `storefront:` (alpha-2 or the App Store's alpha-3) `AppGrowStack-Storefront` as alpha-2
+- **Placements.** `stack.register(placement:facts:completion:)` marks a place where a remote screen may be
+  shown and answers `purchased`, `closed` or `skipped`. Without `ScreensAppGrowStack` it is always
+  `skipped`, so the app shows its own screen
+
+### Connectors
+
+| Product | Feature | What it adds |
+|---|---|---|
+| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.refreshSegments(force:)` and `stack.register(placement:facts:completion:)` |
+| `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
+| `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
+| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
+| `ScreensAppGrowStack` | Remote screens | `stack.useRemoteScreens(campaigns:host:assignment:)`: answers `register` with the `screen` campaigns' choice, opened in a `RemoteScreenHost` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
+| `NotificationsAppGrowStack` | Notifications | `stack.notificationOpenReporter()`: tells the server a delivery was opened (`POST /v1/notify/opened`). Hand `report(sendID:)` to `NotificationCenterDelegate(reportOpened:)` |
+| `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
+| `ConfigAppGrowStack` | Remote config | `stack.configSource(fallback:)`, `stack.configContext` and `stack.configAssignment()`: the config set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
+
+## Quick Start
+
+```swift
+import AppGrowStackCore
+import AppLinks
+import LinksAppGrowStack
+
+let stack = AppGrowStack(
+    publicKey: "pk_…",
+    environment: .production,
+    installID: installID,                 // the id your analytics uses for this install
+    app: .current(channel: .appStore)
+)
+
+@MainActor let attribution = AttributionReporter(
+    installID: stack.installID,
+    appVersion: stack.app.version,
+    resolver: stack.attributionResolver(),
+    firstOpenAt: stack.firstSeenAt
+)
+```
+
+### Other connectors
+
+```swift
+import SupportAppGrowStack
+import SupportCore
+
+@MainActor let support = SupportCenter(
+    transport: stack.supportTransport(uid: { auth.uid }),
+    lang: stack.app.lang,
+    context: stack.supportContext(isPremium: { premium.isPremium })
+)
+```
+
+```swift
+import CampaignAppGrowStack
+import CampaignCore
+
+let campaigns = CampaignEngine(
+    fetcher: stack.campaignSource(fallback: BundledCampaignSetFetcher(resource: "campaigns")),
+    context: campaignContext,
+    person: stack.person,
+    isInternalDevice: stack.isInternalDevice,
+    segments: { stack.segments },          // the saved segments, for { "segment": … } in audiences
+    placements: [CampaignTemplate.TrialOffer.self],
+    record: { event in analytics.track(event.name, event.parameters) }
+)
+```
+
+```swift
+import ConfigAppGrowStack
+import ConfigCore
+
+let config = AppConfig(
+    source: stack.configSource(fallback: BundledConfigSetSource(resource: "config")),
+    bundled: .bundled("config"),
+    context: stack.configContext,
+    assignment: await stack.configAssignment(),   // appTransactionID, else the install id
+    segments: stack.segments,
+    record: { event in analytics.track(event.name, event.parameters) }
+)
+
+Task { await stack.refreshSegments(assignment: AppGrowStackAssignment(source: "app_transaction", id: transactionID), storefront: "JPN") }
+```
+
+```swift
+import ScreensAppGrowStack
+import ScreensWebKit
+
+@MainActor let host = stack.remoteScreenHost(purchasing: purchases,
+                                             record: { event in analytics.track(event.name, event.props) })
+let assignment = await stack.configAssignment()
+@MainActor let screens = stack.useRemoteScreens(campaigns: campaigns, host: host,
+                                                assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
+Task { await screens.refresh() }
+
+stack.register(placement: "locked_feature", facts: ["habit_name": .string(habit.name)]) { result in
+    if result == .skipped { showBuiltInPaywall() }
+}
+```
+
+## API
+
+Main types.
+
+| Type | What it is |
+|---|---|
+| `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:facts:completion:)` |
+| `AppGrowStackEnvironment`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
+| `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackSegmentStore` | What is kept between launches. `Memory…` versions are for tests and previews |
+| `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |
+| `AppGrowStackAnswer` | How every connector reads a response status |
+| `AppGrowStackAssignment`, `AppGrowStackStorefront` | The id variants are assigned by, and the storefront sent with segment requests |
+| `AppGrowStackPlacementResult`, `AppGrowStackFact` | What `register` answers, and the facts a placement passes to a remote screen |
+| Connector types | `AppGrowStackCampaignSetFetcher`, `AppGrowStackConfigSetSource`, `AppGrowStackAttributionResolver`, `AppGrowStackNotificationOpenReporter`, `AppGrowStackSessionSink`, `AppGrowStackReplaySink`, `AppGrowStackLiveConnector`, `AppGrowStackSupportTransport` and `AppGrowStackRemoteScreens`, each made by the `stack.…` call in the table above |

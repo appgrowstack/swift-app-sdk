@@ -1,0 +1,331 @@
+#if canImport(UIKit)
+import Foundation
+import MetricKit
+import SessionsCore
+import UIKit
+
+@MainActor
+public final class SessionCapture {
+    public let sessions: AppSessions
+    private let store: any SessionStateStore
+    private var observers: [NSObjectProtocol] = []
+    private var timer: Timer?
+    private var hangMonitor: HangMonitor?
+    private let metrics = MetricKitCrashes()
+    private var tickCount = 0
+    public private(set) var replay: SessionReplayCapture?
+
+    public init(sessions: AppSessions, store: any SessionStateStore = FileSessionStateStore.standard()) {
+        self.sessions = sessions
+        self.store = store
+    }
+
+    public func start(watchHangs: Bool = true) {
+        guard observers.isEmpty else { return }
+        sessions.closePrevious()
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sessions.enterBackground()
+                self?.replay?.enterBackground()
+            }
+        })
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.enterForeground() }
+            })
+        }
+        observers.append(center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sessions.keyboard(shown: true) }
+        })
+        observers.append(center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sessions.keyboard(shown: false) }
+        })
+        observers.append(center.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                for window in Self.windows() { self?.attach(to: window) }
+            }
+        })
+        for window in Self.windows() { attach(to: window) }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.everyHalfSecond() }
+        }
+        if watchHangs {
+            let monitor = HangMonitor(sessions: sessions, store: store)
+            monitor.start()
+            hangMonitor = monitor
+        }
+        metrics.onCrash = { [weak self] periodEnd in
+            guard let self, SessionRules.crashIsFromPreviousRun(periodEndMs: periodEnd, previousStartedAt: self.sessions.previousSessionStartedAt) else { return }
+            self.sessions.previousSessionCrashReported()
+        }
+        MXMetricManager.shared.add(metrics)
+        if UIApplication.shared.applicationState == .active { enterForeground() }
+    }
+
+    private func enterForeground() {
+        sessions.enterForeground()
+        replay?.enterForeground()
+    }
+
+    public func stop() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        timer?.invalidate()
+        timer = nil
+        hangMonitor?.stop()
+        hangMonitor = nil
+        MXMetricManager.shared.remove(metrics)
+        replay?.stop()
+        replay = nil
+    }
+
+    public func startReplay(_ recorder: SessionReplayRecorder, live: SessionLiveStream? = nil,
+                            configuration: SessionReplayCapture.Configuration = .init()) {
+        guard replay == nil else { return }
+        let replay = SessionReplayCapture(capture: self, recorder: recorder, live: live, configuration: configuration)
+        self.replay = replay
+        replay.start()
+    }
+
+    private func attach(to window: UIWindow) {
+        guard !Self.isSystemWindow(window),
+              !(window.gestureRecognizers ?? []).contains(where: { $0 is SessionTapRecognizer }) else { return }
+        let recognizer = SessionTapRecognizer(nameAt: { [weak window] point in
+            guard let window else { return nil }
+            return Self.targetName(at: point, in: window)
+        }, report: { [weak self, weak window] point, target in
+            guard let self, let window else { return }
+            self.tapped(at: point, in: window, target: target)
+        }, touch: { [weak self] down in
+            self?.replay?.touch(down: down)
+        })
+        window.addGestureRecognizer(recognizer)
+    }
+
+    private func tapped(at point: CGPoint, in window: UIWindow, target: String?) {
+        let space = window.screen.coordinateSpace
+        let frame = window.convert(window.bounds, to: space)
+        let onScreen = window.convert(point, to: space)
+        sessions.tap(x: onScreen.x, y: onScreen.y,
+                     window: SessionRect(x: frame.minX, y: frame.minY, w: frame.width, h: frame.height),
+                     target: target)
+        replay?.tapped()
+    }
+
+    static func targetName(at point: CGPoint, in window: UIWindow) -> String? {
+        SessionViewMarks.shared.target(at: point, in: window) ?? accessibleName(at: point, in: window)
+    }
+
+    static func accessibleName(at point: CGPoint, in window: UIWindow) -> String? {
+        var chain: [SessionRules.AccessibleView] = []
+        var view = window.hitTest(point, with: nil)
+        while let current = view, chain.count < SessionRules.accessibleDepth {
+            let identifier = current.accessibilityIdentifier
+            chain.append(.init(className: NSStringFromClass(type(of: current)),
+                               isTextInput: current is UITextField || current is UITextView,
+                               identifier: identifier,
+                               isSymbolName: identifier.map { UIImage(systemName: $0) != nil } ?? false))
+            view = current.superview
+        }
+        return SessionRules.accessibleName(chain)
+    }
+
+    static func isSystemIdentifier(_ identifier: String, on view: UIView) -> Bool {
+        SessionRules.isSystemIdentifier(identifier, className: NSStringFromClass(type(of: view)),
+                                        isSymbolName: UIImage(systemName: identifier) != nil)
+    }
+
+    private func everyHalfSecond() {
+        if let window = Self.keyWindow() {
+            let frame = window.convert(window.bounds, to: window.screen.coordinateSpace)
+            sessions.updateWindow(SessionRect(x: frame.minX, y: frame.minY, w: frame.width, h: frame.height))
+            if let scrollView = Self.mainScrollView(in: window) {
+                sessions.scroll(SessionRules.scrollSample(offsetY: scrollView.contentOffset.y,
+                                                          insetTop: scrollView.adjustedContentInset.top,
+                                                          height: scrollView.bounds.height,
+                                                          contentHeight: scrollView.contentSize.height))
+            }
+        }
+        tickCount += 1
+        if tickCount % 10 == 0 { sessions.tick() }
+    }
+
+    static func windows() -> [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+    }
+
+    static func keyWindow() -> UIWindow? {
+        windows().first { $0.isKeyWindow }
+    }
+
+    static func isSystemWindow(_ window: UIWindow) -> Bool {
+        SessionRules.isSystemWindow(className: NSStringFromClass(type(of: window)))
+    }
+
+    public func blankReason(noCaptureScreens: Set<String> = []) -> SessionBlankReason? {
+        SessionRules.blankReason(Self.captureScene(screen: sessions.currentScreen), noCaptureScreens: noCaptureScreens)
+    }
+
+    static func captureScene(screen: String?) -> SessionRules.CaptureScene {
+        let roots = windows().filter { !$0.isHidden && $0.alpha > 0.01 && !isSystemWindow($0) }
+            .compactMap(\.rootViewController).map { SessionScreenController($0) }
+        var scene = SessionRules.captureScene(roots: roots, appActive: UIApplication.shared.applicationState == .active, screen: screen)
+        if SessionViewMarks.shared.hasNoCaptureWithoutScreen() { scene.noCaptureMarked = true }
+        if windows().contains(where: { !$0.isHidden && SessionRules.isAlertWindow(className: NSStringFromClass(type(of: $0))) }) { scene.alertShown = true }
+        return scene
+    }
+
+    static func mainScrollView(in window: UIWindow) -> UIScrollView? {
+        var views: [UIScrollView] = []
+        func visit(_ view: UIView) {
+            if view.isHidden || view.alpha < 0.01 { return }
+            if let scroll = view as? UIScrollView { views.append(scroll) }
+            view.subviews.forEach(visit)
+        }
+        visit(window)
+        let candidates = views.map {
+            SessionRules.ScrollCandidate(width: $0.bounds.width, height: $0.bounds.height,
+                                         contentHeight: $0.contentSize.height, isTextView: $0 is UITextView)
+        }
+        return SessionRules.mainScrollView(candidates, windowWidth: window.bounds.width).map { views[$0] }
+    }
+}
+
+struct SessionScreenController: SessionScreenNode {
+    let hasNoCaptureMark: Bool
+    let isAlert: Bool
+    let shownChildren: [SessionScreenController]
+    private let presentedScreens: [SessionScreenController]
+
+    var presented: SessionScreenController? { presentedScreens.first }
+
+    @MainActor
+    init(_ controller: UIViewController) {
+        hasNoCaptureMark = SessionViewMarks.shared.hasNoCapture(on: controller)
+        isAlert = controller is UIAlertController
+        let children: [UIViewController]
+        switch controller {
+        case let navigation as UINavigationController:
+            children = navigation.viewControllers
+        case let tabs as UITabBarController:
+            children = tabs.selectedViewController.map { [$0] } ?? []
+        case let split as UISplitViewController:
+            children = split.viewControllers
+        default:
+            children = controller.children.filter { $0.viewIfLoaded?.window != nil }
+        }
+        shownChildren = children.map { SessionScreenController($0) }
+        if let presented = controller.presentedViewController, presented.presentingViewController === controller {
+            presentedScreens = [SessionScreenController(presented)]
+        } else {
+            presentedScreens = []
+        }
+    }
+}
+
+final class SessionTapRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private let nameAt: @MainActor (CGPoint) -> String?
+    private let report: @MainActor (CGPoint, String?) -> Void
+    private let touch: @MainActor (Bool) -> Void
+    private var startedAt: CGPoint?
+    private var startedTarget: String?
+
+    init(nameAt: @escaping @MainActor (CGPoint) -> String?, report: @escaping @MainActor (CGPoint, String?) -> Void,
+         touch: @escaping @MainActor (Bool) -> Void) {
+        self.nameAt = nameAt
+        self.report = report
+        self.touch = touch
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if startedAt == nil, let first = touches.first {
+            let point = first.location(in: view)
+            startedAt = point
+            startedTarget = nameAt(point)
+            touch(true)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first, let start = startedAt {
+            let end = touch.location(in: view)
+            if SessionRules.isTap(fromX: start.x, fromY: start.y, toX: end.x, toY: end.y) { report(end, startedTarget) }
+        }
+        finish()
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        finish()
+        state = .failed
+    }
+
+    override func reset() {
+        finish()
+    }
+
+    private func finish() {
+        if startedAt != nil { touch(false) }
+        startedAt = nil
+        startedTarget = nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+final class MetricKitCrashes: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
+    @MainActor var onCrash: ((Int) -> Void)?
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        let crashes = payloads.filter { !($0.crashDiagnostics ?? []).isEmpty }
+        guard let latest = crashes.max(by: { $0.timeStampEnd < $1.timeStampEnd }) else { return }
+        let end = Int(latest.timeStampEnd.timeIntervalSince1970 * 1000)
+        Task { @MainActor in self.onCrash?(end) }
+    }
+}
+
+extension SessionDeviceInfo {
+    @MainActor
+    public static func current(channel: String, uid: String? = nil, installID: String? = nil) -> SessionDeviceInfo {
+        let bundle = Bundle.main
+        let screen = SessionCapture.keyWindow()?.screen ?? UIScreen.main
+        let locale = Locale.current
+        return SessionDeviceInfo(
+            installID: installID, uid: uid, platform: .ios,
+            appVersion: SessionRules.appVersion(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
+            build: SessionRules.build(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String),
+            channel: channel,
+            lang: SessionRules.lang(code: locale.language.languageCode?.identifier, script: locale.language.script?.identifier),
+            region: SessionRules.region(locale.region?.identifier),
+            timeZone: TimeZone.current.identifier, osVersion: UIDevice.current.systemVersion,
+            deviceModel: modelIdentifier(),
+            screen: .init(w: screen.bounds.width, h: screen.bounds.height, scale: screen.scale))
+    }
+
+    static func modelIdentifier() -> String {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return SessionRules.modelIdentifier(simulated: ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"], machine: machine)
+    }
+}
+
+extension AppSessions {
+    public convenience init(sink: any SessionSink, channel: String,
+                            store: any SessionStateStore = FileSessionStateStore.standard(),
+                            configuration: Configuration = .init(),
+                            uid: @escaping @MainActor () -> String? = { nil }) {
+        self.init(sink: sink, deviceInfo: { SessionDeviceInfo.current(channel: channel, uid: uid()) },
+                  store: store, configuration: configuration)
+    }
+}
+#endif
