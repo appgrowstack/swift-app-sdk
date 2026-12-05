@@ -14,8 +14,8 @@ struct GlassReuseTests {
     func reuse() {
         var reuse = SessionGlassReuse()
         reuse.taken([bar, lens], nowMs: 1_000)
-        #expect(reuse.canReuse([bar, SessionRect(x: 25.2, y: 794.9, w: 77, h: 54)], nowMs: 3_999))
-        #expect(!reuse.canReuse([bar, lens], nowMs: 4_000))
+        #expect(reuse.canReuse([bar, SessionRect(x: 25.2, y: 794.9, w: 77, h: 54)], nowMs: 10_999))
+        #expect(!reuse.canReuse([bar, lens], nowMs: 11_000))
         #expect(!reuse.canReuse([bar, lens], nowMs: 999))
     }
 

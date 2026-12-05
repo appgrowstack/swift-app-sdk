@@ -1,7 +1,7 @@
 import Foundation
 
 package struct SessionGlassReuse: Sendable, Equatable {
-    package static let maxAgeMs = 3_000
+    package static let maxAgeMs = 10_000
 
     private var areas: [SessionRect] = []
     private var takenAtMs: Int?
