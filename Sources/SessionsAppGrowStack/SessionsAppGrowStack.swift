@@ -89,6 +89,30 @@ public struct AppGrowStackReplaySink: SessionReplaySink {
     }
 }
 
+public struct AppGrowStackDiagnosticSink: SessionDiagnosticSink {
+    let stack: AppGrowStack
+
+    public struct Failure: Error, Equatable {
+        public let status: Int
+
+        public init(status: Int) { self.status = status }
+    }
+
+    public func send(_ diagnostic: SessionDiagnostic) async throws -> SessionDiagnosticReply {
+        var diagnostic = diagnostic
+        diagnostic.installID = stack.installID
+        var request = stack.request("POST", "/v1/sessions/diagnostics", sdk: SessionsSDK.name, version: SessionsSDK.version)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try diagnostic.jsonData()
+        let (_, response) = try await stack.send(request)
+        switch AppGrowStackAnswer(status: response.statusCode) {
+        case .accepted: return .stored
+        case .rejected: return .dropped
+        case .retryLater: throw Failure(status: response.statusCode)
+        }
+    }
+}
+
 public struct AppGrowStackLiveConnector: SessionLiveConnecting {
     let stack: AppGrowStack
     let session: URLSession
@@ -134,6 +158,10 @@ extension AppGrowStack {
 
     public func sessionReplaySink() -> AppGrowStackReplaySink {
         AppGrowStackReplaySink(stack: self)
+    }
+
+    public func sessionDiagnosticSink() -> AppGrowStackDiagnosticSink {
+        AppGrowStackDiagnosticSink(stack: self)
     }
 
     public func sessionLiveConnector(session: URLSession = .shared) -> AppGrowStackLiveConnector {

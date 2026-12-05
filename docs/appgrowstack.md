@@ -23,8 +23,10 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
   Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synced to iCloud), so it stays the
   same when the app is deleted and installed again and when a new account is made. Only
   `sha256(public key + ":" + device id)` is sent; the raw id never leaves the device. The owner marks a
-  device once by opening the owner link from the appgrowstack console on that device and then opening
-  the app on the same network. If the Keychain cannot be used, the id is kept in `UserDefaults` (it then
+  device once by opening the owner link from the appgrowstack console
+  (`https://<your domain>/app/owner-claim/<token>`) on that device. The app receives it as a universal
+  link and passes it to `stack.claimOwner(url)`, which sends the token once and returns `true` when the
+  server took it. `AppGrowStack.ownerClaimToken(in:)` tells an owner link from the app's own links. If the Keychain cannot be used, the id is kept in `UserDefaults` (it then
   changes on reinstall). Tests pass `deviceStore: MemoryAppGrowStackDeviceStore()`
 - **One answer table.** `AppGrowStackAnswer` reads every status the same way in every connector:
   2xx is done, 401, 403, 408, 429 and 5xx are sent again later, and any other 4xx is dropped
@@ -52,7 +54,7 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 | `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `AppConfig.current` |
 | `ScreensAppGrowStack` | Remote screens | `stack.useRemoteScreens(campaigns:host:assignment:)`: answers `register` with the `screen` campaigns' choice, opened in a `RemoteScreenHost` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
 | `NotificationsAppGrowStack` | Notifications | `stack.notificationOpenReporter()`: tells the server a delivery was opened (`POST /v1/notify/opened`). Hand `report(sendID:)` to `NotificationCenterDelegate(reportOpened:)` |
-| `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
+| `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionDiagnosticSink()`: MetricKit's diagnostics with their call stack trees, for `SessionDiagnosticOutbox(sink:)` (`POST /v1/sessions/diagnostics`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
 | `ConfigAppGrowStack` | Remote config | `stack.configSource(fallback:)` and `stack.configAssignment()`: the config set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
 
 ## Quick Start

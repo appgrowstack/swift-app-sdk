@@ -14,6 +14,7 @@ iOSアプリの中で人が何をしたかを、セッションごとに記録�
 - **dead tap。** 画面を録画している間、タップの後1.5秒、画面が開かず、アプリの出来事も無く、画面の見た目も変わらなかったタップ
 - **スクロールの深さ。** 画面ごとに、主なスクロールビューの一番深い所を残す。`.sessionScroll("…")`と`.sessionRow(_:in:)`で名前を付けた一覧も
 - **終わり方。** `background_timeout`・`crashed`（MetricKit。レポートが遅れて届いても直す）・`hung`（監視のスレッド）・`killed`・`unknown`を次の起動で決める
+- **どこで固まったか。** `SessionCapture(sessions:diagnostics:)`に`SessionDiagnosticOutbox`を渡すと、MetricKitの固まった・CPUの使いすぎ・遅い起動の診断を、MetricKitが書いた呼び出しのツリー（binaryのUUIDとoffset。手元のdSYMで記号化する）のまま`SessionDiagnosticSink`に送る。固まった診断は、期間の中で始まり長さが一番近い`hang`の出来事のセッションに結ぶ。200KBを超えるツリーはメインスレッドだけを残す。端末には20件まで7日溜める
 - **アプリの出来事は残す物を絞る。** 共通のカタログの出来事は値を残す。アプリ独自の出来事は`keepProps`に書いたプロパティだけを残す
 - **再起動やオフラインでも消えない。** 送れていない物は保存し、同じバッチの番号で後から送る。受ける側は重なりを捨てられる
 - **マーク。** 一部の出来事（`paywall_shown`・`purchase_completed`・`campaign_shown`など）はマークも作る。`mark(_:ref:side:)`で出来事なしにマークを足せる
@@ -122,6 +123,7 @@ capture.startReplay(recorder, live: live, configuration: .init(mask: .marked, no
 | `AppSessions` | 軽い記録。ライフサイクル・画面・タップ・スクロール・アプリの出来事を渡すと、バッチを`SessionSink`に渡す |
 | `SessionCapture`（`SessionsCapture`） | UIKitから`AppSessions`に流し、`startReplay`で録画を始める |
 | `.sessionTarget`・`.sessionLayer`・`.sessionScroll`・`.sessionMask`・`.sessionNoCapture`（`SessionsSwiftUI`） | ビューに付けるマーク |
+| `SessionDiagnosticOutbox`・`SessionDiagnosticSink` | MetricKitの固まった・CPUの使いすぎ・遅い起動の診断。送り先が受け取るまで端末に残す |
 | `SessionSink`・`SessionReplaySink` | バッチと録画の塊の送り先。`FileSessionSink`と`DebugSessionSink`はほかに何も要らない |
 | `SessionReplayRecorder` | コマを塊にして、溜めて送る |
 | `SessionStateStore`・`SessionClock`・`SessionIDGenerating` | 起動をまたぐ状態（`FileSessionStateStore`）・時刻・idのprotocol |

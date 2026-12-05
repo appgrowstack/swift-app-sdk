@@ -80,9 +80,11 @@ public struct SessionStoredState: Sendable, Equatable, Codable {
     public var open: OpenSessionRecord?
     public var lastClosed: ClosedSessionRecord?
     public var outbox: [SessionBatch]
+    public var recentHangs: [SessionRecentHang]?
 
     public init(installID: String? = nil, hadSession: Bool = false, running: Bool = false, crashRecorded: Bool = false,
-                open: OpenSessionRecord? = nil, lastClosed: ClosedSessionRecord? = nil, outbox: [SessionBatch] = []) {
+                open: OpenSessionRecord? = nil, lastClosed: ClosedSessionRecord? = nil, outbox: [SessionBatch] = [],
+                recentHangs: [SessionRecentHang]? = nil) {
         self.installID = installID
         self.hadSession = hadSession
         self.running = running
@@ -90,6 +92,7 @@ public struct SessionStoredState: Sendable, Equatable, Codable {
         self.open = open
         self.lastClosed = lastClosed
         self.outbox = outbox
+        self.recentHangs = recentHangs
     }
 }
 

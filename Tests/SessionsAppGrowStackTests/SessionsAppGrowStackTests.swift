@@ -39,7 +39,34 @@ let batch = SessionBatch(
         installID: "a1b2c3d4-0000-4000-8000-00000000000f"),
     seq: 0, events: [])
 
+let diagnostic = SessionDiagnostic(
+    id: "dgn_abcdefghijklmnopqrst", kind: .hang, installID: "ffffffff-0000-4000-8000-000000000001",
+    appVersion: "3.4.0", build: "340", osVersion: "26.1", deviceModel: "iPhone17,1", appBinary: "GohobiHabit",
+    periodFrom: 1_795_230_000_000, periodTo: 1_795_230_060_000, durationMs: 5200,
+    sessionID: "ses_abcdefghijklmnopqrst", hangT: 400,
+    stack: .object(["callStackPerThread": .bool(true), "callStacks": .array([])]))
+
 struct SessionsAppGrowStackTests {
+    @Test func postsTheDiagnosticWithTheStacksInstallID() async throws {
+        let http = FakeHTTP([.success((204, ""))])
+        #expect(try await stack(http).sessionDiagnosticSink().send(diagnostic) == .stored)
+        let request = try #require(http.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://api-staging.appgrowstack.com/v1/sessions/diagnostics")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        var sent = diagnostic
+        sent.installID = "a1b2c3d4-0000-4000-8000-00000000000f"
+        #expect(request.httpBody == (try sent.jsonData()))
+    }
+
+    @Test func aDiagnosticTheServerRefusesIsDroppedAndOneForLaterThrows() async throws {
+        let http = FakeHTTP([.success((400, "")), .success((429, "")), .failure(Offline())])
+        let sink = stack(http).sessionDiagnosticSink()
+        #expect(try await sink.send(diagnostic) == .dropped)
+        await #expect(throws: AppGrowStackDiagnosticSink.Failure(status: 429)) { try await sink.send(diagnostic) }
+        await #expect(throws: Offline.self) { try await sink.send(diagnostic) }
+    }
+
     @MainActor @Test func eventPropsCarryTheSessionAndTheScreen() async {
         let sessions = AppSessions(sink: DebugSessionSink(log: nil), deviceInfo: { .test() },
                                    store: InMemorySessionStateStore(), clock: FakeSessionClock(), ids: SequenceSessionIDs())

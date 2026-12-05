@@ -309,11 +309,35 @@ public final class AppSessions {
         record(.mark(t: t(clock.nowMs()), kind: kind, ref: String(ref.prefix(80)), side: side))
     }
 
+    public static let recentHangsKept = 20
+
     public func hang(startedAtMs: Int, ms: Int) {
         store.setHangMarker(false)
-        guard state.open != nil, ms >= 2000 else { return }
-        record(.hang(t: t(startedAtMs), ms: ms))
+        guard let open = state.open, ms >= 2000 else { return }
+        let at = t(startedAtMs)
+        record(.hang(t: at, ms: ms))
+        let seen = SessionRecentHang(sessionID: open.device.sessionID, at: startedAtMs, t: at, ms: ms,
+                                     appVersion: open.device.appVersion, build: open.device.build)
+        state.recentHangs = Array(((state.recentHangs ?? []) + [seen]).suffix(Self.recentHangsKept))
         save()
+    }
+
+    public func diagnostic(_ draft: SessionDiagnosticDraft, id: String, appBinary: String? = nil) -> SessionDiagnostic {
+        let info = deviceInfo()
+        let hang = draft.kind == .hang
+            ? SessionRules.matchHang(state.recentHangs ?? [], from: draft.periodFrom, to: draft.periodTo, durationMs: draft.durationMs)
+            : nil
+        let installID = (info.installID ?? state.installID ?? ids.makeInstallID()).lowercased()
+        state.installID = installID
+        return SessionDiagnostic(
+            id: id, kind: draft.kind, installID: installID, platform: info.platform,
+            appVersion: hang?.appVersion ?? draft.appVersion ?? info.appVersion,
+            build: String((hang?.build ?? draft.build ?? info.build).prefix(32)),
+            osVersion: SessionRules.osVersionNumber(draft.osVersion ?? info.osVersion),
+            deviceModel: String((draft.deviceModel ?? info.deviceModel).prefix(64)), sdkVersion: info.sdkVersion,
+            appBinary: appBinary.map { String($0.prefix(128)) }, periodFrom: draft.periodFrom, periodTo: draft.periodTo,
+            durationMs: draft.durationMs, sampledMs: draft.sampledMs, sessionID: hang?.sessionID, hangT: hang?.t,
+            stack: draft.stack, meta: draft.meta)
     }
 
     public func previousSessionCrashReported() {

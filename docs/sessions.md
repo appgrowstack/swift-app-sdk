@@ -14,6 +14,7 @@ English | [Japanese](sessions.ja.md)
 - **Dead taps.** While the screen is recorded, a tap after which, for 1.5 seconds, no screen opened, no app event came and the picture did not change
 - **Scroll depth.** The main scroll view's deepest point per screen, and named lists with `.sessionScroll("…")` and `.sessionRow(_:in:)`
 - **How it ended.** `background_timeout`, `crashed` (MetricKit, also when the report comes late), `hung` (a watchdog thread), `killed` or `unknown`, decided at the next launch
+- **Where it hung.** With a `SessionDiagnosticOutbox` given to `SessionCapture(sessions:diagnostics:)`, MetricKit's hang, CPU exception and slow launch diagnostics go to its `SessionDiagnosticSink` with their call stack trees as MetricKit wrote them (binary UUIDs and offsets, to symbolicate with your dSYM). A hang report is matched to the session whose `hang` event started in the report's period with the nearest length. Trees over 200 KB keep the main thread only; up to 20 wait on the device for 7 days
 - **Your app's events, kept carefully.** Events of the shared catalog keep their values; your own events keep only the properties you list in `keepProps`.
 - **Survives restarts and no network.** What is not sent yet is kept and sent later with the same batch number, so the receiver can drop duplicates
 - **Marks.** Some events (`paywall_shown`, `purchase_completed`, `campaign_shown` and others) also make a mark, and `mark(_:ref:side:)` adds one without an event
@@ -122,6 +123,7 @@ Main types.
 | `AppSessions` | The light record. Feed it the lifecycle, screens, taps, scrolls and your events; it hands batches to a `SessionSink` |
 | `SessionCapture` (`SessionsCapture`) | Feeds an `AppSessions` from UIKit, and starts the recording with `startReplay` |
 | `.sessionTarget`, `.sessionLayer`, `.sessionScroll`, `.sessionMask`, `.sessionNoCapture` (`SessionsSwiftUI`) | Marks on your views |
+| `SessionDiagnosticOutbox`, `SessionDiagnosticSink` | MetricKit's hang, CPU exception and slow launch diagnostics, kept on the device until the sink takes them |
 | `SessionSink`, `SessionReplaySink` | Where batches and recording segments go. `FileSessionSink` and `DebugSessionSink` need nothing else |
 | `SessionReplayRecorder` | Turns frames into segments, keeps them and sends them |
 | `SessionStateStore`, `SessionClock`, `SessionIDGenerating` | Ports for state between launches (`FileSessionStateStore`), time and ids |

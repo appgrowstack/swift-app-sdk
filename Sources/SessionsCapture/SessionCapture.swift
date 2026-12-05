@@ -11,13 +11,16 @@ public final class SessionCapture {
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
     private var hangMonitor: HangMonitor?
-    private let metrics = MetricKitCrashes()
+    private let metrics = MetricKitReports()
+    public let diagnostics: SessionDiagnosticOutbox?
     private var tickCount = 0
     public private(set) var replay: SessionReplayCapture?
 
-    public init(sessions: AppSessions, store: any SessionStateStore = FileSessionStateStore.standard()) {
+    public init(sessions: AppSessions, store: any SessionStateStore = FileSessionStateStore.standard(),
+                diagnostics: SessionDiagnosticOutbox? = nil) {
         self.sessions = sessions
         self.store = store
+        self.diagnostics = diagnostics
     }
 
     public func start(watchHangs: Bool = true) {
@@ -28,6 +31,7 @@ public final class SessionCapture {
             MainActor.assumeIsolated {
                 self?.sessions.enterBackground()
                 self?.replay?.enterBackground()
+                self?.sendDiagnostics()
             }
         })
         for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
@@ -59,8 +63,25 @@ public final class SessionCapture {
             guard let self, SessionRules.crashIsFromPreviousRun(periodEndMs: periodEnd, previousStartedAt: self.sessions.previousSessionStartedAt) else { return }
             self.sessions.previousSessionCrashReported()
         }
+        if diagnostics != nil {
+            metrics.onDiagnostics = { [weak self] drafts in
+                guard let self, let outbox = self.diagnostics else { return }
+                let binary = Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String
+                let made = drafts.map { self.sessions.diagnostic($0, id: RandomSessionIDs.makeDiagnosticID(), appBinary: binary) }
+                Task {
+                    for diagnostic in made { await outbox.add(diagnostic) }
+                    await outbox.flush()
+                }
+            }
+            sendDiagnostics()
+        }
         MXMetricManager.shared.add(metrics)
         if UIApplication.shared.applicationState == .active { enterForeground() }
+    }
+
+    private func sendDiagnostics() {
+        guard let outbox = diagnostics else { return }
+        Task { await outbox.flush() }
     }
 
     private func enterForeground() {
@@ -280,14 +301,62 @@ final class SessionTapRecognizer: UIGestureRecognizer, UIGestureRecognizerDelega
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
-final class MetricKitCrashes: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
+final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     @MainActor var onCrash: ((Int) -> Void)?
+    @MainActor var onDiagnostics: (([SessionDiagnosticDraft]) -> Void)?
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         let crashes = payloads.filter { !($0.crashDiagnostics ?? []).isEmpty }
-        guard let latest = crashes.max(by: { $0.timeStampEnd < $1.timeStampEnd }) else { return }
-        let end = Int(latest.timeStampEnd.timeIntervalSince1970 * 1000)
-        Task { @MainActor in self.onCrash?(end) }
+        if let latest = crashes.max(by: { $0.timeStampEnd < $1.timeStampEnd }) {
+            let end = Int(latest.timeStampEnd.timeIntervalSince1970 * 1000)
+            Task { @MainActor in self.onCrash?(end) }
+        }
+        let drafts = payloads.flatMap(Self.drafts)
+        if !drafts.isEmpty { Task { @MainActor in self.onDiagnostics?(drafts) } }
+    }
+
+    static func drafts(_ payload: MXDiagnosticPayload) -> [SessionDiagnosticDraft] {
+        let from = Int(payload.timeStampBegin.timeIntervalSince1970 * 1000)
+        let to = Int(payload.timeStampEnd.timeIntervalSince1970 * 1000)
+        var out: [SessionDiagnosticDraft] = []
+        for hang in payload.hangDiagnostics ?? [] {
+            if let d = draft(hang, kind: .hang, from: from, to: to, tree: hang.callStackTree, duration: hang.hangDuration) { out.append(d) }
+        }
+        for cpu in payload.cpuExceptionDiagnostics ?? [] {
+            if var d = draft(cpu, kind: .cpuException, from: from, to: to, tree: cpu.callStackTree, duration: cpu.totalCPUTime) {
+                d.sampledMs = ms(cpu.totalSampledTime)
+                out.append(d)
+            }
+        }
+        for launch in payload.appLaunchDiagnostics ?? [] {
+            if let d = draft(launch, kind: .launch, from: from, to: to, tree: launch.callStackTree, duration: launch.launchDuration) { out.append(d) }
+        }
+        return out
+    }
+
+    static func ms(_ duration: Measurement<UnitDuration>) -> Int {
+        Int(duration.converted(to: .milliseconds).value.rounded())
+    }
+
+    static func draft(_ diagnostic: MXDiagnostic, kind: SessionDiagnostic.Kind, from: Int, to: Int,
+                      tree: MXCallStackTree, duration: Measurement<UnitDuration>) -> SessionDiagnosticDraft? {
+        guard let stack = try? JSONDecoder().decode(SessionJSON.self, from: tree.jsonRepresentation()) else { return nil }
+        let meta = diagnostic.metaData
+        var extra: [String: SessionJSON] = [
+            "platformArchitecture": .string(meta.platformArchitecture),
+            "regionFormat": .string(meta.regionFormat),
+            "isTestFlightApp": .bool(meta.isTestFlightApp),
+            "lowPowerModeEnabled": .bool(meta.lowPowerModeEnabled),
+            "pid": .int(Int64(meta.pid))
+        ]
+        extra = extra.filter { if case .string(let s) = $0.value { !s.isEmpty } else { true } }
+        let version = diagnostic.applicationVersion
+        return SessionDiagnosticDraft(
+            kind: kind, periodFrom: from, periodTo: to, durationMs: ms(duration),
+            appVersion: version.range(of: #"^\d+\.\d+(\.\d+)?$"#, options: .regularExpression) != nil ? version : nil,
+            build: meta.applicationBuildVersion.isEmpty ? nil : meta.applicationBuildVersion,
+            osVersion: meta.osVersion, deviceModel: meta.deviceType.isEmpty ? nil : meta.deviceType,
+            stack: stack, meta: extra)
     }
 }
 

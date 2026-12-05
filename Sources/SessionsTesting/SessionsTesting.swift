@@ -84,3 +84,22 @@ extension SessionDeviceInfo {
                           deviceModel: "iPhone17,1", screen: .init(w: 393, h: 852, scale: 3))
     }
 }
+
+public actor RecordingDiagnosticSink: SessionDiagnosticSink {
+    public struct Offline: Error {}
+
+    public private(set) var diagnostics: [SessionDiagnostic] = []
+    private var replies: [SessionDiagnosticReply] = []
+    public var failing = false
+
+    public init() {}
+
+    public func enqueue(_ reply: SessionDiagnosticReply) { replies.append(reply) }
+    public func setFailing(_ value: Bool) { failing = value }
+
+    public func send(_ diagnostic: SessionDiagnostic) async throws -> SessionDiagnosticReply {
+        if failing { throw Offline() }
+        diagnostics.append(diagnostic)
+        return replies.isEmpty ? .stored : replies.removeFirst()
+    }
+}
