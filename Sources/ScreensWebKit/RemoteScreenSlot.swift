@@ -12,6 +12,7 @@ public struct RemoteScreenSlot: View {
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
     @State private var shown: RemoteScreenInline?
+    @State private var requested = false
     @State private var width: Double?
 
     public init(_ placement: String, facts: [String: RemoteScreenFact] = [:], height: ClosedRange<Double> = 64...160) {
@@ -31,8 +32,12 @@ public struct RemoteScreenSlot: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 > 0 ? $0 : nil }
         .task(id: SlotLoad(placement: placement, ready: width != nil)) {
-            guard shown == nil, let host, let width,
-                  let inline = await host.inline(placement, facts: facts, height: height, width: width) else { return }
+            guard !requested, shown == nil, let host, let width else { return }
+            requested = true
+            guard let inline = await host.inline(placement, facts: facts, height: height, width: width) else {
+                requested = false
+                return
+            }
             inline.onClose = { withAnimation { shown = nil } }
             withAnimation { shown = inline }
         }

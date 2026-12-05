@@ -85,10 +85,12 @@ package struct SessionReplaySchedule: Sendable, Equatable {
         return true
     }
 
-    package mutating func screen(_ screen: String?, nowMs: Int) {
-        guard screen != lastScreen else { return }
+    @discardableResult
+    package mutating func screen(_ screen: String?, nowMs: Int) -> Bool {
+        guard screen != lastScreen else { return false }
         lastScreen = screen
         dueSoon(nowMs + Self.afterScreenMs)
+        return true
     }
 
     package mutating func nothingWanted() {
