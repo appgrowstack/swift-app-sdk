@@ -4,6 +4,7 @@ package enum SessionLayerKind: Sendable, Equatable {
     case drawn
     case image
     case effect
+    case glass
     case external
 }
 
@@ -22,6 +23,7 @@ package struct SessionLayerPlan<Node> {
     package var hide: [Node] = []
     package var unshadow: [Node] = []
     package var images: [Node] = []
+    package var glass: [SessionRect] = []
     package var external = false
 }
 
@@ -47,8 +49,11 @@ extension SessionRules {
                 return .unknown
             }
             let kind = node.kind
-            if kind == .effect {
+            if kind == .effect || kind == .glass {
                 plan.hide.append(node)
+                if kind == .glass, let shown = node.frameInRoot.isFinite ? clip.intersection(node.frameInRoot) : nil {
+                    plan.glass.append(shown)
+                }
                 return .effect
             }
             let frame = node.frameInRoot
@@ -61,7 +66,7 @@ extension SessionRules {
             var whole: SessionRect? = drawn
             node.forEachChild { child in
                 guard child.isShown else { return }
-                let marks = (plan.hide.count, plan.unshadow.count, plan.images.count, plan.external)
+                let marks = (plan.hide.count, plan.unshadow.count, plan.images.count, plan.external, plan.glass.count)
                 switch walk(child, clip: inner) {
                 case .effect:
                     return
@@ -74,6 +79,7 @@ extension SessionRules {
                     plan.unshadow.removeSubrange(marks.1...)
                     plan.images.removeSubrange(marks.2...)
                     plan.external = marks.3
+                    plan.glass.removeSubrange(marks.4...)
                     plan.hide.append(child)
                 }
             }

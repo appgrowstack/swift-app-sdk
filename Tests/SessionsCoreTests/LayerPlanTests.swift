@@ -74,6 +74,25 @@ struct LayerPlanTests {
         #expect(hidden(FakeLayer("root", screen, parent)).isEmpty)
     }
 
+    @Test("Liquid Glass is hidden from the layer drawing and its area on screen is kept for the system snapshot")
+    func liquidGlass() {
+        let lens = FakeLayer("lens", SessionRect(x: 25, y: 795, w: 77, h: 54), kind: .glass)
+        let bar = FakeLayer("bar", SessionRect(x: 0, y: 791, w: 402, h: 83), kind: .glass)
+        let below = FakeLayer("below", SessionRect(x: 0, y: 900, w: 402, h: 83), kind: .glass)
+        let plan = plan(FakeLayer("root", screen, FakeLayer("tabs", SessionRect(x: 0, y: 791, w: 402, h: 83), lens, bar), below))
+        #expect(plan?.hide.map(\.name) == ["lens", "bar", "below"])
+        #expect(plan?.glass == [SessionRect(x: 25, y: 795, w: 77, h: 49), SessionRect(x: 0, y: 791, w: 390, h: 53)])
+    }
+
+    @Test("Glass inside a branch that is off screen is dropped with the branch")
+    func glassOffScreen() {
+        let sheet = FakeLayer("sheet", SessionRect(x: 0, y: 900, w: 390, h: 300), clips: true,
+                              FakeLayer("button", SessionRect(x: 20, y: 950, w: 60, h: 60), kind: .glass))
+        let plan = plan(FakeLayer("root", screen, sheet))
+        #expect(plan?.hide.map(\.name) == ["sheet"])
+        #expect(plan?.glass.isEmpty == true)
+    }
+
     @Test("Glass and other effects the layer drawing cannot copy are hidden with what is inside them")
     func effects() {
         let glass = FakeLayer("glass", SessionRect(x: 0, y: 791, w: 390, h: 53), kind: .effect,

@@ -48,6 +48,7 @@ public final class SessionReplayCapture {
     private var pace = SessionReplayPace()
     private var lastFingerprint: String?
     private let layerImages = SessionLayerImages()
+    private let glassShots = SessionGlassShots()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     init(capture: SessionCapture, recorder: SessionReplayRecorder, live: SessionLiveStream?, configuration: Configuration) {
@@ -124,11 +125,15 @@ public final class SessionReplayCapture {
             cost.reset()
             pace.reset()
             layerImages.clear()
+            glassShots.clear()
             lastFingerprint = nil
             if recorder.paused == .degraded { recorder.paused = nil }
         }
         let now = Self.nowMs()
-        if schedule.screen(recorder.sessions.currentScreen, nowMs: now) { layerImages.clear() }
+        if schedule.screen(recorder.sessions.currentScreen, nowMs: now) {
+            layerImages.clear()
+            glassShots.clear()
+        }
         let watched = live?.isConnected == true
         guard recorder.wantsFrames || watched else {
             schedule.nothingWanted()
@@ -177,7 +182,7 @@ public final class SessionReplayCapture {
             recorder.add(.blank(.maskingFailed, w: w, h: h), atMs: now)
             return
         }
-        let shot = Self.render(window, size: size, images: layerImages)
+        let shot = Self.render(window, size: size, images: layerImages, glass: glassShots, nowMs: now)
         noteDuration((CACurrentMediaTime() - started) * 1000)
         guard let shot else {
             recorder.add(.blank(.unsupported, w: w, h: h), atMs: now)
@@ -197,7 +202,8 @@ public final class SessionReplayCapture {
         }
     }
 
-    static func render(_ window: UIWindow, size: SessionFrameSize, images: SessionLayerImages) -> CGImage? {
+    static func render(_ window: UIWindow, size: SessionFrameSize, images: SessionLayerImages, glass: SessionGlassShots,
+                       nowMs: Int) -> CGImage? {
         guard let context = CGContext(data: nil, width: size.w, height: size.h, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
@@ -210,12 +216,14 @@ public final class SessionReplayCapture {
         let bounds = root.bounds
         let plan = SessionRules.layerPlan(root: SessionRenderLayer(root: root),
                                           visible: SessionRect(x: bounds.minX, y: bounds.minY, w: bounds.width, h: bounds.height))
-        if let plan, !plan.external {
+        if let plan, !plan.external, plan.glass.isEmpty || glass.canReuse(plan.glass, nowMs: nowMs) {
             draw(root, plan: plan, scale: size.scale, images: images, in: context)
-        } else {
-            guard window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) else { return nil }
+            glass.draw(plan.glass, in: bounds, context: context)
+            return context.makeImage()
         }
-        return context.makeImage()
+        guard window.drawHierarchy(in: window.bounds, afterScreenUpdates: false), let image = context.makeImage() else { return nil }
+        if let plan, !plan.external, !plan.glass.isEmpty { glass.taken(image, areas: plan.glass, nowMs: nowMs) }
+        return image
     }
 
     static func draw(_ root: CALayer, plan: SessionLayerPlan<SessionRenderLayer>, scale: Double, images: SessionLayerImages,

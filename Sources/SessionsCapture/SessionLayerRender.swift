@@ -19,7 +19,9 @@ struct SessionRenderLayer: SessionLayerNode {
         self.toRoot = toRoot
     }
 
-    static let effectClasses: [AnyClass] = ["CABackdropLayer", "CAPortalLayer", "CASDFLayer"].compactMap(NSClassFromString)
+    static let effectClasses: [AnyClass] = ["CABackdropLayer", "CAPortalLayer"].compactMap(NSClassFromString)
+    static let glassClasses: [AnyClass] = ["CASDFLayer"].compactMap(NSClassFromString)
+    static let glassFilter = "glass"
     static let effectCompositing: Set<String> = ["destOut", "destIn"]
     static let externalClasses: [AnyClass] = ["CALayerHost", "CAMetalLayer", "CAEAGLLayer", "AVPlayerLayer", "AVSampleBufferDisplayLayer"]
         .compactMap(NSClassFromString)
@@ -33,7 +35,8 @@ struct SessionRenderLayer: SessionLayerNode {
 
     var kind: SessionLayerKind {
         let byClass = Self.kind(of: type(of: layer))
-        if byClass == .effect || byClass == .external { return byClass }
+        if byClass == .effect, hasGlassFilter { return .glass }
+        if byClass == .effect || byClass == .glass || byClass == .external { return byClass }
         if let filter = layer.compositingFilter, Self.effectCompositing.contains(String(describing: filter)) { return .effect }
         if let delegate = layer.delegate, Self.isExternal(type(of: delegate)) { return .external }
         if byClass == .image, isPlainImage { return .image }
@@ -43,7 +46,9 @@ struct SessionRenderLayer: SessionLayerNode {
     private static func kind(of layerClass: AnyClass) -> SessionLayerKind {
         let key = ObjectIdentifier(layerClass)
         if let known = layerKinds[key] { return known }
-        let kind: SessionLayerKind = if effectClasses.contains(where: { layerClass.isSubclass(of: $0) }) {
+        let kind: SessionLayerKind = if glassClasses.contains(where: { layerClass.isSubclass(of: $0) }) {
+            .glass
+        } else if effectClasses.contains(where: { layerClass.isSubclass(of: $0) }) {
             .effect
         } else if externalClasses.contains(where: { layerClass.isSubclass(of: $0) }) {
             .external
@@ -62,6 +67,10 @@ struct SessionRenderLayer: SessionLayerNode {
         let external = (delegateClass as? AnyClass).map { type in externalViews.contains { type.isSubclass(of: $0) } } ?? false
         externalDelegates[key] = external
         return external
+    }
+
+    private var hasGlassFilter: Bool {
+        layer.filters?.contains { String(describing: $0).localizedCaseInsensitiveContains(Self.glassFilter) } ?? false
     }
 
     var hasShadow: Bool { layer.shadowOpacity > 0 }
@@ -105,6 +114,34 @@ struct SessionRenderLayer: SessionLayerNode {
     private static func rect(_ frame: CGRect) -> SessionRect {
         guard !frame.isNull, !frame.isInfinite else { return SessionRect(x: .nan, y: .nan, w: .nan, h: .nan) }
         return SessionRect(x: frame.minX, y: frame.minY, w: frame.width, h: frame.height)
+    }
+}
+
+@MainActor
+final class SessionGlassShots {
+    private var reuse = SessionGlassReuse()
+    private var image: CGImage?
+
+    func canReuse(_ areas: [SessionRect], nowMs: Int) -> Bool {
+        image != nil && reuse.canReuse(areas, nowMs: nowMs)
+    }
+
+    func taken(_ image: CGImage, areas: [SessionRect], nowMs: Int) {
+        self.image = image
+        reuse.taken(areas, nowMs: nowMs)
+    }
+
+    func draw(_ areas: [SessionRect], in bounds: CGRect, context: CGContext) {
+        guard let image, !areas.isEmpty else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: areas.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).integral })
+        UIImage(cgImage: image).draw(in: bounds)
+    }
+
+    func clear() {
+        image = nil
+        reuse.clear()
     }
 }
 
