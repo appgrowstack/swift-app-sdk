@@ -37,7 +37,7 @@ enum Fixture {
             ],
             "audience": ["all": [["fact": "is_premium", "eq": false], ["fact": "trial_eligible", "eq": true]]],
             "limits": ["max_shown": 4, "min_hours_between": 24, "after_dismiss_days": 7, "after_action_days": NSNull()],
-            "holdout": 0.2,
+            "layer": id, "holdout": [260, 460],
             "show": ["placement": "trial_offer", "text_key": "campaign.trial_2days", "values": [
                 "headline": ["ja": "プレミアムを2日間、無料で", "en": "Premium free for 2 days"],
                 "body": ["ja": "2日間使えます。", "en": "For 2 days."],
@@ -65,7 +65,7 @@ enum Fixture {
 
     static func reviewAsk(_ overrides: [String: Any] = [:]) -> [String: Any] {
         campaign([
-            "id": "review-after-third-exchange", "type": "review_ask", "holdout": 0, "audience": NSNull(),
+            "id": "review-after-third-exchange", "type": "review_ask", "layer": "review-after-third-exchange", "holdout": NSNull(), "audience": NSNull(),
             "triggers": [["id": "third_exchange", "event": "exchange_completed",
                           "where": ["prop": "count", "gte": 3], "wait_seconds": 2]],
             "limits": ["max_shown": 3, "max_per_app_version": 1, "min_hours_between": 1440,
@@ -75,22 +75,17 @@ enum Fixture {
         ].merging(overrides) { $1 })
     }
 
-    static func whatsNew() -> [String: Any] {
+    static func afterUpdate() -> [String: Any] {
         campaign([
-            "id": "whats-new-3-3-0", "type": "whats_new", "holdout": 0, "audience": NSNull(),
-            "requires": ["feature:auto_check"],
+            "id": "after-update-3-3-0", "layer": "after-update-3-3-0", "holdout": NSNull(), "audience": NSNull(),
             "triggers": [["id": "updated", "event": "app_updated", "where": NSNull(), "wait_seconds": 30]],
             "limits": ["max_shown": 1, "min_hours_between": 0, "after_dismiss_days": 0, "after_action_days": NSNull()],
-            "show": ["placement": "whats_new", "values": [
-                "headline": ["ja": "押さなくても、達成に"], "body": ["ja": "自動で達成になります。"],
-            ]],
-            "on_tap": ["link": "https://gohobishukan.com/app/settings/auto-check/"],
         ])
     }
 
     static func crossPromo() -> [String: Any] {
         campaign([
-            "id": "cross-promo-reading-memory", "type": "cross_promo", "holdout": 0, "audience": NSNull(),
+            "id": "cross-promo-reading-memory", "type": "cross_promo", "layer": "cross-promo-reading-memory", "holdout": NSNull(), "audience": NSNull(),
             "triggers": [["id": "reading_streak", "event": "habit_achieved", "where": NSNull(), "wait_seconds": 0]],
             "show": ["placement": "cross_promo", "values": [
                 "headline": ["ja": "読んだ本も、残しませんか"], "body": ["ja": "読書メモリー"],
@@ -104,7 +99,7 @@ enum Fixture {
 
     static func survey(_ values: [String: Any]? = nil) -> [String: Any] {
         campaign([
-            "id": "survey-why-not-premium", "type": "survey", "holdout": 0, "audience": NSNull(),
+            "id": "survey-why-not-premium", "type": "survey", "layer": "survey-why-not-premium", "holdout": NSNull(), "audience": NSNull(),
             "triggers": [["id": "after_book_added", "event": "book_added", "where": NSNull(), "wait_seconds": 0]],
             "limits": ["max_shown": 1, "min_hours_between": 0, "after_dismiss_days": 30, "after_action_days": NSNull(),
                        "not_after_in_launch": [["event": "paywall_closed", "where": NSNull()]]],
@@ -142,14 +137,14 @@ final class Harness {
     let actionRuns = Box<[CampaignActionRequest]>([])
     let engine: CampaignEngine
 
-    init(person: String = "user-6", internalDevice: Bool = false,
+    init(person: String = "user-6", assignmentID: String? = nil, internalDevice: Bool = false,
          fetcher: FakeCampaignSetFetcher = FakeCampaignSetFetcher(),
          storage: InMemoryCampaignStorage = InMemoryCampaignStorage(),
          clock: FakeCampaignClock = FakeCampaignClock(Fixture.start),
          placements: [any CampaignPlacement.Type] = [TrialOfferPlacement.self],
          appVersion: String = "3.3.0",
          firstSeenAt: Date? = nil,
-         assignmentSource: String? = nil,
+         params: CampaignParams = .none,
          publicKeys: [CampaignSigningKey] = [],
          actionResult: CampaignActionResult = .completed) {
         self.fetcher = fetcher
@@ -166,9 +161,10 @@ final class Harness {
             context: CampaignContext(appVersion: appVersion, build: "330", channel: "appstore", lang: "ja", region: "JP",
                                      timeZone: TimeZone(identifier: "Asia/Tokyo")!, firstSeenAt: firstSeenAt),
             person: { personBox.value },
+            assignmentID: { assignmentID },
             isInternalDevice: { internalBox.value },
             segments: { segments.value },
-            assignment: { assignmentSource.map { CampaignAssignment(id: personBox.value, source: $0) } },
+            params: params,
             placements: placements,
             facts: [
                 .device("is_premium", .bool) { .bool(premium.value) },

@@ -1,5 +1,6 @@
 import AppGrowStackCore
 import CampaignCore
+import ConfigCore
 import Foundation
 
 public struct AppGrowStackCampaignSetFetcher: CampaignSetFetching {
@@ -40,5 +41,18 @@ extension AppGrowStack {
 
     public func campaignSource(fallback: (any CampaignSetFetching)? = nil) -> AppGrowStackCampaignSetFetcher {
         AppGrowStackCampaignSetFetcher(stack: self, fallback: fallback)
+    }
+}
+
+extension CampaignParams {
+    public static func config(_ config: @escaping @Sendable () -> AppConfig? = { AppConfig.current }) -> CampaignParams {
+        CampaignParams(
+            read: { key, kind in
+                guard let config = config() else { return nil }
+                let read = config.read(key, as: kind == .text ? .text : .string, default: .null)
+                return read.value.string
+            },
+            expose: { key in config()?.expose(key, surface: .screen) }
+        )
     }
 }

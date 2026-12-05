@@ -71,7 +71,7 @@ struct SessionReplayRecorderTests {
         clock.advance(ms: 1000)
         recorder.add(image("x"), atMs: clock.nowMs())
         #expect(sessions.isCapturing)
-        recorder.paused = .lowPower
+        recorder.paused = .thermal
         #expect(!sessions.isCapturing)
     }
 
@@ -178,6 +178,18 @@ struct SessionReplayRecorderTests {
         #expect(recorder.waitingSegments == 1)
     }
 
+    @Test func aTokenMissedOnTheFirstAnswerArrivesWithALaterBatch() async throws {
+        let (sessions, recorder) = await launch(answer: .accepted(replay: .record))
+        frames(recorder, seconds: 5)
+        await recorder.flush(closing: true)
+        #expect(await replaySink.uploads.isEmpty)
+        await sink.enqueue(.accepted(replay: .record, uploadToken: "1795900000." + String(repeating: "9", count: 64)))
+        sessions.observe("book_added")
+        await sessions.flush()
+        await recorder.flush()
+        #expect(await replaySink.uploads.count == 1)
+    }
+
     @Test func aRefusedTokenDropsTheSession() async throws {
         let (sessions, recorder) = await launch(answer: .accepted(replay: .record, uploadToken: "1795900000." + String(repeating: "f", count: 64)))
         frames(recorder, seconds: 61)
@@ -199,14 +211,11 @@ struct SessionReplayRecorderTests {
         #expect(recorder.waitingSegments == 0)
     }
 
-    @Test func meteredSendsOnlyPrioritySessions() async throws {
+    @Test func meteredSendsRecordedSessionsUpToTheDailyCap() async throws {
         let (_, recorder) = await launch(answer: .accepted(replay: .record, uploadToken: "1795900000." + String(repeating: "1", count: 64)))
         recorder.network = .metered
         frames(recorder, seconds: 3)
         await recorder.flush(closing: true)
-        #expect(await replaySink.uploads.isEmpty)
-        recorder.network = .unmetered
-        await recorder.flush()
         #expect(await replaySink.uploads.count == 1)
     }
 

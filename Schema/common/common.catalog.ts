@@ -1,12 +1,12 @@
 // このファイルは analytics-gen.py が書き出しています。手で編集しないでください。
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
-export const CATALOG_VERSION = 4 as const;
+export const CATALOG_VERSION = 6 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
-export const ScreenName = ["onboarding", "paywall", "settings", "whats_new"] as const;
+export const ScreenName = ["onboarding", "paywall", "settings", "notices"] as const;
 export type ScreenName = (typeof ScreenName)[number];
 export const TapTarget = ["close", "continue", "purchase", "restore", "review", "share"] as const;
 export type TapTarget = (typeof TapTarget)[number];
@@ -34,10 +34,20 @@ export const RestoreSource = ["paywall", "settings"] as const;
 export type RestoreSource = (typeof RestoreSource)[number];
 export const RestoreResult = ["restored", "nothing_to_restore", "failed"] as const;
 export type RestoreResult = (typeof RestoreResult)[number];
-export const ReviewMomentName = ["after_whats_new"] as const;
+export const ReviewMomentName = ["after_notice"] as const;
 export type ReviewMomentName = (typeof ReviewMomentName)[number];
-export const WhatsNewCloseVia = ["close_button", "finished", "swipe_down"] as const;
-export type WhatsNewCloseVia = (typeof WhatsNewCloseVia)[number];
+export const NoticeKind = ["announcement", "feature", "maintenance", "support_reply"] as const;
+export type NoticeKind = (typeof NoticeKind)[number];
+export const NoticeSurface = ["list", "card"] as const;
+export type NoticeSurface = (typeof NoticeSurface)[number];
+export const NoticeOpenSource = ["list", "card", "push"] as const;
+export type NoticeOpenSource = (typeof NoticeOpenSource)[number];
+export const NoticeLinkKind = ["route", "url"] as const;
+export type NoticeLinkKind = (typeof NoticeLinkKind)[number];
+export const AssignmentSource = ["app_transaction", "android_id", "install_id"] as const;
+export type AssignmentSource = (typeof AssignmentSource)[number];
+export const ExposureSurface = ["param", "screen", "price"] as const;
+export type ExposureSurface = (typeof ExposureSurface)[number];
 export const CampaignSide = ["treatment", "holdout"] as const;
 export type CampaignSide = (typeof CampaignSide)[number];
 export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn"] as const;
@@ -50,8 +60,6 @@ export const CampaignDismissVia = ["secondary", "close_button", "swipe_down", "o
 export type CampaignDismissVia = (typeof CampaignDismissVia)[number];
 export const CampaignActionResult = ["completed", "failed", "cancelled"] as const;
 export type CampaignActionResult = (typeof CampaignActionResult)[number];
-export const AssignmentSource = ["app_transaction", "android_id", "install_id"] as const;
-export type AssignmentSource = (typeof AssignmentSource)[number];
 export const RemoteScreenCloseHow = ["close_button", "swipe", "action", "purchased"] as const;
 export type RemoteScreenCloseHow = (typeof RemoteScreenCloseHow)[number];
 export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mismatch", "timeout", "bridge_error"] as const;
@@ -200,19 +208,42 @@ export const EVENTS = {
       moment: { type: "enum", origin: "common", values: ReviewMomentName, extensible: true },
     },
   },
-  whats_new_shown: {
-    kind: "impression", dedup: "always", origin: "common", sentBy: "app",
+  notice_shown: {
+    kind: "impression", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
-      release: { type: "token", origin: "common", pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}", maxLength: 64 },
+      notice: { type: "token", origin: "common", pattern: "[a-z0-9_-]{1,64}", maxLength: 64 },
+      kind: { type: "enum", origin: "common", values: NoticeKind, extensible: false },
+      surface: { type: "enum", origin: "common", values: NoticeSurface, extensible: false },
     },
   },
-  whats_new_closed: {
-    kind: "outcome", dedup: "always", origin: "common", sentBy: "app",
+  notice_opened: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
-      release: { type: "token", origin: "common", pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}", maxLength: 64 },
-      page: { type: "count", origin: "common" },
-      pages: { type: "count", origin: "common" },
-      via: { type: "enum", origin: "common", values: WhatsNewCloseVia, extensible: true },
+      notice: { type: "token", origin: "common", pattern: "[a-z0-9_-]{1,64}", maxLength: 64 },
+      kind: { type: "enum", origin: "common", values: NoticeKind, extensible: false },
+      from: { type: "enum", origin: "common", values: NoticeOpenSource, extensible: false },
+    },
+  },
+  notice_link_tapped: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      notice: { type: "token", origin: "common", pattern: "[a-z0-9_-]{1,64}", maxLength: 64 },
+      kind: { type: "enum", origin: "common", values: NoticeKind, extensible: false },
+      link: { type: "enum", origin: "common", values: NoticeLinkKind, extensible: false },
+    },
+  },
+  experiment_exposed: {
+    kind: "impression", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      experiment: { type: "token", origin: "common", pattern: "[a-z0-9-]{3,40}", maxLength: 64 },
+      variant: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      layer: { type: "token", origin: "common", pattern: "[a-z0-9_-]{1,40}", maxLength: 64 },
+      key: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}", maxLength: 64 },
+      set_version: { type: "count", origin: "common" },
+      propensity: { type: "number", origin: "common" },
+      policy_version: { type: "count", origin: "common" },
+      assignment_source: { type: "enum", origin: "common", values: AssignmentSource, extensible: false },
+      surface: { type: "enum", origin: "common", values: ExposureSurface, extensible: false },
     },
   },
   campaign_eligible: {
@@ -292,11 +323,9 @@ export const EVENTS = {
       sha256: { type: "token", origin: "common", pattern: "[0-9a-f]{64}", maxLength: 64 },
       placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
       campaign: { type: "token", origin: "common", pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
-      variant: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
       price_tier: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
       ready_ms: { type: "count", origin: "common" },
       set_version: { type: "count", origin: "common" },
-      assignment_source: { type: "enum", origin: "common", optional: true, values: AssignmentSource, extensible: false },
       prepare_ms: { type: "count", origin: "common", optional: true },
       webview_ms: { type: "count", origin: "common", optional: true },
       page_ms: { type: "count", origin: "common", optional: true },
@@ -353,7 +382,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "whats_new_shown", "whats_new_closed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaign_shown", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaign_shown", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 /** 出来事ごとの `props` の型。生成した Swift は引数を全部埋めて送る（`?` の付いた任意の引数は、値が無ければ載らない）。 */
@@ -377,8 +406,10 @@ export interface EventProps {
   purchase_completed: { source: PaywallSource; pw_id: string; product: PlanPeriod };
   restore_completed: { source: RestoreSource; result: RestoreResult };
   review_requested: { moment: ReviewMomentName };
-  whats_new_shown: { release: string };
-  whats_new_closed: { release: string; page: number; pages: number; via: WhatsNewCloseVia };
+  notice_shown: { notice: string; kind: NoticeKind; surface: NoticeSurface };
+  notice_opened: { notice: string; kind: NoticeKind; from: NoticeOpenSource };
+  notice_link_tapped: { notice: string; kind: NoticeKind; link: NoticeLinkKind };
+  experiment_exposed: { experiment: string; variant: string; layer: string; key: string; set_version: number; propensity: number; policy_version: number; assignment_source: AssignmentSource; surface: ExposureSurface };
   campaign_eligible: { campaign: string; set_version: number; trigger: string; side: CampaignSide };
   campaign_skipped: { campaign: string; set_version: number; trigger: string; reason: CampaignSkipReason };
   campaign_rejected: { campaign: string; set_version: number; reason: CampaignRejectReason };
@@ -387,7 +418,7 @@ export interface EventProps {
   campaign_tapped: { campaign: string; set_version: number; trigger: string; target: CampaignTapTarget };
   campaign_dismissed: { campaign: string; set_version: number; trigger: string; via: CampaignDismissVia };
   campaign_action_completed: { campaign: string; set_version: number; trigger: string; action: string; result: CampaignActionResult };
-  screen_shown: { screen: string; sha256: string; placement: string; campaign: string; variant?: string; price_tier?: string; ready_ms: number; set_version: number; assignment_source?: AssignmentSource; prepare_ms?: number; webview_ms?: number; page_ms?: number; bridge_ms?: number; warm?: boolean };
+  screen_shown: { screen: string; sha256: string; placement: string; campaign: string; price_tier?: string; ready_ms: number; set_version: number; prepare_ms?: number; webview_ms?: number; page_ms?: number; bridge_ms?: number; warm?: boolean };
   screen_action: { screen: string; action: string };
   screen_closed: { screen: string; seconds: number; how: RemoteScreenCloseHow };
   screen_failed: { screen: string; reason: RemoteScreenFailure };

@@ -5,12 +5,12 @@ import AppLaunchCore
 struct LaunchQueueTests {
     @Test("優先の順に1つずつ。出している間はほかを出さない")
     func priorityOneAtATime() {
-        var queue = LaunchQueue<Screen>([.importBooks, .trialOffer, .whatsNew("1.6.1")])
-        #expect(queue.next == .present(.whatsNew("1.6.1")))
-        queue.presented(.whatsNew("1.6.1"))
-        #expect(queue.next == .busy(.whatsNew("1.6.1")))
+        var queue = LaunchQueue<Screen>([.importBooks, .trialOffer, .notice("auto_week")])
+        #expect(queue.next == .present(.notice("auto_week")))
+        queue.presented(.notice("auto_week"))
+        #expect(queue.next == .busy(.notice("auto_week")))
         #expect(!queue.isIdle)
-        queue.dismissed(.whatsNew("1.6.1"))
+        queue.dismissed(.notice("auto_week"))
         #expect(queue.next == .present(.trialOffer))
         queue.presented(.trialOffer)
         queue.dismissed(.trialOffer)
@@ -23,11 +23,11 @@ struct LaunchQueueTests {
 
     @Test("オンボーディングを出した起動では、お知らせは捨て、質問は次に回す。シートは出す")
     func onboardingDropsAndHolds() {
-        var queue = LaunchQueue<Screen>([.whatsNew("1.6.1"), .question, .onboarding, .importBooks])
+        var queue = LaunchQueue<Screen>([.notice("auto_week"), .question, .onboarding, .importBooks])
         #expect(queue.next == .present(.onboarding))
-        #expect(queue.presented(.onboarding) == [.whatsNew("1.6.1")])
+        #expect(queue.presented(.onboarding) == [.notice("auto_week")])
         queue.dismissed(.onboarding)
-        #expect(queue.dropped == [.whatsNew("1.6.1")])
+        #expect(queue.dropped == [.notice("auto_week")])
         #expect(queue.next == .present(.importBooks))
         queue.presented(.importBooks)
         queue.dismissed(.importBooks)
@@ -37,18 +37,18 @@ struct LaunchQueueTests {
 
     @Test("ペイウォールを出した起動では、お知らせと質問を次に回す（捨てない）")
     func paywallHolds() {
-        var queue = LaunchQueue<Screen>([.whatsNew("1.6.1"), .question, .deskCard])
+        var queue = LaunchQueue<Screen>([.notice("auto_week"), .question, .deskCard])
         queue.paywallShown()
         #expect(queue.next == .present(.deskCard))
-        #expect(queue.held == [.whatsNew("1.6.1"), .question])
+        #expect(queue.held == [.notice("auto_week"), .question])
         #expect(queue.dropped.isEmpty)
     }
 
     @Test("閉じるときに決めた後続は、間にシートを挟まず出す")
     func followersComeNext() {
-        var queue = LaunchQueue<Screen>([.whatsNew("1.6.1"), .deskCard])
-        queue.presented(.whatsNew("1.6.1"))
-        queue.dismissed(.whatsNew("1.6.1"), then: [.trialOffer])
+        var queue = LaunchQueue<Screen>([.notice("auto_week"), .deskCard])
+        queue.presented(.notice("auto_week"))
+        queue.dismissed(.notice("auto_week"), then: [.trialOffer])
         #expect(queue.next == .present(.trialOffer))
     }
 

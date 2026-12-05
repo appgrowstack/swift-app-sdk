@@ -1,18 +1,13 @@
+import ExperimentCore
 import Foundation
 import Security
 import StoreKit
 
 public struct ConfigAssignment: Sendable, Hashable {
-    public enum Source: String, Sendable, Hashable, CaseIterable {
-        case appTransaction = "app_transaction"
-        case androidID = "android_id"
-        case installID = "install_id"
-    }
-
     public let id: String
-    public let source: Source
+    public let source: AssignmentSource
 
-    public init(id: String, source: Source) {
+    public init(id: String, source: AssignmentSource) {
         self.id = id
         self.source = source
     }

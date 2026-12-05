@@ -14,9 +14,8 @@ package struct SessionFrameSize: Sendable, Equatable {
 }
 
 extension SessionRules {
-    package static func replayPause(lowPower: Bool, thermal: SessionThermalLevel, batteryUnplugged: Bool,
+    package static func replayPause(thermal: SessionThermalLevel, batteryUnplugged: Bool,
                                     batteryLevel: Double) -> SessionReplayRecorder.StopReason? {
-        if lowPower { return .lowPower }
         if thermal == .serious || thermal == .critical { return .thermal }
         if batteryUnplugged, batteryLevel >= 0, batteryLevel < 0.2 { return .battery }
         return nil
@@ -27,9 +26,11 @@ extension SessionRules {
         return expensive || constrained ? .metered : .unmetered
     }
 
-    package static func frameSize(width: Double, height: Double, maxLongSide: Double) -> SessionFrameSize? {
+    public static let frameWidth = 390.0
+
+    package static func frameSize(width: Double, height: Double, maxWidth: Double = frameWidth) -> SessionFrameSize? {
         guard width > 0, height > 0 else { return nil }
-        let scale = min(1, maxLongSide / max(width, height))
+        let scale = min(1, maxWidth / width)
         return SessionFrameSize(scale: scale,
                                 w: max(1, Int((width * scale).rounded())),
                                 h: max(1, Int((height * scale).rounded())))
@@ -52,6 +53,7 @@ package struct SessionReplaySchedule: Sendable, Equatable {
     package static let afterTapMs = 500
     package static let afterScrollMs = 200
     package static let afterForegroundMs = 300
+    package static let longestTransitionWaitMs = 1000
 
     package private(set) var lastCaptureAt = 0
     package private(set) var dueAt = 0
@@ -93,13 +95,14 @@ package struct SessionReplaySchedule: Sendable, Equatable {
         wasScrolling = false
     }
 
-    package mutating func shouldTake(nowMs: Int, scrolling: Bool, encoding: Bool, intervalMs: Int) -> Bool {
+    package mutating func shouldTake(nowMs: Int, scrolling: Bool, transitioning: Bool, encoding: Bool, intervalMs: Int, eventGapMs: Int) -> Bool {
         if wasScrolling, !scrolling { dueSoon(nowMs + Self.afterScrollMs) }
         wasScrolling = scrolling
         guard !encoding, touches == 0, !scrolling else { return false }
-        guard nowMs - lastCaptureAt >= intervalMs else { return false }
-        if dueAt == 0 { dueAt = lastCaptureAt + intervalMs }
-        guard nowMs >= dueAt else { return false }
+        if transitioning, dueAt != 0, nowMs < dueAt + Self.longestTransitionWaitMs { return false }
+        let since = nowMs - lastCaptureAt
+        let triggered = dueAt != 0 && nowMs >= dueAt && since >= eventGapMs
+        guard triggered || since >= intervalMs else { return false }
         dueAt = 0
         lastCaptureAt = nowMs
         return true

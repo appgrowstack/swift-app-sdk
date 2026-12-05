@@ -101,12 +101,12 @@ struct CaptureRulesTests {
 
 struct ReplayRulesTests {
     @Test func pauseReasonsInOrder() {
-        #expect(SessionRules.replayPause(lowPower: true, thermal: .critical, batteryUnplugged: true, batteryLevel: 0.1) == .lowPower)
-        #expect(SessionRules.replayPause(lowPower: false, thermal: .serious, batteryUnplugged: true, batteryLevel: 0.1) == .thermal)
-        #expect(SessionRules.replayPause(lowPower: false, thermal: .fair, batteryUnplugged: true, batteryLevel: 0.19) == .battery)
-        #expect(SessionRules.replayPause(lowPower: false, thermal: .fair, batteryUnplugged: false, batteryLevel: 0.1) == nil)
-        #expect(SessionRules.replayPause(lowPower: false, thermal: .nominal, batteryUnplugged: true, batteryLevel: -1) == nil)
-        #expect(SessionRules.replayPause(lowPower: false, thermal: .nominal, batteryUnplugged: true, batteryLevel: 0.2) == nil)
+        #expect(SessionRules.replayPause(thermal: .critical, batteryUnplugged: true, batteryLevel: 0.1) == .thermal)
+        #expect(SessionRules.replayPause(thermal: .serious, batteryUnplugged: true, batteryLevel: 0.1) == .thermal)
+        #expect(SessionRules.replayPause(thermal: .fair, batteryUnplugged: true, batteryLevel: 0.19) == .battery)
+        #expect(SessionRules.replayPause(thermal: .fair, batteryUnplugged: false, batteryLevel: 0.1) == nil)
+        #expect(SessionRules.replayPause(thermal: .nominal, batteryUnplugged: true, batteryLevel: -1) == nil)
+        #expect(SessionRules.replayPause(thermal: .nominal, batteryUnplugged: true, batteryLevel: 0.2) == nil)
     }
 
     @Test func network() {
@@ -116,11 +116,13 @@ struct ReplayRulesTests {
         #expect(SessionRules.replayNetwork(satisfied: true, expensive: false, constrained: false) == .unmetered)
     }
 
-    @Test func frameSizeKeepsTheLongSideUnderTheLimit() {
-        #expect(SessionRules.frameSize(width: 390, height: 844, maxLongSide: 1194) == SessionFrameSize(scale: 1, w: 390, h: 844))
-        let ipad = SessionRules.frameSize(width: 1024, height: 1366, maxLongSide: 1194)
-        #expect(ipad?.h == 1194 && ipad?.w == 895)
-        #expect(SessionRules.frameSize(width: 0, height: 844, maxLongSide: 1194) == nil)
+    @Test func framesAreDrawnAtMost390PixelsWide() {
+        #expect(SessionRules.frameSize(width: 390, height: 844) == SessionFrameSize(scale: 1, w: 390, h: 844))
+        let max = SessionRules.frameSize(width: 440, height: 956)
+        #expect(max?.w == 390 && max?.h == 847)
+        let ipad = SessionRules.frameSize(width: 1024, height: 1366)
+        #expect(ipad?.w == 390 && ipad?.h == 520)
+        #expect(SessionRules.frameSize(width: 0, height: 844) == nil)
     }
 
     @Test func fingerprintIsFourBitsACell() {
@@ -135,31 +137,50 @@ struct ReplayRulesTests {
 }
 
 struct ReplayScheduleTests {
-    @Test func theFirstFrameWaitsForTheInterval() {
+    @Test func withNothingHappeningAFrameComesEveryInterval() {
         let schedule = ScheduleBox()
-        #expect(!schedule.shouldTake(nowMs: 500, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 1000, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(!schedule.shouldTake(nowMs: 1500, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 2000, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(!schedule.take(1999))
+        #expect(schedule.take(2000))
+        #expect(!schedule.take(3999))
+        #expect(schedule.take(4000))
     }
 
-    @Test func aTapBringsTheFrameForwardToHalfASecondButNotUnderTheInterval() {
+    @Test func aTapBringsAFrameHalfASecondLaterEvenInsideTheInterval() {
         let schedule = ScheduleBox()
-        #expect(schedule.shouldTake(nowMs: 10_000, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(schedule.take(10_000))
         schedule.tapped(nowMs: 10_100)
-        #expect(!schedule.shouldTake(nowMs: 10_500, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 11_000, scrolling: false, encoding: false, intervalMs: 1000))
-        schedule.tapped(nowMs: 12_000)
-        #expect(!schedule.shouldTake(nowMs: 12_400, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 12_500, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(!schedule.take(10_500))
+        #expect(schedule.take(10_600))
+        schedule.tapped(nowMs: 10_650)
+        #expect(!schedule.take(11_100))
+        #expect(schedule.take(11_150))
+    }
+
+    @Test func aTriggerWaitsForTheEventGapAfterTheLastFrame() {
+        let schedule = ScheduleBox()
+        #expect(schedule.take(10_000))
+        schedule.screen("home", nowMs: 10_000)
+        #expect(!schedule.take(10_300, eventGapMs: 1000))
+        #expect(schedule.take(11_000, eventGapMs: 1000))
+    }
+
+    @Test func aNewScreenWaitsUntilItsTransitionEndsButNotLongerThanASecond() {
+        let schedule = ScheduleBox()
+        #expect(schedule.take(10_000))
+        schedule.screen("detail", nowMs: 20_000)
+        #expect(!schedule.take(20_300, transitioning: true, intervalMs: 60_000))
+        #expect(schedule.take(20_450, intervalMs: 60_000))
+        schedule.screen("sheet", nowMs: 30_000)
+        #expect(!schedule.take(31_200, transitioning: true, intervalMs: 60_000))
+        #expect(schedule.take(31_300, transitioning: true, intervalMs: 60_000))
     }
 
     @Test func aNewScreenComesAfterThreeTenths() {
         let schedule = ScheduleBox()
-        #expect(schedule.shouldTake(nowMs: 10_000, scrolling: false, encoding: false, intervalMs: 500))
+        #expect(schedule.take(10_000))
         schedule.screen("home", nowMs: 20_000)
-        #expect(!schedule.shouldTake(nowMs: 20_200, scrolling: false, encoding: false, intervalMs: 500))
-        #expect(schedule.shouldTake(nowMs: 20_300, scrolling: false, encoding: false, intervalMs: 500))
+        #expect(!schedule.take(20_200, intervalMs: 60_000))
+        #expect(schedule.take(20_300, intervalMs: 60_000))
         schedule.screen("home", nowMs: 30_000)
         #expect(schedule.dueAt == 0)
     }
@@ -167,31 +188,31 @@ struct ReplayScheduleTests {
     @Test func noFrameWhileAFingerIsDownScrollingOrEncoding() {
         let schedule = ScheduleBox()
         schedule.touch(down: true)
-        #expect(!schedule.shouldTake(nowMs: 5000, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(!schedule.take(5000, intervalMs: 60_000))
         schedule.touch(down: false)
         schedule.touch(down: false)
         #expect(schedule.touches == 0)
-        #expect(!schedule.shouldTake(nowMs: 5000, scrolling: false, encoding: true, intervalMs: 1000))
-        #expect(!schedule.shouldTake(nowMs: 5000, scrolling: true, encoding: false, intervalMs: 1000))
-        #expect(!schedule.shouldTake(nowMs: 5000, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 5200, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(!schedule.take(5000, encoding: true, intervalMs: 60_000))
+        #expect(!schedule.take(5000, scrolling: true, intervalMs: 60_000))
+        #expect(!schedule.take(5000, intervalMs: 60_000))
+        #expect(schedule.take(5200, intervalMs: 60_000))
     }
 
     @Test func theEndOfAScrollBringsAFrameAfterTwoTenths() {
         let schedule = ScheduleBox()
-        #expect(schedule.shouldTake(nowMs: 1000, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(!schedule.shouldTake(nowMs: 9000, scrolling: true, encoding: false, intervalMs: 1000))
-        #expect(!schedule.shouldTake(nowMs: 9100, scrolling: false, encoding: false, intervalMs: 1000))
-        #expect(schedule.shouldTake(nowMs: 9300, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(schedule.take(2000))
+        #expect(!schedule.take(9000, scrolling: true, intervalMs: 60_000))
+        #expect(!schedule.take(9100, intervalMs: 60_000))
+        #expect(schedule.take(9300, intervalMs: 60_000))
     }
 
     @Test func comingBackToTheFrontForgetsTouchesAndScrolls() {
         let schedule = ScheduleBox()
         schedule.touch(down: true)
-        _ = schedule.shouldTake(nowMs: 1000, scrolling: true, encoding: false, intervalMs: 1000)
+        _ = schedule.take(1000, scrolling: true)
         schedule.enteredForeground(nowMs: 50_000)
         #expect(schedule.touches == 0 && !schedule.wasScrolling)
-        #expect(schedule.shouldTake(nowMs: 50_300, scrolling: false, encoding: false, intervalMs: 1000))
+        #expect(schedule.take(50_300, intervalMs: 60_000))
     }
 
     @Test func aNewSessionIsToldOnce() {
@@ -212,7 +233,7 @@ final class ScheduleBox {
     func enteredForeground(nowMs: Int) { schedule.enteredForeground(nowMs: nowMs) }
     func screen(_ name: String?, nowMs: Int) { schedule.screen(name, nowMs: nowMs) }
     func sessionChanged(to id: String?) -> Bool { schedule.sessionChanged(to: id) }
-    func shouldTake(nowMs: Int, scrolling: Bool, encoding: Bool, intervalMs: Int) -> Bool {
-        schedule.shouldTake(nowMs: nowMs, scrolling: scrolling, encoding: encoding, intervalMs: intervalMs)
+    func take(_ nowMs: Int, scrolling: Bool = false, transitioning: Bool = false, encoding: Bool = false, intervalMs: Int = 2000, eventGapMs: Int = 300) -> Bool {
+        schedule.shouldTake(nowMs: nowMs, scrolling: scrolling, transitioning: transitioning, encoding: encoding, intervalMs: intervalMs, eventGapMs: eventGapMs)
     }
 }

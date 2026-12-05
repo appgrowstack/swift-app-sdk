@@ -2,7 +2,7 @@ import AppLaunchCore
 
 enum Screen: LaunchItem {
     case onboarding
-    case whatsNew(String)
+    case notice(String)
     case trialOffer
     case question
     case otherQuestion
@@ -12,7 +12,7 @@ enum Screen: LaunchItem {
     var slot: LaunchSlot {
         switch self {
         case .onboarding: .onboarding
-        case .whatsNew: .whatsNew
+        case .notice: .notice
         case .trialOffer, .question, .otherQuestion: .followUp
         case .importBooks, .deskCard: .sheet
         }

@@ -18,6 +18,10 @@ final class RemoteScreenWebParts {
         webView.navigationDelegate = guardDelegate
         webView.uiDelegate = guardDelegate
     }
+
+    func startWebContentProcess() {
+        webView.evaluateJavaScript("0", completionHandler: nil)
+    }
 }
 
 @MainActor

@@ -1,5 +1,6 @@
 import ConfigCore
 import ConfigTesting
+import ExperimentCore
 import Foundation
 import Testing
 
@@ -43,7 +44,7 @@ struct SharedCasesTests {
         let person = try #require(c["person_id"]?.string)
         let a = try #require(c["assignment"]?.object)
         let assignment = ConfigAssignment(id: try #require(a["id"]?.string),
-                                          source: try #require(a["source"]?.string.flatMap(ConfigAssignment.Source.init(rawValue:))))
+                                          source: try #require(a["source"]?.string.flatMap(AssignmentSource.init(rawValue:))))
         let session = ConfigSession(
             set: set,
             stored: c["stored_set"].map { $0.data() },
@@ -64,6 +65,7 @@ struct SharedCasesTests {
             let key = try #require(r["key"]?.string)
             let fallback = try #require(r["fallback"])
             let got = session.read(key, as: type, fallback: fallback)
+            if r["expose"]?.bool == true { session.expose(key) }
             let w = try #require(want.object)
             let wantValue = try #require(w["value"])
             #expect(got.key == w["key"]?.string, "\(name) key")
@@ -76,25 +78,5 @@ struct SharedCasesTests {
         }.sorted()
         let wantRecords = (expect["records"]?.array ?? []).map(Self.canonical).sorted()
         #expect(records == wantRecords, "\(name) records")
-    }
-
-    @Test func variantVectors() throws {
-        let file = try Self.read(Self.cases.appending(path: "experiment/variant.json"))
-        let vectors = try #require(file["vectors"]?.array)
-        #expect(!vectors.isEmpty)
-        for vector in vectors {
-            let v = try #require(vector.object)
-            let input = try #require(v["input"]?.object)
-            let project = try #require(input["project"]?.string)
-            let assignmentID = try #require(input["assignment_id"]?.string)
-            let experiment = try #require(input["experiment"]?.string)
-            let weights = try #require(input["weights"]?.array).compactMap(\.int)
-            let internalDevice = input["internal"]?.bool ?? false
-            let key = ConfigVariant.key(project: project, assignmentID: assignmentID, experiment: experiment)
-            #expect(key == v["key"]?.string)
-            #expect(Int(ConfigVariant.hash32(key)) == v["hash32"]?.int)
-            let index = ConfigVariant.index(project: project, assignmentID: assignmentID, experiment: experiment, weights: weights, internalDevice: internalDevice)
-            #expect(index == v["expect"]?.object?["index"]?.int, "\(v["description"]?.string ?? "")")
-        }
     }
 }

@@ -1,3 +1,4 @@
+import ExperimentCore
 import Foundation
 
 public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
@@ -90,6 +91,7 @@ public struct CampaignDecisionInput: Sendable {
     public var context: CampaignContext
     public var internalDevice: Bool
     public var person: String
+    public var assignmentID: String?
     public var daysSinceFirstSeen: Int
     public var sessionSeconds: Int
     public var history: CampaignHistory
@@ -100,17 +102,15 @@ public struct CampaignDecisionInput: Sendable {
     public var imagesReady: Set<URL>
     public var sides: [String: CampaignSide]
     public var segments: Set<String>
-    public var assignment: CampaignAssignment?
-
-    var assignmentInUse: CampaignAssignment { assignment ?? CampaignAssignment(id: person, source: "install_id") }
+    public var params: CampaignParams
 
     public init(set: CampaignSet, registry: CampaignRegistry, fetchedAt: Date, now: Date, context: CampaignContext,
-                internalDevice: Bool = false, person: String, daysSinceFirstSeen: Int, sessionSeconds: Int = 0,
+                internalDevice: Bool = false, person: String, assignmentID: String? = nil, daysSinceFirstSeen: Int, sessionSeconds: Int = 0,
                 history: CampaignHistory, sessionShown: Int, launchEvents: [CampaignObservedEvent] = [],
                 event: CampaignObservedEvent,
                 texts: @escaping @Sendable (String) -> String? = { _ in nil },
                 imagesReady: Set<URL> = [], sides: [String: CampaignSide] = [:], segments: Set<String> = [],
-                assignment: CampaignAssignment? = nil) {
+                params: CampaignParams = .none) {
         self.set = set
         self.registry = registry
         self.fetchedAt = fetchedAt
@@ -118,6 +118,7 @@ public struct CampaignDecisionInput: Sendable {
         self.context = context
         self.internalDevice = internalDevice
         self.person = person
+        self.assignmentID = assignmentID
         self.daysSinceFirstSeen = daysSinceFirstSeen
         self.sessionSeconds = sessionSeconds
         self.history = history
@@ -128,7 +129,7 @@ public struct CampaignDecisionInput: Sendable {
         self.imagesReady = imagesReady
         self.sides = sides
         self.segments = segments
-        self.assignment = assignment
+        self.params = params
     }
 }
 
@@ -138,14 +139,13 @@ public struct CampaignDecision: Sendable {
         public let trigger: String
         public let waitSeconds: Int
         public let values: [String: CampaignResolvedValue]
-        public let variant: String?
+        public let params: [String]
     }
 
     public struct Eligible: Sendable, Equatable {
         public let campaign: String
         public let trigger: String
         public let side: CampaignSide
-        public let variant: String?
     }
 
     public var shown: Selection?
@@ -176,9 +176,9 @@ package enum CampaignRules {
         }
 
         let reader = FactReader(input: input, read: facts)
-        let inGlobalHoldout = set.policy.globalHoldout && !input.internalDevice
-            && CampaignHash.globalUnit(project: set.project, person: input.person) < CampaignHash.globalHoldout
-        var candidates: [(Campaign, CampaignTrigger, CampaignVariant?)] = []
+        let inGlobalHoldout = set.policy.globalHoldout
+            && GlobalHoldout.side(project: set.project, person: input.person, internalDevice: input.internalDevice).side == .holdout
+        var candidates: [(Campaign, CampaignTrigger)] = []
 
         for campaign in set.campaigns where campaign.type != .screen {
             if let inactive = inactive(campaign, input) {
@@ -224,43 +224,28 @@ package enum CampaignRules {
                 continue
             }
             let side = side(of: campaign, input)
-            let allocation = allocation(of: campaign, in: set)
-            var variant: CampaignVariant?
-            var propensity: Double = input.internalDevice ? (side == .treatment ? 1 : 0)
-                : (side == .holdout ? campaign.holdout : 1 - campaign.holdout)
-            if side == .treatment, let allocation, let variants = campaign.variants {
-                let index = CampaignHash.variantIndex(project: set.project, assignmentID: input.assignmentInUse.id, campaign: campaign.id,
-                                                      weights: allocation.weights, internalDevice: input.internalDevice)
-                variant = variants[index]
-                if !input.internalDevice {
-                    let total = allocation.weights.reduce(0, +)
-                    propensity = (1 - campaign.holdout) * Double(allocation.weights[index]) / Double(total)
-                }
-            }
             decision.records.append(.eligible(campaign.id, version: version, trigger: trigger.id, side: side,
-                                              variant: variant?.id, assignmentSource: variant.map { _ in input.assignmentInUse.source },
-                                              propensity: CampaignHash.round6(propensity),
-                                              policyVersion: allocation?.policyVersion ?? version))
-            decision.eligible.append(.init(campaign: campaign.id, trigger: trigger.id, side: side, variant: variant?.id))
+                                              propensity: propensity(of: campaign, side: side, input), policyVersion: version))
+            decision.eligible.append(.init(campaign: campaign.id, trigger: trigger.id, side: side))
             if side == .holdout {
                 decision.outcomes[campaign.id] = .heldOut
                 continue
             }
-            candidates.append((campaign, trigger, variant))
+            candidates.append((campaign, trigger))
         }
         decision.serverFactsRead = await reader.serverRead
 
         candidates.sort { ranksBefore($0.0, $1.0) }
-        guard let (winner, trigger, variant) = candidates.first else { return decision }
-        for (loser, loserTrigger, _) in candidates.dropFirst() {
+        guard let (winner, trigger) = candidates.first else { return decision }
+        for (loser, loserTrigger) in candidates.dropFirst() {
             decision.outcomes[loser.id] = .lowerPriority
             decision.records.append(.skipped(loser.id, version: version, trigger: loserTrigger.id, reason: .lowerPriority))
         }
-        switch resolveValues(winner, input, variant: variant) {
-        case .success(let values):
+        switch resolveValues(winner, input) {
+        case .success(let (values, params)):
             decision.outcomes[winner.id] = .show
             decision.shown = .init(campaign: winner, trigger: trigger.id, waitSeconds: trigger.waitSeconds, values: values,
-                                   variant: variant?.id)
+                                   params: params)
         case .failure(let reason):
             decision.outcomes[winner.id] = CampaignOutcome(reason)
             decision.records.append(.skipped(winner.id, version: version, trigger: trigger.id, reason: reason))
@@ -277,12 +262,11 @@ package enum CampaignRules {
         }
         if let inactive = inactive(campaign, input) { return .init(outcome: .inactive(inactive), shown: nil, records: []) }
         if let limit = limit(campaign, input) { return .init(outcome: .limited(limit), shown: nil, records: []) }
-        let variant = campaign.variants?.first { $0.id == selection.variant }
-        switch resolveValues(campaign, input, variant: variant) {
-        case .success(let values):
+        switch resolveValues(campaign, input) {
+        case .success(let (values, params)):
             let wait = campaign.triggers.first { $0.id == selection.trigger }?.waitSeconds ?? selection.waitSeconds
             return .init(outcome: .show, shown: .init(campaign: campaign, trigger: selection.trigger, waitSeconds: wait, values: values,
-                                                      variant: variant?.id), records: [])
+                                                      params: params), records: [])
         case .failure(let reason):
             return .init(outcome: CampaignOutcome(reason), shown: nil,
                          records: [.skipped(id, version: version, trigger: selection.trigger, reason: reason)])
@@ -292,13 +276,15 @@ package enum CampaignRules {
     static func side(of campaign: Campaign, _ input: CampaignDecisionInput) -> CampaignSide {
         if input.internalDevice { return .treatment }
         if let side = input.sides[campaign.id] { return side }
-        return CampaignHash.side(project: input.set.project, person: input.person, campaign: campaign.id,
-                                 holdout: campaign.holdout, internalDevice: false)
+        let side = ExperimentHoldout.side(project: input.set.project, assignmentID: input.assignmentID ?? input.person, layer: campaign.layer,
+                                          holdout: campaign.holdout, internalDevice: false).side
+        return side == .holdout ? .holdout : .treatment
     }
 
-    static func allocation(of campaign: Campaign, in set: CampaignSet) -> CampaignAllocation? {
-        guard let variants = campaign.variants else { return nil }
-        return set.allocations[campaign.id] ?? CampaignAllocation(weights: variants.map { _ in 1 }, policyVersion: set.version)
+    static func propensity(of campaign: Campaign, side: CampaignSide, _ input: CampaignDecisionInput) -> Double {
+        if input.internalDevice { return side == .treatment ? 1 : 0 }
+        let share = ExperimentHoldout.share(campaign.holdout)
+        return ExperimentHash.round6(side == .holdout ? share : 1 - share)
     }
 
     static func ranksBefore(_ lhs: Campaign, _ rhs: Campaign) -> Bool {
@@ -382,17 +368,23 @@ package enum CampaignRules {
         }
     }
 
-    static func resolveValues(_ campaign: Campaign, _ input: CampaignDecisionInput, variant: CampaignVariant? = nil)
-        -> Result<[String: CampaignResolvedValue], CampaignSkipReason> {
+    static func resolveValues(_ campaign: Campaign, _ input: CampaignDecisionInput)
+        -> Result<([String: CampaignResolvedValue], [String]), CampaignSkipReason> {
         guard let placement = input.registry.placements[campaign.placement] else { return .failure(.missingLocale) }
-        let values = variant.map { campaign.values.merging($0.values) { $1 } } ?? campaign.values
-        let textKey = variant?.textKey ?? campaign.textKey
+        let values = campaign.values
+        let textKey = campaign.textKey
         var resolved: [String: CampaignResolvedValue] = [:]
-        for (name, field) in placement.fields {
+        var params: [String] = []
+        func param(_ raw: JSONValue?, _ kind: CampaignParams.Kind) -> String? {
+            guard let key = CampaignParams.key(raw), let value = input.params.read(key, kind) else { return nil }
+            if !params.contains(key) { params.append(key) }
+            return value
+        }
+        for (name, field) in placement.fields.sorted(by: { $0.key < $1.key }) {
             let raw = values[name]
             switch field.type {
             case .text:
-                if let text = pickText(raw?.object, lang: input.context.lang)
+                if let text = param(raw, .text) ?? pickText(raw?.object, lang: input.context.lang)
                     ?? textKey.flatMap({ input.texts("\($0).\(name)") }) {
                     resolved[name] = .text(text)
                 } else if field.required {
@@ -404,10 +396,10 @@ package enum CampaignRules {
                 resolved[name] = .image(image)
             case .int: if let value = raw?.int { resolved[name] = .int(value) }
             case .bool: if let value = raw?.bool { resolved[name] = .bool(value) }
-            case .string: if let value = raw?.string { resolved[name] = .string(value) }
+            case .string: if let value = param(raw, .string) ?? raw?.string { resolved[name] = .string(value) }
             }
         }
-        return .success(resolved)
+        return .success((resolved, params))
     }
 
     static func pickText(_ texts: [String: JSONValue]?, lang: String) -> String? {
@@ -426,17 +418,17 @@ public enum CampaignScreenDecision: Sendable, Equatable {
 
 public struct CampaignScreenChoice: Sendable, Equatable, Hashable {
     public let campaign: String
-    public let variant: String
     public let screen: CampaignScreen
     public let setVersion: Int
     public let placement: String
+    public let params: [String]
 
-    public init(campaign: String, variant: String, screen: CampaignScreen, setVersion: Int, placement: String) {
+    public init(campaign: String, screen: CampaignScreen, setVersion: Int, placement: String, params: [String] = []) {
         self.campaign = campaign
-        self.variant = variant
         self.screen = screen
         self.setVersion = setVersion
         self.placement = placement
+        self.params = params
     }
 }
 
@@ -455,9 +447,9 @@ extension CampaignRules {
         let version = set.version
         if input.now.timeIntervalSince(input.fetchedAt) > set.policy.cacheHours * 3600 { return ruling }
         let reader = FactReader(input: input, read: facts)
-        let inGlobalHoldout = set.policy.globalHoldout && !input.internalDevice
-            && CampaignHash.globalUnit(project: set.project, person: input.person) < CampaignHash.globalHoldout
-        var candidates: [(Campaign, CampaignScreenVariant)] = []
+        let inGlobalHoldout = set.policy.globalHoldout
+            && GlobalHoldout.side(project: set.project, person: input.person, internalDevice: input.internalDevice).side == .holdout
+        var candidates: [(Campaign, CampaignScreen, [String])] = []
         var heldOut: [Campaign] = []
         for campaign in set.campaigns where campaign.type == .screen && campaign.placements.contains(placement) {
             if let inactive = inactive(campaign, input) {
@@ -483,54 +475,47 @@ extension CampaignRules {
                 heldOut.append(campaign)
                 continue
             }
-            let weights = screenWeights(of: campaign, in: set)
-            guard weights.contains(where: { $0 > 0 }) else {
+            guard let (screen, params) = screen(of: campaign, input) else {
                 ruling.outcomes[campaign.id] = .inactive(.status)
                 continue
             }
             let side = side(of: campaign, input)
-            var variant: CampaignScreenVariant?
-            var propensity: Double = input.internalDevice ? (side == .treatment ? 1 : 0)
-                : (side == .holdout ? campaign.holdout : 1 - campaign.holdout)
-            if side == .treatment {
-                let index = CampaignHash.variantIndex(project: set.project, assignmentID: input.assignmentInUse.id, campaign: campaign.id,
-                                                      weights: weights, internalDevice: input.internalDevice)
-                variant = campaign.screenVariants[index]
-                if !input.internalDevice {
-                    propensity = (1 - campaign.holdout) * Double(weights[index]) / Double(weights.reduce(0, +))
-                }
-            }
-            let policyVersion = campaign.autoAllocation ? (set.allocations[campaign.id]?.policyVersion ?? version) : version
-            ruling.records.append(.eligible(campaign.id, version: version, trigger: placement, side: side, variant: variant?.id,
-                                            assignmentSource: variant.map { _ in input.assignmentInUse.source },
-                                            propensity: CampaignHash.round6(propensity), policyVersion: policyVersion))
-            ruling.eligible.append(.init(campaign: campaign.id, trigger: placement, side: side, variant: variant?.id))
+            ruling.records.append(.eligible(campaign.id, version: version, trigger: placement, side: side,
+                                            propensity: propensity(of: campaign, side: side, input), policyVersion: version))
+            ruling.eligible.append(.init(campaign: campaign.id, trigger: placement, side: side))
             if side == .holdout {
                 ruling.outcomes[campaign.id] = .heldOut
                 heldOut.append(campaign)
                 continue
             }
-            candidates.append((campaign, variant!))
+            candidates.append((campaign, screen, params))
         }
         candidates.sort { ranksBefore($0.0, $1.0) }
-        if let (winner, variant) = candidates.first, let screen = set.screens[variant.screen] {
+        if let (winner, screen, params) = candidates.first {
             if let top = heldOut.sorted(by: ranksBefore).first, ranksBefore(top, winner) {
                 ruling.decision = .holdout(campaign: top.id)
             } else {
                 ruling.outcomes[winner.id] = .show
-                ruling.decision = .show(CampaignScreenChoice(campaign: winner.id, variant: variant.id, screen: screen,
-                                                             setVersion: version, placement: placement))
+                ruling.decision = .show(CampaignScreenChoice(campaign: winner.id, screen: screen, setVersion: version,
+                                                             placement: placement, params: params))
             }
-            for (loser, _) in candidates.dropFirst() { ruling.outcomes[loser.id] = .lowerPriority }
+            for (loser, _, _) in candidates.dropFirst() { ruling.outcomes[loser.id] = .lowerPriority }
         } else if let top = heldOut.sorted(by: ranksBefore).first {
             ruling.decision = .holdout(campaign: top.id)
         }
         return ruling
     }
 
-    static func screenWeights(of campaign: Campaign, in set: CampaignSet) -> [Int] {
-        if campaign.autoAllocation, let allocation = set.allocations[campaign.id] { return allocation.weights }
-        return campaign.screenVariants.map(\.weight)
+    static func screen(of campaign: Campaign, _ input: CampaignDecisionInput) -> (CampaignScreen, [String])? {
+        switch campaign.screen {
+        case .id(let id)?:
+            return input.set.screens[id].map { ($0, []) }
+        case .param(let key)?:
+            guard let id = input.params.read(key, .string), let screen = input.set.screens[id] else { return nil }
+            return (screen, [key])
+        case nil:
+            return nil
+        }
     }
 }
 
@@ -634,15 +619,5 @@ private struct Evaluator {
             return .no
         }
         return result ? .yes : .no
-    }
-}
-
-public struct CampaignAssignment: Sendable, Hashable {
-    public let id: String
-    public let source: String
-
-    public init(id: String, source: String) {
-        self.id = id
-        self.source = source
     }
 }

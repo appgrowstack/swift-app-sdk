@@ -1,3 +1,4 @@
+import ExperimentCore
 import Foundation
 
 public enum CampaignRejectReason: String, Sendable, Hashable, Codable, CaseIterable {
@@ -20,7 +21,6 @@ public enum CampaignRejectReason: String, Sendable, Hashable, Codable, CaseItera
 public enum CampaignType: String, Sendable, Hashable, Codable, CaseIterable {
     case trialOffer = "trial_offer"
     case reviewAsk = "review_ask"
-    case whatsNew = "whats_new"
     case crossPromo = "cross_promo"
     case survey
     case custom
@@ -42,20 +42,47 @@ public struct Campaign: Sendable, Equatable {
     let triggers: [CampaignTrigger]
     let audience: CampaignCondition?
     let limits: CampaignLimits
-    let holdout: Double
+    let layer: String
+    let holdout: ExperimentBuckets?
     let values: [String: JSONValue]
     let textKey: String?
-    let variants: [CampaignVariant]?
     let onTap: CampaignTap
     let placements: [String]
-    let screenVariants: [CampaignScreenVariant]
-    let autoAllocation: Bool
+    let screen: CampaignScreenRef?
 }
 
-public struct CampaignScreenVariant: Sendable, Equatable {
-    public let id: String
-    public let screen: String
-    public let weight: Int
+public enum CampaignScreenRef: Sendable, Equatable {
+    case id(String)
+    case param(String)
+}
+
+public struct CampaignParams: Sendable {
+    public enum Kind: Sendable, Hashable {
+        case text
+        case string
+    }
+
+    public let read: @Sendable (_ key: String, _ kind: Kind) -> String?
+    public let expose: @Sendable (_ key: String) -> Void
+
+    public init(read: @escaping @Sendable (_ key: String, _ kind: Kind) -> String?, expose: @escaping @Sendable (_ key: String) -> Void) {
+        self.read = read
+        self.expose = expose
+    }
+
+    public static let none = CampaignParams(read: { _, _ in nil }, expose: { _ in })
+
+    static func key(_ value: JSONValue?) -> String? {
+        guard let object = value?.object, object.count == 1, let key = object["param"]?.string, isKey(key) else { return nil }
+        return key
+    }
+
+    static func isKey(_ key: String) -> Bool {
+        let parts = key.split(separator: ".", omittingEmptySubsequences: false)
+        return (1...4).contains(parts.count) && parts.allSatisfy { part in
+            (1...40).contains(part.count) && part.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }
+        }
+    }
 }
 
 public struct CampaignScreen: Sendable, Equatable, Hashable {
@@ -93,17 +120,6 @@ public struct CampaignPriceTier: Sendable, Equatable, Hashable {
         self.offering = offering
         self.isDefault = isDefault
     }
-}
-
-public struct CampaignVariant: Sendable, Equatable {
-    public let id: String
-    let values: [String: JSONValue]
-    let textKey: String?
-}
-
-public struct CampaignAllocation: Sendable, Equatable {
-    public let weights: [Int]
-    public let policyVersion: Int
 }
 
 struct CampaignTrigger: Sendable, Equatable {
@@ -167,7 +183,6 @@ public struct CampaignSet: Sendable, Equatable {
     public let policy: CampaignPolicy
     public let targets: [String: CampaignTarget]
     public let campaigns: [Campaign]
-    public let allocations: [String: CampaignAllocation]
     public let releases: [String: [CampaignRelease]]
     public let screens: [String: CampaignScreen]
     public let priceTiers: [CampaignPriceTier]

@@ -38,6 +38,30 @@ struct AppGrowStackTests {
         #expect(s.person() == "a1b2c3d4-0000-4000-8000-00000000000f")
     }
 
+    @Test func adoptedPersonReplacesTheInstallID() {
+        let storage = MemoryAppGrowStackStorage()
+        let s = stack(storage: storage)
+        let person = s.person
+        s.adopt(AppGrowStackIdentity(personID: "a1b2c3d4-0000-4000-8000-000000000001", merged: true))
+        #expect(person() == "a1b2c3d4-0000-4000-8000-000000000001")
+        #expect(storage.personID == "a1b2c3d4-0000-4000-8000-000000000001")
+        #expect(stack(storage: storage).person() == "a1b2c3d4-0000-4000-8000-000000000001")
+    }
+
+    @Test func malformedPersonIDsAreIgnored() {
+        let s = stack(storage: MemoryAppGrowStackStorage(personID: "Not A Person"))
+        #expect(s.person() == "a1b2c3d4-0000-4000-8000-00000000000f")
+        s.adopt(AppGrowStackIdentity(personID: "uid:bad id", merged: false))
+        #expect(s.person() == "a1b2c3d4-0000-4000-8000-00000000000f")
+        s.adopt(AppGrowStackIdentity(personID: "uid:abc_1", merged: false))
+        #expect(s.person() == "uid:abc_1")
+    }
+
+    @Test func identityDecodesTheSessionAnswer() throws {
+        let identity = try JSONDecoder().decode(AppGrowStackIdentity.self, from: Data(#"{"person_id":"uid:u1","merged":false}"#.utf8))
+        #expect(identity == AppGrowStackIdentity(personID: "uid:u1", merged: false))
+    }
+
     @Test func rootURLsPerEnvironment() {
         #expect(AppGrowStackEnvironment.production.baseURL.absoluteString == "https://api.appgrowstack.com")
         #expect(AppGrowStackEnvironment.staging.baseURL.absoluteString == "https://api-staging.appgrowstack.com")

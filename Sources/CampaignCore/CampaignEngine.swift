@@ -15,9 +15,10 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored private let storage: any CampaignStorage
     @ObservationIgnored private let context: CampaignContext
     @ObservationIgnored private let person: @MainActor () -> String
+    @ObservationIgnored private let assignmentID: @MainActor () -> String?
     @ObservationIgnored private let isInternalDevice: @MainActor () -> Bool
     @ObservationIgnored private let segments: @MainActor () -> Set<String>
-    @ObservationIgnored private let assignment: @MainActor () -> CampaignAssignment?
+    @ObservationIgnored private let params: CampaignParams
     @ObservationIgnored private let publicKeys: [CampaignSigningKey]
     @ObservationIgnored private let facts: [String: CampaignFact]
     @ObservationIgnored private let actions: [String: CampaignAction]
@@ -49,9 +50,10 @@ public final class CampaignEngine: CampaignEventObserving {
         storage: any CampaignStorage = .applicationSupport,
         context: CampaignContext,
         person: @escaping @MainActor () -> String,
+        assignmentID: @escaping @MainActor () -> String? = { nil },
         isInternalDevice: @escaping @MainActor () -> Bool = { false },
         segments: @escaping @MainActor () -> Set<String> = { [] },
-        assignment: @escaping @MainActor () -> CampaignAssignment? = { nil },
+        params: CampaignParams = .none,
         placements: [any CampaignPlacement.Type],
         facts: [CampaignFact] = [],
         actions: [CampaignAction] = [],
@@ -69,9 +71,10 @@ public final class CampaignEngine: CampaignEventObserving {
         self.storage = storage
         self.context = context
         self.person = person
+        self.assignmentID = assignmentID
         self.isInternalDevice = isInternalDevice
         self.segments = segments
-        self.assignment = assignment
+        self.params = params
         self.facts = Dictionary(facts.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         self.actions = Dictionary(actions.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         self.decoders = Dictionary(placements.map { ($0.name, Self.decoder(for: $0)) }, uniquingKeysWith: { _, last in last })
@@ -260,6 +263,7 @@ public final class CampaignEngine: CampaignEventObserving {
     }
 
     public func screenShown(_ choice: CampaignScreenChoice) async {
+        for key in choice.params { params.expose(key) }
         guard var state else { return }
         let now = clock.now
         sessionShown += 1
@@ -267,7 +271,7 @@ public final class CampaignEngine: CampaignEventObserving {
         state.history.shownAt = state.history.shownAt.filter { now.timeIntervalSince($0) < 2 * 86400 } + [now]
         record(.init(name: "campaign_shown", parameters: [
             "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
-            "placement": .string(choice.placement), "variant": .string(choice.variant), "screen": .string(choice.screen.id),
+            "placement": .string(choice.placement), "screen": .string(choice.screen.id),
         ]))
         self.state = state
         await storage.saveState(state)
@@ -277,7 +281,6 @@ public final class CampaignEngine: CampaignEventObserving {
         guard var state else { return }
         let base: [String: CampaignValue] = [
             "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
-            "variant": .string(choice.variant),
         ]
         if purchased {
             record(.init(name: "campaign_action_completed", parameters: base.merging([
@@ -296,12 +299,12 @@ public final class CampaignEngine: CampaignEventObserving {
                            internalDevice: Bool, launchEvents: [CampaignObservedEvent]) -> CampaignDecisionInput {
         CampaignDecisionInput(
             set: set, registry: registry, fetchedAt: state.fetchedAt ?? .distantPast, now: now, context: context,
-            internalDevice: internalDevice, person: person(),
+            internalDevice: internalDevice, person: person(), assignmentID: assignmentID(),
             daysSinceFirstSeen: Self.days(from: state.firstSeenAt, to: now, in: context.timeZone),
             sessionSeconds: max(0, Int(now.timeIntervalSince(launchedAt))),
             history: state.history, sessionShown: sessionShown,
             launchEvents: launchEvents.filter { CampaignRules.remembersInLaunch(set, $0) }, event: event, texts: texts,
-            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), assignment: assignment()
+            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), params: params
         )
     }
 
@@ -356,7 +359,7 @@ public final class CampaignEngine: CampaignEventObserving {
         let kind = registry.placements[campaign.placement]?.kind ?? .modal
         let presentation = CampaignPresentation(
             id: UUID(), campaign: campaign.id, setVersion: setVersion, trigger: selection.trigger,
-            placement: campaign.placement, variant: selection.variant, values: selection.values, event: event, onTap: campaign.onTap
+            placement: campaign.placement, values: selection.values, event: event, onTap: campaign.onTap
         )
         guard var state else { return }
         if let decodes = decoders[campaign.placement], !decodes(presentation) {
@@ -367,6 +370,7 @@ public final class CampaignEngine: CampaignEventObserving {
         }
 
         let now = clock.now
+        for key in selection.params { params.expose(key) }
         if kind != .system { presenting = presentation }
         sessionShown += 1
         state.history.campaigns[campaign.id, default: CampaignRecord()].count(at: now, appVersion: context.appVersion)
@@ -438,12 +442,10 @@ public final class CampaignEngine: CampaignEventObserving {
     }
 
     nonisolated static func parameters(of presentation: CampaignPresentation) -> [String: CampaignValue] {
-        var parameters: [String: CampaignValue] = [
+        [
             "campaign": .string(presentation.campaign), "set_version": .int(presentation.setVersion),
             "trigger": .string(presentation.trigger),
         ]
-        if let variant = presentation.variant { parameters["variant"] = .string(variant) }
-        return parameters
     }
 
     nonisolated static func isChoice(_ choice: String, of values: [String: CampaignResolvedValue]) -> Bool {
@@ -485,10 +487,10 @@ public final class CampaignEngine: CampaignEventObserving {
         var input = makeInput(set: set, state: state, now: clock.now, event: CampaignObservedEvent(name: "debug"),
                               internalDevice: true, launchEvents: [])
         input.history = .init()
-        guard case .success(let values) = CampaignRules.resolveValues(campaign, input) else { return false }
+        guard case .success(let (values, _)) = CampaignRules.resolveValues(campaign, input) else { return false }
         let presentation = CampaignPresentation(
             id: UUID(), campaign: campaign.id, setVersion: set.version, trigger: "debug",
-            placement: campaign.placement, variant: nil, values: values, event: input.event, onTap: campaign.onTap
+            placement: campaign.placement, values: values, event: input.event, onTap: campaign.onTap
         )
         if registry.placements[campaign.placement]?.kind == .system {
             await complete(presentation, tapped: false)

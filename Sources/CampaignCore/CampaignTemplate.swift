@@ -26,21 +26,6 @@ public enum CampaignTemplate {
         public struct Values: Decodable, Sendable, Equatable {}
     }
 
-    public struct WhatsNew: CampaignPlacement {
-        public static let name = "whats_new"
-        public static let fields: [String: CampaignField] = [
-            "headline": .text(maxChars: 20), "body": .text(maxChars: 60),
-            "image": .image(), "primary_label": .text(required: false, maxChars: 16),
-        ]
-
-        public struct Values: Decodable, Sendable, Equatable {
-            public let headline: String
-            public let body: String
-            public let image: CampaignImage?
-            public let primaryLabel: String?
-        }
-    }
-
     public struct CrossPromo: CampaignPlacement {
         public static let name = "cross_promo"
         public static let fields: [String: CampaignField] = [
@@ -102,7 +87,6 @@ public enum CampaignTemplate {
         switch type {
         case .trialOffer: TrialOffer.self
         case .reviewAsk: ReviewAsk.self
-        case .whatsNew: WhatsNew.self
         case .crossPromo: CrossPromo.self
         case .survey: Survey.self
         case .custom, .screen: nil
@@ -115,7 +99,7 @@ public enum CampaignTemplate {
         case .reviewAsk: [CampaignAction.requestReviewName: [:]]
         case .crossPromo: [CampaignAction.openStorePageName: ["target": CampaignArgument(.string, required: true)]]
         case .survey: [CampaignAction.submitAnswerName: [:]]
-        case .whatsNew, .custom, .screen: [:]
+        case .custom, .screen: [:]
         }
     }
 }

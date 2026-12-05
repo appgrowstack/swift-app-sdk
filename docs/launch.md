@@ -1,26 +1,19 @@
 # Launch
 
-Draw a what's-new card from a campaign's values, and decide in one place what appears at launch and in what order.
+Decide in one place what appears at launch and in what order.
 
 [Japanese](launch.ja.md)
 
-The SDK does not decide which version shows what, or to whom; your app or a campaign does. It
-draws the card and keeps the app's own launch screens from stacking.
+The SDK does not decide what to show; your app, its notices or a campaign does. `LaunchQueue`
+keeps the app's own launch screens from stacking.
 
 ## Features
 
-- **One what's-new card.** `WhatsNewCard` puts an illustration on the upper half to 60 percent,
-  then a heading, one line, one button and a close button. It respects Reduce Motion
-- **Values that decode as they are.** `WhatsNewCardContent` (`headline`, `body`, `image`,
-  `primary_label`) and `WhatsNewImage` (an asset name, or an HTTPS image with its size) decode
-  straight from a campaign's JSON values
-- **Your own illustration.** Pass `art:` to draw it yourself, such as one that moves; it is told to
-  stand still when Reduce Motion is on (`WhatsNewArtContext.animates`). Without it,
-  `WhatsNewImageView` draws the image
 - **One order for everything at launch.** `LaunchQueue` answers what to show now: one thing at a
-  time, onboarding first, what's new dropped after onboarding, held after a paywall, at most one
-  follow-up per launch. Items it will not show this launch stay in `held`
-- **Labels in English and Japanese**, replaceable with `WhatsNewLabels`
+  time, onboarding first, an important notice dropped after onboarding, held after a paywall, at
+  most one follow-up per launch. Items it will not show this launch stay in `held`
+- **Important notices fit in.** The card of an important notice (see [Notices](notices.md)) takes
+  the `notice` slot
 - **No dependencies.** `AppLaunchCore` needs only Foundation, and the order is pure, so it runs
   under `swift test` on macOS
 
@@ -28,48 +21,36 @@ draws the card and keeps the app's own launch screens from stacking.
 
 ```swift
 import AppLaunchCore
+import NoticesCore
+import NoticesSwiftUI
 import SwiftUI
-import WhatsNewUI
 
 enum LaunchScreen: LaunchItem {
-    case onboarding, whatsNew
+    case onboarding, notice
 
     var slot: LaunchSlot {
         switch self {
         case .onboarding: .onboarding
-        case .whatsNew: .whatsNew
+        case .notice: .notice
         }
     }
 }
 
 struct RootView: View {
-    @State private var launch = LaunchQueue<LaunchScreen>([.whatsNew])
-
-    // In an app with campaigns, these values come from the campaign.
-    private let card = WhatsNewCardContent(
-        headline: "Dark mode is here",
-        body: "Turn it on in Settings."
-    )
+    let notices: AppNotices
+    @State private var launch = LaunchQueue<LaunchScreen>()
 
     var body: some View {
         Text("Home")
-            .onAppear(perform: showNext)
-            .sheet(isPresented: showsWhatsNew) {
-                WhatsNewCard(card, onPrimary: close, onClose: close)
+            .task {
+                await notices.refresh()
+                if notices.card != nil { launch.add(.notice) }
+                if case let .present(screen) = launch.next { launch.presented(screen) }
             }
-    }
-
-    private var showsWhatsNew: Binding<Bool> {
-        Binding(get: { launch.presenting == .whatsNew }, set: { if !$0 { close() } })
-    }
-
-    private func showNext() {
-        if case let .present(screen) = launch.next { launch.presented(screen) }
-    }
-
-    private func close() {
-        launch.dismissed(.whatsNew)
-        showNext()
+            .importantNoticeCard(notices)
+            .onChange(of: notices.card) { _, card in
+                if card == nil { launch.dismissed(.notice) }
+            }
     }
 }
 ```
@@ -85,6 +66,4 @@ Main types.
 | Type | What it is |
 |---|---|
 | `LaunchQueue` | Decides what appears at launch, one thing at a time. Feed it `LaunchItem`s; it answers a `LaunchStep` |
-| `LaunchItem`, `LaunchSlot` | Your own type for what may show at launch, and the priority slots |
-| `WhatsNewCardContent`, `WhatsNewImage` | What the card shows: the values of a `whats_new` campaign |
-| `WhatsNewCard`, `WhatsNewImageView`, `WhatsNewLabels` (`WhatsNewUI`) | The card view, its illustration and its button labels |
+| `LaunchItem`, `LaunchSlot` | Your own type for what may show at launch, and the priority slots (`onboarding`, `notice`, `followUp`, `sheet`) |

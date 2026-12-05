@@ -619,6 +619,19 @@ struct AuthSessionTests {
         #expect(session.user.createdAt == Date(timeIntervalSince1970: 1_763_251_200))
     }
 
+    @Test("reads the appgrowstack person the server attached, and none when absent")
+    func readsAppGrowStackPerson() throws {
+        let json = #"""
+        {"user":{"id":"u1","linkedProviders":["anonymous"],"createdAt":1763251200000},
+         "accessToken":"a","accessTokenExpiresAt":1763337600000,"refreshToken":"d.s",
+         "appgrowstack":{"person_id":"a1b2c3d4-0000-4000-8000-000000000001","merged":true}}
+        """#
+        let session = try JSONDecoder().decode(AuthSession.self, from: Data(json.utf8))
+        #expect(session.person == AuthSession.Person(personID: "a1b2c3d4-0000-4000-8000-000000000001", merged: true))
+        let decoded = try JSONDecoder().decode(AuthSession.self, from: JSONEncoder().encode(session))
+        #expect(decoded == session)
+    }
+
     @Test("survives a round trip through the store's encoding")
     func roundTrips() throws {
         let session = AuthSession(

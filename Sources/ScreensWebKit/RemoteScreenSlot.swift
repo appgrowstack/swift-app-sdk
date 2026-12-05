@@ -12,6 +12,7 @@ public struct RemoteScreenSlot: View {
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
     @State private var shown: RemoteScreenInline?
+    @State private var width: Double?
 
     public init(_ placement: String, facts: [String: RemoteScreenFact] = [:], height: ClosedRange<Double> = 64...160) {
         self.placement = placement
@@ -20,19 +21,27 @@ public struct RemoteScreenSlot: View {
     }
 
     public var body: some View {
-        Group {
+        ZStack {
             if let shown {
                 RemoteScreenWebViewRepresentable(webView: shown.webView)
                     .frame(height: shown.height)
                     .transition(.opacity)
             }
         }
-        .task(id: placement) {
-            guard shown == nil, let host, let inline = await host.inline(placement, facts: facts, height: height) else { return }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 > 0 ? $0 : nil }
+        .task(id: SlotLoad(placement: placement, ready: width != nil)) {
+            guard shown == nil, let host, let width,
+                  let inline = await host.inline(placement, facts: facts, height: height, width: width) else { return }
             inline.onClose = { withAnimation { shown = nil } }
             withAnimation { shown = inline }
         }
     }
+}
+
+private struct SlotLoad: Hashable {
+    let placement: String
+    let ready: Bool
 }
 
 @MainActor
@@ -51,10 +60,12 @@ final class RemoteScreenInline {
 }
 
 extension RemoteScreenHost {
-    func inline(_ placement: String, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>) async -> RemoteScreenInline? {
+    func inline(_ placement: String, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
+                width: Double) async -> RemoteScreenInline? {
         guard let resolver = inlineResolver, var request = await resolver(placement, facts), request.screen.kind.isInline else { return nil }
         request.inlineHeight = range
-        guard let run = await open(request, registeredAtMs: nil), let surface = run.surface as? RemoteScreenWebSurface else { return nil }
+        guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound)),
+              let surface = run.surface as? RemoteScreenWebSurface else { return nil }
         let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
         let inline = RemoteScreenInline(run: run, webView: surface.webView, height: clamp(run.readyHeight))
         run.onEnd = { [weak inline, weak run] _ in

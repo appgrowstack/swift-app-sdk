@@ -166,6 +166,18 @@ if await confirmReplace(pending.user) {
 }
 ```
 
+### The appgrowstack person
+
+When the app's server wires app-auth's `onSessionIssued` to appgrowstack, each session it issues carries the person (`appgrowstack` on the wire, `{ person_id, merged }`) as `session.person`. Hand it to the connector so campaigns, experiments and holdouts follow the person rather than the install:
+
+```swift
+if let person = session.person {
+    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged))
+}
+```
+
+A refreshed session does not carry it; the connector keeps the last one it was given.
+
 ### Deleted accounts
 
 The server answers 410 `account_deleted` for a deleted account; it arrives as `AuthError.accountDeleted`. A legacy session that belonged to a deleted account is forgotten and a new anonymous session opened in its place.

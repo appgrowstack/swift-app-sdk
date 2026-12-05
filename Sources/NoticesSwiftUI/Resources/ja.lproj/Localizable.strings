@@ -1,0 +1,17 @@
+"notices.title" = "お知らせ";
+"notices.empty" = "お知らせはまだありません";
+"notices.mark_all_read" = "すべて既読";
+"notices.mark_all_read_question" = "すべてのお知らせを既読にしますか？";
+"notices.mark_all_read_confirm" = "すべてを既読にする";
+"notices.cancel" = "キャンセル";
+"notices.close" = "閉じる";
+"notices.open_link" = "開く";
+"notices.see" = "見る";
+"notices.ok" = "OK";
+"notices.yesterday" = "昨日";
+"notices.bell" = "お知らせ";
+"notices.unread" = "未読 %lld件";
+"notices.kind.announcement" = "お知らせ";
+"notices.kind.feature" = "新機能";
+"notices.kind.maintenance" = "メンテナンス";
+"notices.kind.support_reply" = "問い合わせ";

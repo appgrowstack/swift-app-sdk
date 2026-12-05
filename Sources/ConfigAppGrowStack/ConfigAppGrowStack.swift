@@ -38,9 +38,4 @@ extension AppGrowStack {
     public func configAssignment(timeout: Duration = .seconds(2)) async -> ConfigAssignment {
         await ConfigAssignment.resolve(installID: installID, timeout: timeout)
     }
-
-    public var configContext: ConfigContext {
-        ConfigContext(platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel.rawValue,
-                      lang: app.lang, region: app.region, firstSeenAt: firstSeenAt)
-    }
 }

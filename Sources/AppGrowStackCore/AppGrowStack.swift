@@ -14,6 +14,8 @@ public final class AppGrowStack: Sendable {
     let http: any AppGrowStackHTTP
     let segmentStore: any AppGrowStackSegmentStore
     let clock: @Sendable () -> Date
+    let storage: any AppGrowStackStorage
+    private let adopted: AppGrowStackAdoptedPerson
     public let placementBox = AppGrowStackPlacementBox()
     public let startMs: Int
 
@@ -32,6 +34,8 @@ public final class AppGrowStack: Sendable {
     ) {
         let started = ContinuousClock.now
         self.segmentStore = segmentStore
+        self.storage = storage
+        self.adopted = AppGrowStackAdoptedPerson(storage.personID.flatMap(AppGrowStackIdentity.validPersonID))
         self.clock = now
         self.publicKey = publicKey
         self.environment = environment
@@ -51,7 +55,14 @@ public final class AppGrowStack: Sendable {
 
     public var person: @Sendable () -> String {
         let id = installID
-        return { id }
+        let adopted = adopted
+        return { adopted.value ?? id }
+    }
+
+    public func adopt(_ identity: AppGrowStackIdentity) {
+        guard let id = AppGrowStackIdentity.validPersonID(identity.personID) else { return }
+        adopted.value = id
+        storage.personID = id
     }
 
     public static func deviceHash(publicKey: String, deviceID: String) -> String {
@@ -136,6 +147,38 @@ public struct AppGrowStackApp: Sendable, Hashable {
 
 public protocol AppGrowStackStorage: Sendable {
     var firstSeenAt: Date? { get nonmutating set }
+    var personID: String? { get nonmutating set }
+}
+
+public struct AppGrowStackIdentity: Sendable, Hashable, Codable {
+    public var personID: String
+    public var merged: Bool
+
+    public init(personID: String, merged: Bool) {
+        self.personID = personID
+        self.merged = merged
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case personID = "person_id"
+        case merged
+    }
+
+    static func validPersonID(_ raw: String) -> String? {
+        raw.wholeMatch(of: /uid:[A-Za-z0-9._-]{1,128}|[a-z0-9-]{8,64}/) == nil ? nil : raw
+    }
+}
+
+final class AppGrowStackAdoptedPerson: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: String?
+
+    init(_ value: String?) { stored = value }
+
+    var value: String? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
 }
 
 public struct UserDefaultsAppGrowStackStorage: AppGrowStackStorage, @unchecked Sendable {
@@ -149,13 +192,27 @@ public struct UserDefaultsAppGrowStackStorage: AppGrowStackStorage, @unchecked S
         get { (defaults.object(forKey: "appgrowstack.first_seen_at") as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
         nonmutating set { defaults.set(newValue.map { NSNumber(value: $0.timeIntervalSince1970) }, forKey: "appgrowstack.first_seen_at") }
     }
+
+    public var personID: String? {
+        get { defaults.string(forKey: "appgrowstack.person_id") }
+        nonmutating set { defaults.set(newValue, forKey: "appgrowstack.person_id") }
+    }
 }
 
 public final class MemoryAppGrowStackStorage: AppGrowStackStorage, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Date?
+    private var storedPersonID: String?
 
-    public init(firstSeenAt: Date? = nil) { stored = firstSeenAt }
+    public init(firstSeenAt: Date? = nil, personID: String? = nil) {
+        stored = firstSeenAt
+        storedPersonID = personID
+    }
+
+    public var personID: String? {
+        get { lock.withLock { storedPersonID } }
+        set { lock.withLock { storedPersonID = newValue } }
+    }
 
     public var firstSeenAt: Date? {
         get { lock.withLock { stored } }

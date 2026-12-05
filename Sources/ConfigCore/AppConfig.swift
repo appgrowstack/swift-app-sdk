@@ -2,10 +2,18 @@ import Foundation
 
 public enum ConfigSDK {
     public static let name = "swift-app-config"
-    public static let version = "0.11.0"
+    public static let version = "0.12.0"
 }
 
 public final class AppConfig: @unchecked Sendable {
+    private static let currentLock = NSLock()
+    nonisolated(unsafe) private static var installed: AppConfig?
+
+    public static var current: AppConfig? {
+        get { currentLock.withLock { installed } }
+        set { currentLock.withLock { installed = newValue } }
+    }
+
     private let source: any ConfigSetSource
     private let storage: any ConfigStorage
     private let record: @Sendable (ConfigEvent) -> Void
@@ -77,6 +85,24 @@ public final class AppConfig: @unchecked Sendable {
 
     public func json(_ key: String, default defaultValue: ConfigJSON) -> ConfigJSON {
         read(key, as: .json, default: defaultValue).value
+    }
+
+    public func text(_ key: String, default defaultValue: String) -> String {
+        read(key, as: .text, default: .string(defaultValue)).value.string ?? defaultValue
+    }
+
+    public func color(_ key: String, default defaultValue: ConfigColor) -> ConfigColor {
+        ConfigColor(read(key, as: .color, default: defaultValue.json).value) ?? defaultValue
+    }
+
+    public func expose(_ key: String, surface: ConfigExposureSurface = .param) {
+        session.expose(key, surface: surface)
+        flush()
+    }
+
+    public func expose(_ arm: ConfigExperimentArm, key: String, surface: ConfigExposureSurface) {
+        session.expose(arm, key: key, surface: surface)
+        flush()
     }
 
     public func decode<T: Decodable>(_ key: String, as _: T.Type = T.self, default defaultValue: T) -> T {

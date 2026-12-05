@@ -1,3 +1,4 @@
+import ExperimentCore
 import Foundation
 
 extension SessionRules {
@@ -22,9 +23,9 @@ extension SessionRules {
         }
         var hash: UInt32?
         if input.recordedToday < input.dailyCap {
-            let value = hash32("\(input.project):\(input.sessionID):replay")
+            let value = ExperimentHash.hash32("\(input.project):\(input.sessionID):replay")
             hash = value
-            if Double(value) / 4_294_967_296 < input.sample {
+            if Double(value) / ExperimentHash.range < input.sample {
                 return Sampling(accept: true, answer: .record, capture: true, hash: value, upload: .all,
                                 priority: priority, previousSessionUpload: previous, sessionReplay: .record)
             }
@@ -80,19 +81,5 @@ extension SessionRules {
             }
         }
         return hits
-    }
-
-    package static func hash32(_ input: String) -> UInt32 {
-        var hash: UInt32 = 0x811c9dc5
-        for unit in input.utf16 {
-            hash ^= UInt32(unit)
-            hash = hash &* 0x01000193
-        }
-        hash ^= hash >> 16
-        hash = hash &* 0x85ebca6b
-        hash ^= hash >> 13
-        hash = hash &* 0xc2b2ae35
-        hash ^= hash >> 16
-        return hash
     }
 }

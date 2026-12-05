@@ -61,6 +61,39 @@ struct AppConfigTests {
         #expect(ConfigSDK.name == "swift-app-config")
     }
 
+    @Test func textAndColorReadsUseTheDeviceLanguageAndTheAppDefault() {
+        let data = Data(#"""
+        {"schema_version":1,"project":"gamification-app","version":4,"published_at":0,"flags":{
+          "paywall.cta":{"type":"text","default":{"ja":"ごほうびを始める","en":"Start"}},
+          "paywall.title":{"type":"text","default":{"en":"Unlock"}},
+          "theme.accent":{"type":"color","default":{"light":"#E85D00","dark":"#FF9A40"}},
+          "theme.line":{"type":"color","default":"#11223380"}
+        }}
+        """#.utf8)
+        let sink = RecordingConfigSink()
+        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: data), context: context,
+                               assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
+        #expect(config.text("paywall.cta", default: "続ける") == "ごほうびを始める")
+        #expect(config.text("paywall.title", default: "開く") == "開く")
+        #expect(config.read("paywall.title", as: .text, default: .null).source == .fallbackLang)
+        let accent = config.color("theme.accent", default: ConfigColor(hex: "#000000")!)
+        #expect(accent == ConfigColor(light: "#E85D00", dark: "#FF9A40"))
+        #expect(accent.light.hex == "#E85D00")
+        #expect(config.color("theme.line", default: ConfigColor(hex: "#000000")!).light.hex == "#11223380")
+        #expect(config.color("theme.missing", default: ConfigColor(hex: "#0A0B0C")!).json == .string("#0A0B0C"))
+        #expect(sink.events.isEmpty)
+    }
+
+    @Test func colorsParseOnlyHexAndLightDarkPairs() {
+        #expect(ConfigColor(.string("orange")) == nil)
+        #expect(ConfigColor(.string("#FF7A00"))?.light.red == 1)
+        #expect(ConfigColor(.object(["light": .string("#FFFFFF")])) == nil)
+        #expect(ConfigColor(.object(["light": .string("#FFFFFF"), "dark": .string("#000000"), "x": .null])) == nil)
+        #expect(ConfigKey.isValid("onboarding.final.title"))
+        #expect(!ConfigKey.isValid("a.b.c.d.e"))
+        #expect(!ConfigKey.isValid("Paywall"))
+    }
+
     @Test func theBundledSourceAnswersNotModifiedForItsOwnETag() async throws {
         let bundled = BundledConfigSetSource(data: set(version: 1, headline: "a"))
         #expect(try await bundled.fetch(etag: nil) == .fetched(set(version: 1, headline: "a"), etag: bundled.etag))

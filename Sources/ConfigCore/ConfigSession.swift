@@ -1,3 +1,4 @@
+import ExperimentCore
 import Foundation
 
 public final class ConfigSession: @unchecked Sendable {
@@ -7,6 +8,7 @@ public final class ConfigSession: @unchecked Sendable {
         let project: String
         let version: Int
         let flags: [String: ConfigJSON]
+        let experiments: [ConfigJSON]
         let globalHoldout: Bool
     }
 
@@ -16,11 +18,12 @@ public final class ConfigSession: @unchecked Sendable {
     private let person: String
     private let internalDevice: Bool
     private let segments: Set<String>
-    private let assignment: ConfigAssignment
+    public let assignment: ConfigAssignment
     private let now: Date
     private var parsed: [String: Result<ConfigFlag, ConfigFlag.Invalid>] = [:]
+    private var experiments: [ConfigExperiment]?
+    private var resolved: [String: ConfigRead] = [:]
     private var sent: Set<String> = []
-    private var exposed: Set<String> = []
     private var pending: [ConfigEvent] = []
 
     public init(set: Data?, stored: Data? = nil, facts: [String: ConfigJSON], person: String, assignment: ConfigAssignment,
@@ -40,7 +43,14 @@ public final class ConfigSession: @unchecked Sendable {
         guard let object = json?.object, object["schema_version"]?.int == schemaVersion,
               let project = object["project"]?.string, let version = object["version"]?.int,
               let flags = object["flags"]?.object else { return nil }
-        return LoadedSet(project: project, version: version, flags: flags, globalHoldout: object["global_holdout"]?.bool ?? false)
+        let experiments: [ConfigJSON]
+        switch object["experiments"] {
+        case nil: experiments = []
+        case .array(let list): experiments = list
+        default: return nil
+        }
+        return LoadedSet(project: project, version: version, flags: flags, experiments: experiments,
+                         globalHoldout: object["global_holdout"]?.bool ?? false)
     }
 
     private static func load(_ data: Data?, stored: Data?, rejected: inout ConfigEvent?) -> LoadedSet? {
@@ -66,7 +76,7 @@ public final class ConfigSession: @unchecked Sendable {
     private func record(_ event: ConfigEvent) {
         let id: String
         switch event {
-        case let .exposed(key, _, _, _, _, _): id = "e:\(key)"
+        case let .exposed(exposure): id = "x:\(exposure.arm.experiment)"
         case let .rejected(key, reason, version): id = "r:\(key):\(reason.rawValue):\(version)"
         }
         guard sent.insert(id).inserted else { return }
@@ -81,11 +91,54 @@ public final class ConfigSession: @unchecked Sendable {
     }
 
     public func read(_ key: String, as type: ConfigFlagType, fallback: ConfigJSON) -> ConfigRead {
-        lock.withLock { unlockedRead(key, as: type, fallback: fallback) }
+        lock.withLock {
+            let got = resolve(key, as: type, fallback: fallback)
+            resolved[key] = got
+            return got
+        }
     }
 
-    private func unlockedRead(_ key: String, as type: ConfigFlagType, fallback: ConfigJSON) -> ConfigRead {
-        let miss = ConfigRead(key: key, value: fallback, source: .fallback, variant: nil)
+    public func expose(_ key: String, surface: ConfigExposureSurface = .param) {
+        lock.withLock {
+            guard let arm = resolved[key]?.arm else { return }
+            record(.exposed(ConfigExposure(arm: arm, key: key, setVersion: setVersion, assignmentSource: assignment.source,
+                                           surface: surface)))
+        }
+    }
+
+    public func expose(_ arm: ConfigExperimentArm, key: String, surface: ConfigExposureSurface) {
+        lock.withLock {
+            record(.exposed(ConfigExposure(arm: arm, key: key, setVersion: setVersion, assignmentSource: assignment.source,
+                                           surface: surface)))
+        }
+    }
+
+    private func parsedExperiments() -> [ConfigExperiment] {
+        if let experiments { return experiments }
+        var out: [ConfigExperiment] = []
+        for raw in self.set?.experiments ?? [] {
+            do {
+                out.append(try ConfigExperiment(raw))
+            } catch {
+                let id = raw.object?["id"]?.string ?? "?"
+                record(.rejected(key: "_experiment:\(id)", reason: .invalid, setVersion: setVersion))
+            }
+        }
+        experiments = out
+        return out
+    }
+
+    private func finish(_ key: String, _ type: ConfigFlagType, _ value: ConfigJSON, source: ConfigValueSource,
+                        arm: ConfigExperimentArm? = nil, fallback: ConfigJSON) -> ConfigRead {
+        guard type == .text else { return ConfigRead(key: key, value: value, source: source, arm: arm) }
+        guard let picked = ConfigText.pick(value, lang: facts["lang"]?.string) else {
+            return ConfigRead(key: key, value: fallback, source: .fallbackLang)
+        }
+        return ConfigRead(key: key, value: .string(picked), source: source, arm: arm)
+    }
+
+    private func resolve(_ key: String, as type: ConfigFlagType, fallback: ConfigJSON) -> ConfigRead {
+        let miss = ConfigRead(key: key, value: fallback, source: .fallback)
         guard let set, let raw = set.flags[key] else { return miss }
         let result = parsed[key] ?? Result { try ConfigFlag(raw) }.mapError { _ in ConfigFlag.Invalid() }
         parsed[key] = result
@@ -98,24 +151,33 @@ public final class ConfigSession: @unchecked Sendable {
             return miss
         }
         if let rule = flag.rules.first(where: { $0.matches(facts, segments: segments) }) {
-            return ConfigRead(key: key, value: rule.value, source: .rule, variant: nil)
+            return finish(key, type, rule.value, source: .rule, fallback: fallback)
         }
-        if let experiment = flag.experiment, experiment.applies(at: now, facts: facts) {
-            if set.globalHoldout, ConfigVariant.inGlobalHoldout(project: set.project, person: person, internalDevice: internalDevice) {
-                return ConfigRead(key: key, value: experiment.variants[0].value, source: .globalHoldout, variant: nil)
+        for experiment in parsedExperiments() where experiment.changes(key) {
+            guard experiment.applies(at: now, facts: facts, segments: segments) else { continue }
+            func value(at index: Int) -> ConfigJSON? {
+                guard let value = experiment.variants[index].values[key] else { return flag.defaultValue }
+                guard type.fits(value) else {
+                    record(.rejected(key: key, reason: .invalid, setVersion: set.version))
+                    return nil
+                }
+                return value
             }
-            let weights = experiment.variants.map(\.weight)
-            let pinned = internalDevice || (experiment.priceTest && assignment.source == .installID)
-            let index = ConfigVariant.index(project: set.project, assignmentID: assignment.id, experiment: experiment.id,
-                                            weights: weights, internalDevice: pinned)
-            let chosen = experiment.variants[index]
-            if exposed.insert(key).inserted {
-                let propensity = ConfigVariant.propensity(weights: weights, index: index, internalDevice: pinned)
-                record(.exposed(key: key, experiment: experiment.id, variant: chosen.name, setVersion: set.version,
-                                propensity: propensity, assignmentSource: assignment.source))
+            if set.globalHoldout, GlobalHoldout.side(project: set.project, person: person, internalDevice: internalDevice).side == .holdout {
+                guard let held = value(at: 0) else { return miss }
+                return finish(key, type, held, source: .globalHoldout, fallback: fallback)
             }
-            return ConfigRead(key: key, value: chosen.value, source: .experiment, variant: chosen.name, experiment: experiment.id)
+            let assigned = ExperimentAssignment.assign(
+                project: set.project, assignmentID: assignment.id, source: assignment.source, experiment: experiment.id,
+                layer: experiment.layer, buckets: experiment.buckets, weights: experiment.weights, priceTest: experiment.priceTest,
+                internalDevice: internalDevice
+            )
+            guard let chosen = assigned.arm else { continue }
+            guard let picked = value(at: chosen.index) else { return miss }
+            let arm = ConfigExperimentArm(experiment: experiment.id, variant: experiment.variants[chosen.index].name,
+                                          layer: experiment.layer, propensity: chosen.propensity)
+            return finish(key, type, picked, source: .experiment, arm: arm, fallback: fallback)
         }
-        return ConfigRead(key: key, value: flag.defaultValue, source: .default, variant: nil)
+        return finish(key, type, flag.defaultValue, source: .default, fallback: fallback)
     }
 }

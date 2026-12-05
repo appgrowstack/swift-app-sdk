@@ -1,6 +1,6 @@
 public enum LaunchSlot: Int, Hashable, Sendable, Comparable, CaseIterable {
     case onboarding
-    case whatsNew
+    case notice
     case followUp
     case sheet
 
@@ -59,14 +59,14 @@ public struct LaunchQueue<Item: LaunchItem>: Hashable, Sendable {
         switch item.slot {
         case .onboarding:
             hasShownOnboarding = true
-            let whatsNew = waiting.filter { $0.slot == .whatsNew }
-            waiting.removeAll { $0.slot == .whatsNew }
-            dropped += whatsNew
-            return whatsNew
+            let notice = waiting.filter { $0.slot == .notice }
+            waiting.removeAll { $0.slot == .notice }
+            dropped += notice
+            return notice
         case .followUp:
             hasShownFollowUp = true
             return []
-        case .whatsNew, .sheet:
+        case .notice, .sheet:
             return []
         }
     }
@@ -85,7 +85,7 @@ public struct LaunchQueue<Item: LaunchItem>: Hashable, Sendable {
         switch item.slot {
         case .onboarding, .sheet:
             true
-        case .whatsNew:
+        case .notice:
             !hasShownOnboarding && !hasShownPaywall
         case .followUp:
             !hasShownOnboarding && !hasShownPaywall && !hasShownFollowUp

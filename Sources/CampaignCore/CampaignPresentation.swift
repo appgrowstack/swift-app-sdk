@@ -6,7 +6,6 @@ public struct CampaignPresentation: Sendable, Identifiable, Equatable {
     public let setVersion: Int
     public let trigger: String
     public let placement: String
-    public let variant: String?
     public let values: [String: CampaignResolvedValue]
     let event: CampaignObservedEvent
     let onTap: CampaignTap

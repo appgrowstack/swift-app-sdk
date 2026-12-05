@@ -29,15 +29,6 @@ public struct SessionReplayFrameCost: Sendable, Equatable {
         self.minFrames = minFrames
     }
 
-    public func intervalMs(live: Bool) -> Int {
-        if live { return 500 }
-        switch verdict {
-        case .normal: return 1000
-        case .slow: return 2000
-        case .verySlow, .degraded: return 5000
-        }
-    }
-
     @discardableResult
     public mutating func add(_ ms: Double) -> Verdict {
         guard verdict != .degraded else { return .degraded }

@@ -59,7 +59,7 @@ private func setup(_ json: ScreenObject) throws -> RemoteScreenHostSetup {
             screen: try #require(plan["screen"]?.string), sha256: try #require(plan["sha256"]?.string),
             kind: try #require(plan["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:))),
             placement: try #require(plan["placement"]?.string), campaign: try #require(plan["campaign"]?.string),
-            variant: plan["variant"]?.string, priceTier: plan["price_tier"]?.string,
+            priceTier: plan["price_tier"]?.string,
             setVersion: try #require(plan["set_version"]?.int), inlineHeight: height),
         lang: try #require(json["lang"]?.string), region: try #require(json["region"]?.string),
         actions: actions, urlHosts: Set(manifest["url_hosts"]?.array?.compactMap(\.string) ?? []),
@@ -245,5 +245,59 @@ struct PaywallRecordTests {
     @Test func fullScreensAlwaysHaveTheCloseButton() {
         #expect(RemoteScreenKind.allCases.filter(\.requiresCloseButton) == [.paywall, .fullscreen])
         #expect(RemoteScreenKind.allCases.filter(\.isInline) == [.card, .banner])
+    }
+}
+
+struct IntroOfferTests {
+    private let firstYear = RemoteScreenIntroOffer(price: "¥5,000", period: .year, paymentMode: .payUpFront, renewalPrice: "¥6,000")
+
+    @Test func theProductCarriesTheFirstYearPriceAndThePriceFromYearTwo() throws {
+        let product = RemoteScreenProduct(
+            packageID: "$rc_annual", productID: "gohobi.pro.annual.notrial", price: "¥6,000", pricePerMonth: "¥500", period: .year,
+            hasIntroOffer: true, introOffer: firstYear)
+        let offer = try #require(product.json.object?["intro_offer"]?.object)
+        #expect(offer["price"]?.string == "¥5,000")
+        #expect(offer["period"]?.string == "year")
+        #expect(offer["period_count"]?.int == 1)
+        #expect(offer["cycles"]?.int == 1)
+        #expect(offer["payment_mode"]?.string == "pay_up_front")
+        #expect(offer["renewal_price"]?.string == "¥6,000")
+        #expect(RemoteScreenProduct(json: product.json) == product)
+    }
+
+    @Test func aProductWithoutAnOfferHasNoIntroOfferKey() {
+        let product = RemoteScreenProduct(packageID: "$rc_monthly", productID: "gohobi.pro.monthly", price: "¥1,500", period: .month)
+        #expect(product.json.object?["intro_offer"] == nil)
+        #expect(RemoteScreenProduct(json: product.json)?.introOffer == nil)
+    }
+
+    @Test func aBrokenOfferIsDropped() throws {
+        let json = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","has_intro_offer":true,"intro_offer":{"price":"¥5,000","period":"decade"}}"#)
+        let product = try #require(RemoteScreenProduct(json: json))
+        #expect(product.introOffer == nil)
+    }
+}
+
+struct CommitmentTests {
+    private let monthly = RemoteScreenCommitment(packageID: "12mo_commitment", price: "¥500", installments: 12, totalPrice: "¥6,000")
+
+    @Test func theYearlyProductCarriesTheMonthlyCommitmentPlan() throws {
+        let product = RemoteScreenProduct(
+            packageID: "$rc_annual", productID: "gohobi.pro.annual.notrial", price: "¥6,000", pricePerMonth: "¥500", period: .year
+        ).with(commitment: monthly)
+        let commitment = try #require(product.json.object?["commitment"]?.object)
+        #expect(commitment["package_id"]?.string == "12mo_commitment")
+        #expect(commitment["price"]?.string == "¥500")
+        #expect(commitment["period"]?.string == "month")
+        #expect(commitment["installments"]?.int == 12)
+        #expect(commitment["total_price"]?.string == "¥6,000")
+        #expect(RemoteScreenProduct(json: product.json) == product)
+    }
+
+    @Test func withoutThePlanThereIsNoCommitmentKey() throws {
+        let product = RemoteScreenProduct(packageID: "$rc_annual", productID: "a", price: "¥6,000", period: .year)
+        #expect(product.json.object?["commitment"] == nil)
+        let broken = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","commitment":{"price":"¥500"}}"#)
+        #expect(try #require(RemoteScreenProduct(json: broken)).commitment == nil)
     }
 }

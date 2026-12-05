@@ -2,31 +2,27 @@ import Testing
 @testable import SessionsCore
 
 struct SessionReplayFrameCostTests {
-    @Test("Frames under 16ms keep one a second")
+    @Test("Frames under 16ms are normal")
     func fastFrames() {
         var cost = SessionReplayFrameCost()
         for _ in 0..<40 { cost.add(8) }
         #expect(cost.verdict == .normal)
-        #expect(cost.intervalMs(live: false) == 1000)
     }
 
-    @Test("Over 16ms at p95 spaces frames to 2 seconds; under it again goes back to 1 second")
+    @Test("Over 16ms at p95 is slow; under it again is normal")
     func slowFrames() {
         var cost = SessionReplayFrameCost()
         for _ in 0..<13 { cost.add(20) }
         #expect(cost.verdict == .slow)
-        #expect(cost.intervalMs(live: false) == 2000)
-        #expect(cost.intervalMs(live: true) == 500)
         for _ in 0..<30 { cost.add(5) }
         #expect(cost.verdict == .normal)
     }
 
-    @Test("Over 33ms at p95 spaces frames to 5 seconds and does not stop the recording")
+    @Test("Over 33ms at p95 is very slow and does not stop the recording")
     func verySlowFrames() {
         var cost = SessionReplayFrameCost()
         for _ in 0..<40 { cost.add(50) }
         #expect(cost.verdict == .verySlow)
-        #expect(cost.intervalMs(live: false) == 5000)
         for _ in 0..<30 { cost.add(5) }
         #expect(cost.verdict == .normal)
     }
@@ -34,7 +30,9 @@ struct SessionReplayFrameCostTests {
     @Test("Over 100ms at p95 stops the recording and stays stopped until reset")
     func degraded() {
         var cost = SessionReplayFrameCost()
-        for _ in 0..<13 { cost.add(150) }
+        for _ in 0..<13 { cost.add(90) }
+        #expect(cost.verdict == .verySlow)
+        for _ in 0..<30 { cost.add(150) }
         #expect(cost.verdict == .degraded)
         for _ in 0..<40 { cost.add(1) }
         #expect(cost.verdict == .degraded)
@@ -53,16 +51,16 @@ struct SessionReplayFrameCostTests {
     @Test("No stop threshold (the simulator) only spaces frames out")
     func neverStops() {
         var cost = SessionReplayFrameCost(stopP95Ms: nil)
-        for _ in 0..<40 { cost.add(200) }
+        for _ in 0..<40 { cost.add(400) }
         #expect(cost.verdict == .verySlow)
     }
 
     @Test("Fewer than 10 counted frames decide nothing")
     func tooFew() {
         var cost = SessionReplayFrameCost()
-        for _ in 0..<12 { cost.add(150) }
+        for _ in 0..<12 { cost.add(300) }
         #expect(cost.verdict == .normal)
-        cost.add(150)
+        cost.add(300)
         #expect(cost.verdict == .degraded)
     }
 

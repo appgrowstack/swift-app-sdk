@@ -32,7 +32,9 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 - **Segments.** `stack.refreshSegments()` reads the person's segments (`GET /v1/people/me/segments`)
   when the saved ones are over an hour old, and keeps them in `UserDefaults`; a failure keeps the saved
   ones. `stack.segments` is what the config and the campaigns read, and `stack.priceTier` is the person's
-  step of the price ladder from the same answer. The request carries the public key and
+  step of the price ladder from the same answer, with `stack.priceExperiment` when a price experiment
+  set it. When a paywall showing that tier opens, `ScreensAppGrowStack` calls `stack.exposePriceTier()`,
+  which records `experiment_exposed` (`key: pricing.tier`, `surface: price`) once per launch. The request carries the public key and
   `AppGrowStack-Install`; with `assignment:` also `AppGrowStack-Assignment: <source>:<id>`, and with
   `storefront:` (alpha-2 or the App Store's alpha-3) `AppGrowStack-Storefront` as alpha-2
 - **Placements.** `stack.register(placement:facts:completion:)` marks a place where a remote screen may be
@@ -43,14 +45,15 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.refreshSegments(force:)` and `stack.register(placement:facts:completion:)` |
+| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `AppConfig.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
+| `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
-| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
+| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `AppConfig.current` |
 | `ScreensAppGrowStack` | Remote screens | `stack.useRemoteScreens(campaigns:host:assignment:)`: answers `register` with the `screen` campaigns' choice, opened in a `RemoteScreenHost` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
 | `NotificationsAppGrowStack` | Notifications | `stack.notificationOpenReporter()`: tells the server a delivery was opened (`POST /v1/notify/opened`). Hand `report(sendID:)` to `NotificationCenterDelegate(reportOpened:)` |
 | `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
-| `ConfigAppGrowStack` | Remote config | `stack.configSource(fallback:)`, `stack.configContext` and `stack.configAssignment()`: the config set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
+| `ConfigAppGrowStack` | Remote config | `stack.configSource(fallback:)` and `stack.configAssignment()`: the config set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
 
 ## Quick Start
 
@@ -97,6 +100,7 @@ let campaigns = CampaignEngine(
     person: stack.person,
     isInternalDevice: stack.isInternalDevice,
     segments: { stack.segments },          // the saved segments, for { "segment": … } in audiences
+    params: .config(),                     // { "param": … } values read from AppConfig.current
     placements: [CampaignTemplate.TrialOffer.self],
     record: { event in analytics.track(event.name, event.parameters) }
 )
@@ -106,12 +110,10 @@ let campaigns = CampaignEngine(
 import ConfigAppGrowStack
 import ConfigCore
 
-let config = AppConfig(
+let config = stack.startConfig(                  // also installs AppConfig.current
     source: stack.configSource(fallback: BundledConfigSetSource(resource: "config")),
     bundled: .bundled("config"),
-    context: stack.configContext,
     assignment: await stack.configAssignment(),   // appTransactionID, else the install id
-    segments: stack.segments,
     record: { event in analytics.track(event.name, event.parameters) }
 )
 
@@ -146,5 +148,6 @@ Main types.
 | `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |
 | `AppGrowStackAnswer` | How every connector reads a response status |
 | `AppGrowStackAssignment`, `AppGrowStackStorefront` | The id variants are assigned by, and the storefront sent with segment requests |
+| `AppGrowStackPriceExperiment` | The person's price experiment (`experiment`, `variant`, `layer`, `propensity`) |
 | `AppGrowStackPlacementResult`, `AppGrowStackFact` | What `register` answers, and the facts a placement passes to a remote screen |
 | Connector types | `AppGrowStackCampaignSetFetcher`, `AppGrowStackConfigSetSource`, `AppGrowStackAttributionResolver`, `AppGrowStackNotificationOpenReporter`, `AppGrowStackSessionSink`, `AppGrowStackReplaySink`, `AppGrowStackLiveConnector`, `AppGrowStackSupportTransport` and `AppGrowStackRemoteScreens`, each made by the `stack.…` call in the table above |

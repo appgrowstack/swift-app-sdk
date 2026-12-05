@@ -7,7 +7,7 @@ import Testing
 struct CampaignSegmentTests {
     @Test func audienceReadsSegments() async {
         let audience: [String: Any] = ["all": [["segment": "power_free"], ["segment": "interview_2026_12", "not": true]]]
-        let set = Fixture.set([Fixture.campaign(["holdout": 0, "audience": audience])])
+        let set = Fixture.set([Fixture.campaign(["holdout": NSNull(), "audience": audience])])
 
         let outside = Harness()
         await outside.load(set)
@@ -34,12 +34,13 @@ struct CampaignSegmentTests {
         #expect(harness.recorder.events(named: "campaign_rejected").first?.parameters["reason"] == .string("invalid"))
     }
 
-    @Test func eligibleWithoutVariantsCarriesNoAssignmentSource() async {
-        let harness = Harness(assignmentSource: "app_transaction")
+    @Test func eligibleCarriesNoVariantNorAssignmentSource() async {
+        let harness = Harness()
         await harness.load()
         await harness.engine.receive(Fixture.paywallClosed)
         let eligible = harness.recorder.events(named: "campaign_eligible").first
         #expect(eligible != nil)
         #expect(eligible?.parameters["assignment_source"] == nil)
+        #expect(eligible?.parameters["variant"] == nil)
     }
 }

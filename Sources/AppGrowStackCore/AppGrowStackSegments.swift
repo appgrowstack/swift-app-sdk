@@ -2,17 +2,19 @@ import Foundation
 
 public enum AppGrowStackSDK {
     public static let name = "swift-appgrowstack"
-    public static let version = "0.11.0"
+    public static let version = "0.12.0"
 }
 
 public struct AppGrowStackSegmentMembership: Sendable, Hashable, Codable {
     public var ids: Set<String>
     public var priceTier: String?
+    public var priceExperiment: AppGrowStackPriceExperiment?
     public var fetchedAt: Date
 
-    public init(ids: Set<String>, priceTier: String? = nil, fetchedAt: Date) {
+    public init(ids: Set<String>, priceTier: String? = nil, priceExperiment: AppGrowStackPriceExperiment? = nil, fetchedAt: Date) {
         self.ids = ids
         self.priceTier = priceTier
+        self.priceExperiment = priceExperiment
         self.fetchedAt = fetchedAt
     }
 }
@@ -66,11 +68,12 @@ extension AppGrowStack {
         if let country = storefront.flatMap(AppGrowStackStorefront.alpha2) { request.setValue(country, forHTTPHeaderField: "AppGrowStack-Storefront") }
         guard let (data, response) = try? await send(request), AppGrowStackAnswer(status: response.statusCode) == .accepted,
               let answer = Self.segmentsAnswer(data) else { return false }
-        segmentStore.membership = AppGrowStackSegmentMembership(ids: answer.ids, priceTier: answer.priceTier, fetchedAt: clock())
+        segmentStore.membership = AppGrowStackSegmentMembership(ids: answer.ids, priceTier: answer.priceTier,
+                                                                priceExperiment: answer.priceExperiment, fetchedAt: clock())
         return true
     }
 
-    static func segmentsAnswer(_ data: Data) -> (ids: Set<String>, priceTier: String?)? {
+    static func segmentsAnswer(_ data: Data) -> (ids: Set<String>, priceTier: String?, priceExperiment: AppGrowStackPriceExperiment?)? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = object["segments"] as? [Any] else { return nil }
         var ids: Set<String> = []
@@ -79,7 +82,7 @@ extension AppGrowStack {
             else if let id = (item as? [String: Any])?["id"] as? String { ids.insert(id) }
         }
         let tier = (object["price_tier"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return (ids, tier)
+        return (ids, tier, tier == nil ? nil : AppGrowStackPriceExperiment(object["price_experiment"]))
     }
 }
 

@@ -68,7 +68,7 @@ public final class AppSessions {
     public var isCapturing: Bool { state.open != nil && backgroundAt == nil && lastFingerprint != nil }
     public var liveConnected = false
 
-    public var onUploadToken: (@MainActor (_ sessionID: String, _ token: String) -> Void)?
+    public var onReplayAnswer: (@MainActor (_ sessionID: String, _ mode: SessionReplayMode?, _ token: String?) -> Void)?
     public var onLiveOffer: (@MainActor (SessionLiveOffer) -> Void)?
     public var onEvent: (@MainActor (SessionEvent) -> Void)?
     public var onSessionStart: (@MainActor (String) -> Void)?
@@ -354,7 +354,7 @@ public final class AppSessions {
             case .accepted(let replay, let keepProps, let uploadToken, let live):
                 if current, let replay { replayMode = replay }
                 if let keepProps { configuration.keepProps = keepProps }
-                if let uploadToken { onUploadToken?(batch.session.sessionID, uploadToken) }
+                if replay != nil || uploadToken != nil { onReplayAnswer?(batch.session.sessionID, replay, uploadToken) }
                 if current, let live { onLiveOffer?(live) }
             case .disabled:
                 state.outbox.removeAll { $0.session.sessionID == batch.session.sessionID }

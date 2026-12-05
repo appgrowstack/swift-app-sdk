@@ -1,3 +1,4 @@
+import ExperimentCore
 import Foundation
 
 package enum CampaignSetLoader {
@@ -43,7 +44,6 @@ package enum CampaignSetLoader {
         }
         return .loaded(CampaignSet(project: project, version: version, policy: policy(root["policy"]),
                                    targets: targets, campaigns: campaigns,
-                                   allocations: allocationsOf(root["allocations"], campaigns: campaigns),
                                    releases: releasesOf(root["releases"]), screens: screens,
                                    priceTiers: priceTiersOf(root["pricing"])), rejections: rejections)
     }
@@ -104,23 +104,6 @@ package enum CampaignSetLoader {
         return releases
     }
 
-    private static func allocationsOf(_ json: JSONValue?, campaigns: [Campaign]) -> [String: CampaignAllocation] {
-        guard let object = json?.object else { return [:] }
-        var allocations: [String: CampaignAllocation] = [:]
-        for campaign in campaigns {
-            let count = campaign.type == .screen ? (campaign.autoAllocation ? campaign.screenVariants.count : 0)
-                : (campaign.variants?.count ?? 0)
-            guard count > 0, let entry = object[campaign.id]?.object,
-                  let items = entry["weights"]?.array,
-                  let policyVersion = entry["policy_version"]?.int, policyVersion >= 0 else { continue }
-            let weights = items.compactMap(\.int)
-            guard weights.count == items.count, weights.count == count,
-                  weights.allSatisfy({ (0...1000).contains($0) }), weights.contains(where: { $0 > 0 }) else { continue }
-            allocations[campaign.id] = CampaignAllocation(weights: weights, policyVersion: policyVersion)
-        }
-        return allocations
-    }
-
     private static func rejectedID(_ item: JSONValue) -> String {
         guard let id = item.object?["id"]?.string, isCampaignID(id) else { return "_invalid" }
         return id
@@ -179,7 +162,8 @@ package enum CampaignSetLoader {
               let platforms = object["platforms"]?.array?.compactMap(\.string), !platforms.isEmpty,
               let appVersion = ResolvedVersionRange.platforms(object["app_version"]),
               let goals = object["goals"]?.array, !goals.isEmpty,
-              let holdout = object["holdout"]?.number, (0...0.5).contains(holdout)
+              let layer = object["layer"]?.string, ExperimentLayer.isName(layer),
+              case .some(let holdout) = holdoutOf(object["holdout"])
         else { throw .invalid }
 
         let channels = try channelsOf(object["channels"])
@@ -189,15 +173,14 @@ package enum CampaignSetLoader {
         let audience = try audienceOf(object["audience"], registry: registry)
         let limits = try limitsOf(object["limits"], registry: registry)
         let (placement, values, textKey) = try showOf(object["show"], registry: registry)
-        let variants = try variantsOf(object["variants"], placement: placement, values: values, textKey: textKey, registry: registry)
         let onTap = try onTapOf(object["on_tap"], registry: registry, targets: targets)
 
         return Campaign(
             id: id, type: type, title: title, priority: priority, placement: placement, status: status,
             platforms: platforms, appVersion: appVersion, channels: channels,
             startsAt: startsAt, endsAt: endsAt, triggers: triggers, audience: audience, limits: limits,
-            holdout: holdout, values: values, textKey: textKey, variants: variants, onTap: onTap,
-            placements: [], screenVariants: [], autoAllocation: false
+            layer: layer, holdout: holdout, values: values, textKey: textKey, onTap: onTap,
+            placements: [], screen: nil
         )
     }
 
@@ -210,32 +193,19 @@ package enum CampaignSetLoader {
         guard let id = object["id"]?.string, isCampaignID(id) || isName(id),
               let status = object["status"]?.string, ["active", "paused", "draft"].contains(status),
               let placementItems = object["placements"]?.array, !placementItems.isEmpty,
-              let variantItems = object["variants"]?.array, (1...4).contains(variantItems.count) else { throw .invalid }
+              let rawScreen = object["screen"] else { throw .invalid }
         let placements = placementItems.compactMap(\.string)
         guard placements.count == placementItems.count, placements.allSatisfy(isName) else { throw .invalid }
-        var variants: [CampaignScreenVariant] = []
-        for item in variantItems {
-            guard let variant = item.object, let vid = variant["id"]?.string, isName(vid),
-                  !variants.contains(where: { $0.id == vid }),
-                  let screen = variant["screen"]?.string, isName(screen) else { throw .invalid }
-            var weight = 1
-            if let raw = variant["weight"] {
-                guard let number = raw.int, (0...1000).contains(number) else { throw .invalid }
-                weight = number
-            }
-            guard screens[screen] != nil else { throw .init(.unknownScreen) }
-            variants.append(CampaignScreenVariant(id: vid, screen: screen, weight: weight))
+        let screen: CampaignScreenRef
+        if let key = CampaignParams.key(rawScreen) {
+            screen = .param(key)
+        } else {
+            guard let id = rawScreen.string, isName(id) else { throw .invalid }
+            guard screens[id] != nil else { throw .init(.unknownScreen) }
+            screen = .id(id)
         }
-        var holdout = 0.0
-        if let raw = object["holdout"] {
-            guard let number = raw.number, (0...0.5).contains(number) else { throw .invalid }
-            holdout = number
-        }
-        var autoAllocation = false
-        if let raw = object["allocation"] {
-            guard raw.string == "auto" else { throw .invalid }
-            autoAllocation = true
-        }
+        guard let layer = object["layer"]?.string, ExperimentLayer.isName(layer),
+              case .some(let holdout) = holdoutOf(object["holdout"]) else { throw .invalid }
         var priority = 0
         if let raw = object["priority"] {
             guard let number = raw.int else { throw .invalid }
@@ -267,9 +237,17 @@ package enum CampaignSetLoader {
             platforms: platforms, appVersion: appVersion, channels: try channelsOf(object["channels"]),
             startsAt: object["starts_at"] == nil ? nil : try timestamp(object, "starts_at"),
             endsAt: object["ends_at"] == nil ? nil : try timestamp(object, "ends_at"),
-            triggers: [], audience: audience, limits: limits, holdout: holdout, values: [:], textKey: nil, variants: nil,
-            onTap: .none, placements: placements, screenVariants: variants, autoAllocation: autoAllocation
+            triggers: [], audience: audience, limits: limits, layer: layer, holdout: holdout, values: [:], textKey: nil,
+            onTap: .none, placements: placements, screen: screen
         )
+    }
+
+    private static func holdoutOf(_ json: JSONValue?) -> ExperimentBuckets?? {
+        guard let json else { return nil }
+        if json.isNull { return .some(nil) }
+        guard let pair = json.array, pair.count == 2, let from = pair[0].int, let to = pair[1].int,
+              let range = ExperimentHoldout.range(from: from, to: to) else { return nil }
+        return .some(range)
     }
 
     private static func channelsOf(_ json: JSONValue?) throws(CampaignRejection) -> [String] {
@@ -360,33 +338,11 @@ package enum CampaignSetLoader {
         return (name, values, textKey)
     }
 
-    private static func variantsOf(_ json: JSONValue?, placement: String, values: [String: JSONValue], textKey: String?,
-                                   registry: CampaignRegistry) throws(CampaignRejection) -> [CampaignVariant]? {
-        guard let json else { return nil }
-        guard let items = json.array, items.count == 2 else { throw .invalid }
-        var ids: Set<String> = []
-        var variants: [CampaignVariant] = []
-        for item in items {
-            guard let object = item.object, let id = object["id"]?.string, isName(id),
-                  id != "holdout", id != "treatment", !ids.contains(id),
-                  let own = object["values"]?.object else { throw .invalid }
-            var ownTextKey: String?
-            if let raw = object["text_key"] {
-                guard let text = raw.string else { throw .invalid }
-                ownTextKey = text
-            }
-            ids.insert(id)
-            var show: [String: JSONValue] = [
-                "placement": .string(placement), "values": .object(values.merging(own) { $1 }),
-            ]
-            if let key = ownTextKey ?? textKey { show["text_key"] = .string(key) }
-            _ = try showOf(.object(show), registry: registry)
-            variants.append(CampaignVariant(id: id, values: own, textKey: ownTextKey))
-        }
-        return variants
-    }
-
     private static func check(_ value: JSONValue, as type: CampaignFieldType, registry: CampaignRegistry) throws(CampaignRejection) {
+        if CampaignParams.key(value) != nil {
+            guard type == .text || type == .string else { throw .init(.typeMismatch) }
+            return
+        }
         switch type {
         case .text:
             guard let texts = value.object, !texts.isEmpty,

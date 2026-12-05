@@ -12,7 +12,7 @@ that triggers it, who it is for, how often, and who is held out for comparison.
 - **Your screens only.** A campaign can show only placements your app registered and that passed
   review in your binary. No HTML, no downloaded UI, no visual design in the SDK
 - **Ready-made types.** `trial_offer`, `review_ask` (the system's rating prompt, nothing in front of
-  it), `whats_new` and `cross_promo` come with their default placements and actions
+  it) and `cross_promo` come with their default placements and actions
   (`CampaignTemplate`)
 - **A pure decision with reasons.** `CampaignRules.decide` reads no clock, storage or network and
   returns the campaign to show, or each campaign's reason not to: stale set, unusable, inactive,
@@ -26,33 +26,30 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   A campaign whose `app_version` is missing or not in this form is rejected as `invalid`
 - **Typed events.** Event values keep their types, so `count gte 3` matches `3`, and a number sent as
   the string `"3"` is reported as `type_mismatch` instead of silently never matching
-- **A holdout for every campaign, measured on both sides.** The side comes from the person id
-  (`hash32("<project>:<person>:<id>:holdout")`) and never changes once decided. Both sides record
-  `campaign_eligible(side)`, so the two groups are comparable, with the
-  chance of that side (`propensity`) and the set's version (`policy_version`). When the set's policy
-  has `global_holdout: true`, a person with `hash32("<project>:<person>:global_holdout") / 2³² < 0.05`
-  is shown no campaign (outcome `global_holdout`) and records no `campaign_eligible`. Your own devices
-  are never in it
-- **Two variants of a campaign.** A campaign may list two `variants` (`id`, `values`, optional
-  `text_key`); each variant's values are laid over the campaign's and checked like `show`. On the shown
-  side, the variant comes from `hash32("<project>:<person>:<id>:variant")` and the weights in the set's
-  `allocations` (equal weights when there is none; a weight of 0 is a stopped variant). Your own devices
-  get the first variant that is not stopped. `campaign_eligible`, `campaign_shown`, `campaign_tapped`,
-  `campaign_dismissed` and `campaign_action_completed` carry `variant`, and `propensity` and
-  `policy_version` are then the variant's and the allocation's
+- **A holdout for every campaign, measured on both sides.** Each campaign has a `layer` and a
+  `holdout` range `[from, to)` of that layer's 1000 buckets (or `null` for none). The person's bucket is
+  `floor(hash32("<project>:<id>:<layer>:layer") × 1000 / 2³²)`, the same bucket config experiments use,
+  and the side never changes once decided. Both sides record `campaign_eligible(side)`, so the two
+  groups are comparable, with the chance of that side (`propensity`, the range width ÷ 1000) and the
+  set's version (`policy_version`). When the set's policy has `global_holdout: true`, a person whose
+  bucket in layer `global` is in `[0, 50)` is shown no campaign (outcome `global_holdout`) and records
+  no `campaign_eligible`. Your own devices are never in it
+- **Values from config experiments.** A text or string in `show.values` may be
+  `{ "param": "<key>" }`: the value is read from the config through `params:`
+  (`CampaignParams.config()` in `CampaignAppGrowStack` reads `AppConfig.current`). A key with no value
+  skips the campaign like a missing text. When the campaign is shown, each key it read is exposed, so
+  the config records `experiment_exposed` with `surface: screen`. Campaigns have no variants of their own
 - **Segments.** An audience can name a segment the server computed: `{ "segment": "power_free" }`
   matches a person in it, `{ "segment": "power_free", "not": true }` one who is not. Pass the person's
   segments with `segments:`; they are read on every decision
-- **Remote screens.** A campaign of type `screen` (in the set's `screen_campaigns`) names the app's `placements` and 1–4 `variants` (one means no experiment), each
-  a screen of the set's `screens` with a weight (`"allocation": "auto"` takes the set's `allocations`).
-  `decideScreen(placement:facts:)` runs the same order as events (active, limits, audience with the
-  placement's facts and segments, holdout, priority) and answers the screen, the holdout or nothing;
-  report `screenShown(_:)` and `screenFinished(_:purchased:)`. The set's `screens` and `pricing.tiers`
-  are read as `CampaignSet.screens` and `priceTiers`
+- **Remote screens.** A campaign of type `screen` (in the set's `screen_campaigns`) names the app's
+  `placements` and one `screen`: an id of the set's `screens`, or `{ "param": "<key>" }` to let a config
+  experiment pick it. `decideScreen(placement:facts:)` runs the same order as events (active, limits,
+  audience with the placement's facts and segments, holdout, priority) and answers the screen, the
+  holdout or nothing; report `screenShown(_:)` (which exposes the key) and `screenFinished(_:purchased:)`.
+  The set's `screens` and `pricing.tiers` are read as `CampaignSet.screens` and `priceTiers`
 - **Signed sets.** With `publicKeys:` (Ed25519, two at most), a set whose `signature` does not match is
   not used and `campaign_rejected(_set, bad_signature)` is recorded
-- **The assignment source.** With `assignmentSource:` (`app_transaction`, `android_id`, `install_id`),
-  `campaign_eligible` carries `assignment_source`
 - **Fails closed.** A launch waits for its first fetch before deciding; offline, the set on hand is
   used within `cache_hours` (72 by default), then nothing is shown. An unreadable set keeps the
   previous one. An unknown placement, action, fact, operator, target or a wrong type skips that
@@ -69,7 +66,6 @@ that triggers it, who it is for, how often, and who is held out for comparison.
 |---|---|---|---|
 | `trial_offer` | `CampaignTemplate.TrialOffer` (modal) | `.startTrial(_:)` | The app owns the card and the trial |
 | `review_ask` | `CampaignTemplate.ReviewAsk` (system) | `.requestReview(_:)` | Always `completed`; `max_per_app_version: 1` |
-| `whats_new` | `CampaignTemplate.WhatsNew` (modal) | a link or an app action | Triggered by `app_updated`, which the SDK records on the first launch of a newer version |
 | `cross_promo` | `CampaignTemplate.CrossPromo` (modal) | `.openStorePage(providerToken:open:)` | Opens the App Store page of the set's `targets[target]` and records `link_opened(kind=store_page)` |
 
 A `system` placement (`review_ask`) has no view: when it is shown, its action runs at once.

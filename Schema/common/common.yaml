@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 4
+version: 6
 name: common
 dialect: envelope
 
@@ -52,7 +52,7 @@ events:
         type: enum
         type_name: ScreenName
         extensible: true
-        values: [onboarding, paywall, settings, whats_new]
+        values: [onboarding, paywall, settings, notices]
 
   - name: tapped
     kind: interaction
@@ -69,7 +69,7 @@ events:
         type: enum
         type_name: ScreenName
         extensible: true
-        values: [onboarding, paywall, settings, whats_new]
+        values: [onboarding, paywall, settings, notices]
 
   - name: onboarding_step
     kind: screen
@@ -282,31 +282,114 @@ events:
         type: enum
         type_name: ReviewMomentName
         extensible: true
-        values: [after_whats_new]
+        values: [after_notice]
 
-  - name: whats_new_shown
+  # ---- お知らせ（お知らせの SDK が作ってアプリの計測に渡す） ----
+  # 形の正は約束の schema/notices/events.schema.json
+  - name: notice_shown
     kind: impression
     dedup: always
-    description: 新しいバージョンのお知らせを出した
+    sent_by: sdk
+    description: お知らせの一覧の行か、起動時の枚が画面に出た（同じお知らせは起動ごとに1回）
     parameters:
-      release:
+      notice:
         type: token
-        pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}"
-        description: お知らせのバージョン
-
-  - name: whats_new_closed
-    kind: outcome
-    dedup: always
-    description: お知らせを閉じた
-    parameters:
-      release: { type: token, pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}" }
-      page: { type: count, description: 閉じたときに見ていた枚（1から） }
-      pages: { type: count, description: 枚の数 }
-      via:
+        type_name: NoticeId
+        pattern: "[a-z0-9_-]{1,64}"
+        description: お知らせの id
+      kind:
         type: enum
-        type_name: WhatsNewCloseVia
-        extensible: true
-        values: [close_button, finished, swipe_down]
+        type_name: NoticeKind
+        values: [announcement, feature, maintenance, support_reply]
+      surface:
+        type: enum
+        type_name: NoticeSurface
+        values: [list, card]
+
+  - name: notice_opened
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: お知らせの詳しい画面を開いた
+    parameters:
+      notice:
+        type: token
+        type_name: NoticeId
+        pattern: "[a-z0-9_-]{1,64}"
+      kind:
+        type: enum
+        type_name: NoticeKind
+        values: [announcement, feature, maintenance, support_reply]
+      from:
+        type: enum
+        type_name: NoticeOpenSource
+        values: [list, card, push]
+
+  - name: notice_link_tapped
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: お知らせのリンクのボタンをタップした
+    parameters:
+      notice:
+        type: token
+        type_name: NoticeId
+        pattern: "[a-z0-9_-]{1,64}"
+      kind:
+        type: enum
+        type_name: NoticeKind
+        values: [announcement, feature, maintenance, support_reply]
+      link:
+        type: enum
+        type_name: NoticeLinkKind
+        values: [route, url]
+
+  # ---- 出し分けと実験（ConfigCore と AppGrowStackCore が作ってアプリの計測に渡す） ----
+  - name: experiment_exposed
+    kind: impression
+    dedup: always
+    sent_by: sdk
+    description: 実験で変わる物を利用者に見せた。起動ごと・実験ごとに最初の1回。値を読んだだけでは送らない
+    parameters:
+      experiment:
+        type: token
+        type_name: ExperimentId
+        pattern: "[a-z0-9-]{3,40}"
+        description: 実験の id
+      variant:
+        type: token
+        type_name: ExperimentVariantName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 割り当てた案の名前
+      layer:
+        type: token
+        type_name: ExperimentLayer
+        pattern: "[a-z0-9_-]{1,40}"
+        description: 実験のレイヤー
+      key:
+        type: token
+        type_name: ParamKey
+        pattern: "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}"
+        description: 見せたパラメーターのキー（値段の段階は pricing.tier）
+      set_version:
+        type: count
+        description: 設定の組のバージョン
+      propensity:
+        type: number
+        description: その案を選んだ確率（小数6桁）。本人の端末と値段の固定は 1
+      policy_version:
+        type: count
+        description: 割り当てに使った組のバージョン
+      assignment_source:
+        type: enum
+        type_name: AssignmentSource
+        values: [app_transaction, android_id, install_id]
+        description: 割り当てに使った id の出どころ
+      surface:
+        type: enum
+        type_name: ExposureSurface
+        values: [param, screen, price]
+        description: param = アプリの文言・色・画面・screen = リモート画面とキャンペーン・price = 値段の段階を出したペイウォール
 
   # ---- アプリの中のキャンペーン（swift-app-campaign・kotlin-app-campaign が作ってアプリの計測に渡す） ----
   # 形の正は約束の schema/inapp/events.schema.json と schema/links/link.schema.json。値は型のまま送る（set_version・hours は数）
@@ -414,7 +497,7 @@ events:
         type: token
         type_name: CampaignPlacementName
         pattern: "[a-z0-9_]{1,40}"
-        description: 出したプレースメント（review_ask・whats_new など）
+        description: 出したプレースメント（review_ask・trial_offer など）
 
   - name: campaign_tapped
     kind: interaction
@@ -521,12 +604,6 @@ events:
         type_name: CampaignId
         pattern: "_set|_invalid|[a-z0-9-]{3,40}"
         description: 当たった型 screen の件の id
-      variant:
-        type: token
-        type_name: RemoteScreenVariant
-        pattern: "[a-z0-9_]{1,40}"
-        optional: true
-        description: 割り当てた案の id
       price_tier:
         type: token
         type_name: PriceTierId
@@ -539,12 +616,6 @@ events:
       set_version:
         type: count
         description: 配信の組のバージョン
-      assignment_source:
-        type: enum
-        type_name: AssignmentSource
-        values: [app_transaction, android_id, install_id]
-        optional: true
-        description: 案の割り当てに使った id の出どころ
       prepare_ms:
         type: count
         optional: true
@@ -638,7 +709,7 @@ events:
     kind: outcome
     dedup: always
     sent_by: sdk
-    description: アプリのバージョンが上がった最初の起動（キャンペーンの SDK が出し、whats_new のきっかけにする。アプリは自分で送らない）
+    description: アプリのバージョンが上がった最初の起動（キャンペーンの SDK が出す。アプリは自分で送らない）
     parameters:
       from_version:
         type: token

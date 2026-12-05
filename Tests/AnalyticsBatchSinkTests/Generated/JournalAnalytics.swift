@@ -36,17 +36,13 @@ public enum JournalEvent: AnalyticsEvent {
 
     case reviewRequested(moment: ReviewMomentName)
 
-    case whatsNewShown(release: Release)
-
-    case whatsNewClosed(release: Release, page: Int, pages: Int, via: WhatsNewCloseVia)
-
     case entrySaved(screen: ScreenName, words: Int, streak: Int? = nil)
 
     public enum ScreenName: String, Sendable, CaseIterable {
         case onboarding
         case paywall
         case settings
-        case whatsNew = "whats_new"
+        case notices
         case home
         case entry
     }
@@ -141,13 +137,7 @@ public enum JournalEvent: AnalyticsEvent {
     }
 
     public enum ReviewMomentName: String, Sendable, CaseIterable {
-        case afterWhatsNew = "after_whats_new"
-    }
-
-    public enum WhatsNewCloseVia: String, Sendable, CaseIterable {
-        case closeButton = "close_button"
-        case finished
-        case swipeDown = "swipe_down"
+        case afterNotice = "after_notice"
     }
 
     public struct Experiment: Sendable, Hashable, CustomStringConvertible {
@@ -195,21 +185,6 @@ public enum JournalEvent: AnalyticsEvent {
         public var description: String { rawValue }
     }
 
-    public struct Release: Sendable, Hashable, CustomStringConvertible {
-
-        public let rawValue: String
-
-        public init?(_ rawValue: String) {
-            guard rawValue.count <= 64,
-                  let pattern = try? Regex(#"[0-9]{1,3}(\.[0-9]{1,3}){1,2}"#),
-                  (try? pattern.wholeMatch(in: rawValue)) != nil
-            else { return nil }
-            self.rawValue = rawValue
-        }
-
-        public var description: String { rawValue }
-    }
-
     public var name: String {
         switch self {
         case .screenViewed(_): return "screen_viewed"
@@ -229,8 +204,6 @@ public enum JournalEvent: AnalyticsEvent {
         case .purchaseCompleted(_, _, _): return "purchase_completed"
         case .restoreCompleted(_, _): return "restore_completed"
         case .reviewRequested(_): return "review_requested"
-        case .whatsNewShown(_): return "whats_new_shown"
-        case .whatsNewClosed(_, _, _, _): return "whats_new_closed"
         case .entrySaved(_, _, _): return "entry_saved"
         }
     }
@@ -254,8 +227,6 @@ public enum JournalEvent: AnalyticsEvent {
         case .purchaseCompleted(_, _, _): return .outcome
         case .restoreCompleted(_, _): return .outcome
         case .reviewRequested(_): return .outcome
-        case .whatsNewShown(_): return .impression
-        case .whatsNewClosed(_, _, _, _): return .outcome
         case .entrySaved(_, _, _): return .outcome
         }
     }
@@ -279,8 +250,6 @@ public enum JournalEvent: AnalyticsEvent {
         case .purchaseCompleted(_, _, _): return .always
         case .restoreCompleted(_, _): return .always
         case .reviewRequested(_): return .always
-        case .whatsNewShown(_): return .always
-        case .whatsNewClosed(_, _, _, _): return .always
         case .entrySaved(_, _, _): return .always
         }
     }
@@ -307,8 +276,6 @@ public enum JournalEvent: AnalyticsEvent {
         case let .purchaseCompleted(source, pwId, product): return ["source": .text(source.rawValue), "pw_id": .text(pwId.rawValue), "product": .text(product.rawValue)]
         case let .restoreCompleted(source, result): return ["source": .text(source.rawValue), "result": .text(result.rawValue)]
         case let .reviewRequested(moment): return ["moment": .text(moment.rawValue)]
-        case let .whatsNewShown(release): return ["release": .text(release.rawValue)]
-        case let .whatsNewClosed(release, page, pages, via): return ["release": .text(release.rawValue), "page": .count(page), "pages": .count(pages), "via": .text(via.rawValue)]
         case let .entrySaved(screen, words, streak):
             var parameters: [String: AnalyticsValue] = ["screen": .text(screen.rawValue), "words": .bucket(words, edges: [1, 50, 200])]
             if let streak { parameters["streak"] = .bucket(streak, edges: [1, 2, 10], labels: ["0", "1", "2_9", "10+"]) }

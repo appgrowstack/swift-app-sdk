@@ -165,6 +165,18 @@ if await confirmReplace(pending.user) {
 }
 ```
 
+### appgrowstack の人
+
+アプリのサーバーが app-auth の `onSessionIssued` を appgrowstack につなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdout がインストールでなく人に付いていく。
+
+```swift
+if let person = session.person {
+    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged))
+}
+```
+
+更新したセッションには載らない。つなぐ型は最後に渡された物を持ち続ける。
+
 ### 消したアカウント
 
 消したアカウントには、サーバーが 410 `account_deleted` を返す。`AuthError.accountDeleted` として届く。消したアカウントの古いセッションは忘れ、代わりに新しい匿名のセッションを作る。

@@ -1,0 +1,17 @@
+"notices.title" = "Notices";
+"notices.empty" = "No notices yet";
+"notices.mark_all_read" = "Mark all as read";
+"notices.mark_all_read_question" = "Mark every notice as read?";
+"notices.mark_all_read_confirm" = "Mark all as read";
+"notices.cancel" = "Cancel";
+"notices.close" = "Close";
+"notices.open_link" = "Open";
+"notices.see" = "See";
+"notices.ok" = "OK";
+"notices.yesterday" = "Yesterday";
+"notices.bell" = "Notices";
+"notices.unread" = "%lld unread";
+"notices.kind.announcement" = "News";
+"notices.kind.feature" = "New";
+"notices.kind.maintenance" = "Maintenance";
+"notices.kind.support_reply" = "Support";

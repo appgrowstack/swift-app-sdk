@@ -51,7 +51,7 @@ struct CommonCatalogTests {
 
     @Test("extend で足した値と引数が、共通の型に入る")
     func extendedValuesAreInTheSharedTypes() throws {
-        #expect(JournalEvent.ScreenName.allCases.map(\.rawValue) == ["onboarding", "paywall", "settings", "whats_new", "home", "entry"])
+        #expect(JournalEvent.ScreenName.allCases.map(\.rawValue) == ["onboarding", "paywall", "settings", "notices", "home", "entry"])
         #expect(JournalEvent.PaywallSource.entryLimit.rawValue == "entry_limit")
         let pwID = try #require(JournalEvent.PwId("0a1b2c3d"))
         let event = JournalEvent.paywallShown(source: .entryLimit, pwId: pwID, nth: 2, variant: .cards)
@@ -81,12 +81,9 @@ struct CommonCatalogTests {
         #expect(JournalEvent.entrySaved(screen: .home, words: 3).parameters["streak"] == nil)
     }
 
-    @Test("お知らせの版の token は「1.2」「1.2.3」の形だけを通す")
-    func releaseTokenFollowsItsPattern() {
-        #expect(JournalEvent.Release("1.2") != nil)
-        #expect(JournalEvent.Release("1.2.3") != nil)
-        #expect(JournalEvent.Release("1") == nil)
-        #expect(JournalEvent.Release("1x2") == nil)
+    @Test("SDK が送る出来事は、アプリの型に出さない")
+    func sdkEventsStayOutOfTheAppTypes() {
+        #expect(JournalEvent.ReviewMomentName.allCases.map(\.rawValue) == ["after_notice"])
     }
 
     @Test("共通の出来事も、パッケージが送る出来事も封筒に載る")

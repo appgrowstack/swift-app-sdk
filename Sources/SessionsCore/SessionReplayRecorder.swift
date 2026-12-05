@@ -67,7 +67,6 @@ public final class SessionReplayRecorder {
     }
 
     public enum StopReason: String, Sendable, Equatable {
-        case lowPower = "low_power"
         case thermal
         case battery
         case degraded
@@ -129,7 +128,7 @@ public final class SessionReplayRecorder {
         self.store = store
         self.clock = clock
         self.configuration = configuration
-        sessions.onUploadToken = { [weak self] sessionID, token in self?.tokenArrived(token, for: sessionID) }
+        sessions.onReplayAnswer = { [weak self] sessionID, mode, token in self?.answered(sessionID, mode: mode, token: token) }
         sessions.onPriority = { [weak self] sessionID in self?.priorityMet(in: sessionID) }
         sessions.onSessionStart = { [weak self] sessionID in self?.sessionStarted(sessionID) }
         sessions.replayStats = { [weak self] in self?.takeStats() }
@@ -247,10 +246,12 @@ public final class SessionReplayRecorder {
         let ids = store.sessionIDs().compactMap { id in metas[id] ?? store.meta(id) }.sorted { $0.startedAt < $1.startedAt }.map(\.sessionID)
         for id in ids {
             let meta = syncedMeta(id)
-            guard meta.mayUpload, let token = meta.token else { continue }
-            if network == .metered, !meta.priority { continue }
             for segment in store.segments(id) {
-                if network == .metered, store.meteredBytes(day: day) + segment.bytes > configuration.meteredDailyBytes { return }
+                let step = SessionRules.replayUploadStep(mode: meta.mode, priority: meta.priority, hasToken: meta.token != nil, network: network,
+                                                         meteredUsedToday: network == .metered ? store.meteredBytes(day: day) : 0,
+                                                         segmentBytes: segment.bytes, meteredDailyBytes: configuration.meteredDailyBytes)
+                if step == .stop { return }
+                guard step == .send, let token = meta.token else { break }
                 guard let body = store.read(segment) else {
                     store.remove(segment)
                     continue
@@ -319,10 +320,11 @@ public final class SessionReplayRecorder {
         store.saveMeta(meta)
     }
 
-    private func tokenArrived(_ token: String, for sessionID: String) {
+    private func answered(_ sessionID: String, mode: SessionReplayMode?, token: String?) {
         var meta = metas[sessionID] ?? store.meta(sessionID)
             ?? SessionReplayMeta(sessionID: sessionID, startedAt: sessions.currentSessionID == sessionID ? (sessions.currentSessionStartedAt ?? clock.nowMs()) : clock.nowMs())
-        meta.token = token
+        if let token { meta.token = token }
+        if let mode { meta.mode = mode }
         save(meta)
     }
 

@@ -32,21 +32,26 @@ public final class FakeRemoteScreenBundleFetcher: RemoteScreenBundleFetching, @u
 
 @MainActor
 public final class FakeRemoteScreenPurchasing: RemoteScreenPurchasing {
-    public var productsByOffering: [String: [RemoteScreenProduct]]
+    public var productsByOffering: [String?: [RemoteScreenProduct]]
     public var result: RemoteScreenPurchaseResult
     public var restoreResult: RemoteScreenRestoreResult
-    public private(set) var purchases: [(packageID: String, offering: String)] = []
+    public private(set) var purchases: [(packageID: String, offering: String?)] = []
 
-    public init(products: [String: [RemoteScreenProduct]] = [:], result: RemoteScreenPurchaseResult = .purchased,
+    public init(products: [String?: [RemoteScreenProduct]] = [:], result: RemoteScreenPurchaseResult = .purchased,
                 restoreResult: RemoteScreenRestoreResult = .nothing) {
         productsByOffering = products
         self.result = result
         self.restoreResult = restoreResult
     }
 
-    public func products(offering: String) async -> [RemoteScreenProduct] { productsByOffering[offering] ?? [] }
+    public private(set) var offeringsAsked: [String?] = []
 
-    public func purchase(packageID: String, offering: String) async -> RemoteScreenPurchaseResult {
+    public func products(offering: String?) async -> [RemoteScreenProduct] {
+        offeringsAsked.append(offering)
+        return productsByOffering[offering] ?? []
+    }
+
+    public func purchase(packageID: String, offering: String?) async -> RemoteScreenPurchaseResult {
         purchases.append((packageID, offering))
         return result
     }

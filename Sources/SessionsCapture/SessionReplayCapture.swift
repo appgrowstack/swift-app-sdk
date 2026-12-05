@@ -12,16 +12,16 @@ public final class SessionReplayCapture {
         public var mask: SessionMaskMode
         public var noCaptureScreens: Set<String>
         public var jpegQuality: Double
-        public var maxLongSide: Double
+        public var maxWidth: Double
         public var cost: SessionReplayFrameCost
 
         public init(mask: SessionMaskMode = .marked, noCaptureScreens: Set<String> = [],
-                    jpegQuality: Double = 0.35, maxLongSide: Double = 1194,
+                    jpegQuality: Double = 0.35, maxWidth: Double = SessionRules.frameWidth,
                     cost: SessionReplayFrameCost = Configuration.defaultCost) {
             self.mask = mask
             self.noCaptureScreens = noCaptureScreens
             self.jpegQuality = jpegQuality
-            self.maxLongSide = maxLongSide
+            self.maxWidth = maxWidth
             self.cost = cost
         }
 
@@ -45,6 +45,9 @@ public final class SessionReplayCapture {
     private var encoding = false
     private var ticks = 0
     private var cost: SessionReplayFrameCost
+    private var pace = SessionReplayPace()
+    private var renderers = SessionReplayRendererChoice()
+    private var lastFingerprint: String?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     init(capture: SessionCapture, recorder: SessionReplayRecorder, live: SessionLiveStream?, configuration: Configuration) {
@@ -119,6 +122,8 @@ public final class SessionReplayCapture {
         guard UIApplication.shared.applicationState != .background else { return }
         if schedule.sessionChanged(to: recorder.sessions.currentSessionID) {
             cost.reset()
+            pace.reset()
+            lastFingerprint = nil
             if recorder.paused == .degraded { recorder.paused = nil }
         }
         let now = Self.nowMs()
@@ -129,7 +134,9 @@ public final class SessionReplayCapture {
             return
         }
         let scrolling = Self.keyWindow().flatMap { SessionCapture.mainScrollView(in: $0) }.map { $0.isTracking || $0.isDecelerating } ?? false
-        guard schedule.shouldTake(nowMs: now, scrolling: scrolling, encoding: encoding, intervalMs: cost.intervalMs(live: watched)) else { return }
+        let transitioning = Self.keyWindow().map(Self.isTransitioning) ?? false
+        guard schedule.shouldTake(nowMs: now, scrolling: scrolling, transitioning: transitioning, encoding: encoding,
+                                  intervalMs: pace.intervalMs(live: watched), eventGapMs: pace.eventGapMs(live: watched, nowMs: now)) else { return }
         takeFrame(at: now)
     }
 
@@ -143,7 +150,8 @@ public final class SessionReplayCapture {
         case .fair: .fair
         default: .nominal
         }
-        let reason = SessionRules.replayPause(lowPower: info.isLowPowerModeEnabled, thermal: thermal,
+        pace.lowPower = info.isLowPowerModeEnabled
+        let reason = SessionRules.replayPause(thermal: thermal,
                                               batteryUnplugged: device.batteryState == .unplugged,
                                               batteryLevel: Double(device.batteryLevel))
         if recorder.paused != reason { recorder.paused = reason }
@@ -152,8 +160,7 @@ public final class SessionReplayCapture {
     private func takeFrame(at now: Int) {
         guard let capture, let window = Self.keyWindow(),
               let size = SessionRules.frameSize(width: window.bounds.width, height: window.bounds.height,
-                                                maxLongSide: configuration.maxLongSide) else { return }
-        let scale = size.scale
+                                                maxWidth: configuration.maxWidth) else { return }
         let w = size.w
         let h = size.h
         if let reason = capture.blankReason(noCaptureScreens: configuration.noCaptureScreens) {
@@ -162,46 +169,107 @@ public final class SessionReplayCapture {
         }
         let started = CACurrentMediaTime()
         let mode = configuration.mask
-        let rects = SessionRules.maskRects(scale: scale, imageW: w, imageH: h, nowMs: { CACurrentMediaTime() * 1000 }) {
+        let rects = SessionRules.maskRects(scale: size.scale, imageW: w, imageH: h, nowMs: { CACurrentMediaTime() * 1000 }) {
             Self.partsToHide(in: window, mode: mode)
         }
         if rects.drop {
             recorder.add(.blank(.maskingFailed, w: w, h: h), atMs: now)
             return
         }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        format.preferredRange = .standard
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
-        var drew = false
-        let image = renderer.image { context in
-            UIColor.black.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            drew = window.drawHierarchy(in: CGRect(x: 0, y: 0, width: w, height: h), afterScreenUpdates: false)
-            UIColor.black.setFill()
-            for rect in rects.rects { context.fill(CGRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h)) }
+        let screen = recorder.sessions.currentScreen
+        let plan = renderers.plan(screen: screen)
+        var shots: [(SessionReplayRenderer, CGImage, Double)] = []
+        let wanted: [SessionReplayRenderer] = switch plan {
+        case .one(let renderer): [renderer]
+        case .both: [.hierarchy, .layer]
+        }
+        for renderer in wanted {
+            let from = CACurrentMediaTime()
+            if let image = Self.render(window, renderer: renderer, size: size) {
+                shots.append((renderer, image, (CACurrentMediaTime() - from) * 1000))
+            }
         }
         noteDuration((CACurrentMediaTime() - started) * 1000)
-        guard drew, let cgImage = image.cgImage else {
+        guard let first = shots.first else {
             recorder.add(.blank(.unsupported, w: w, h: h), atMs: now)
             return
         }
+        if case .one(let renderer) = plan { renderers.spent(renderer, ms: first.2) }
+        let comparing = plan == .both && shots.count == 2 ? ImageBox(image: shots[1].1) : nil
+        let times = shots.map(\.2)
         let masked = !rects.rects.isEmpty
-        let box = ImageBox(image: cgImage)
+        let box = ImageBox(image: first.1)
+        let hide = rects.rects
         let quality = configuration.jpegQuality
         encoding = true
         Task.detached(priority: .utility) { [weak self] in
-            let jpeg = Self.jpeg(box.image, quality: quality)
-            let fingerprint = Self.fingerprint(box.image)
+            let same = comparing.map { Self.sameRender(box.image, $0.image) }
+            let image = Self.hiding(hide, in: box.image) ?? box.image
+            let jpeg = Self.jpeg(image, quality: quality)
+            let fingerprint = Self.fingerprint(image)
             guard let self else { return }
             await self.encoded(jpeg, fingerprint: fingerprint, w: w, h: h, masked: masked, atMs: now)
+            if let same, times.count == 2 {
+                await self.compared(screen: screen, same: same, hierarchyMs: times[0], layerMs: times[1])
+            }
         }
+    }
+
+    private func compared(screen: String?, same: Bool, hierarchyMs: Double, layerMs: Double) {
+        renderers.compared(screen: screen, same: same, hierarchyMs: hierarchyMs, layerMs: layerMs)
+    }
+
+    static func render(_ window: UIWindow, renderer: SessionReplayRenderer, size: SessionFrameSize) -> CGImage? {
+        guard let context = CGContext(data: nil, width: size.w, height: size.h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.interpolationQuality = .low
+        context.translateBy(x: 0, y: CGFloat(size.h))
+        context.scaleBy(x: size.scale, y: -size.scale)
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        switch renderer {
+        case .hierarchy:
+            guard window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) else { return nil }
+        case .layer:
+            window.layer.render(in: context)
+        }
+        return context.makeImage()
+    }
+
+    nonisolated static func hiding(_ rects: [SessionRules.PixelRect], in image: CGImage) -> CGImage? {
+        guard !rects.isEmpty else { return image }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context.setFillColor(gray: 0, alpha: 1)
+        for rect in rects { context.fill(CGRect(x: rect.x, y: image.height - rect.y - rect.h, width: rect.w, height: rect.h)) }
+        return context.makeImage()
+    }
+
+    nonisolated static func sameRender(_ a: CGImage, _ b: CGImage) -> Bool {
+        guard let left = gray(a), let right = gray(b) else { return false }
+        return SessionReplayRendererChoice.sameRender(left, right)
+    }
+
+    nonisolated static func gray(_ image: CGImage) -> [UInt8]? {
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                          bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        return drawn ? pixels : nil
     }
 
     private func encoded(_ jpeg: Data?, fingerprint: String?, w: Int, h: Int, masked: Bool, atMs now: Int) {
         encoding = false
         guard let jpeg, let fingerprint else { return }
+        pace.sent(bytes: fingerprint == lastFingerprint ? 0 : jpeg.count, atMs: now)
+        lastFingerprint = fingerprint
         if recorder.wantsFrames {
             recorder.add(.image(jpeg, mime: "image/jpeg", w: w, h: h, masked: masked, fingerprint: fingerprint), atMs: now)
         }
@@ -209,6 +277,7 @@ public final class SessionReplayCapture {
     }
 
     private func noteDuration(_ ms: Double) {
+        pace.spent(ms: ms, atMs: Self.nowMs())
         let verdict = cost.add(ms)
         recorder.frameCost = cost.percentiles
         if verdict == .degraded, recorder.paused != .degraded {
@@ -265,6 +334,16 @@ public final class SessionReplayCapture {
     nonisolated static func nowMs() -> Int { Int((Date().timeIntervalSince1970 * 1000).rounded(.down)) }
 
     static func keyWindow() -> UIWindow? { SessionCapture.keyWindow() }
+
+    static func isTransitioning(_ window: UIWindow) -> Bool {
+        var controller = window.rootViewController
+        while let current = controller {
+            if current.transitionCoordinator != nil || current.isBeingPresented || current.isBeingDismissed { return true }
+            if let navigation = current as? UINavigationController, navigation.transitionCoordinator != nil { return true }
+            controller = current.presentedViewController
+        }
+        return false
+    }
 }
 
 @MainActor

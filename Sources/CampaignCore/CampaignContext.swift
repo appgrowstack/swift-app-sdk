@@ -101,15 +101,13 @@ public struct CampaignEvent: Sendable, Equatable {
         .init(name: "campaign_skipped", parameters: ["campaign": .string(campaign), "set_version": .int(version), "trigger": .string(trigger), "reason": .string(reason.rawValue)])
     }
 
-    static func eligible(_ campaign: String, version: Int, trigger: String, side: CampaignSide, variant: String?,
-                         assignmentSource: String? = nil, propensity: Double, policyVersion: Int) -> Self {
-        var parameters: [String: CampaignValue] = [
+    static func eligible(_ campaign: String, version: Int, trigger: String, side: CampaignSide, propensity: Double,
+                         policyVersion: Int) -> Self {
+        let parameters: [String: CampaignValue] = [
             "campaign": .string(campaign), "set_version": .int(version), "trigger": .string(trigger), "side": .string(side.rawValue),
             "propensity": propensity == propensity.rounded() ? .int(Int(propensity)) : .double(propensity),
             "policy_version": .int(policyVersion),
         ]
-        if let variant { parameters["variant"] = .string(variant) }
-        if let assignmentSource { parameters["assignment_source"] = .string(assignmentSource) }
         return .init(name: "campaign_eligible", parameters: parameters)
     }
 

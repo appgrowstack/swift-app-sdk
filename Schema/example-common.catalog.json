@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 4
+      "version": 6
     }
   ],
   "events": [
@@ -57,7 +57,7 @@
             "onboarding",
             "paywall",
             "settings",
-            "whats_new",
+            "notices",
             "home",
             "entry"
           ],
@@ -99,7 +99,7 @@
             "onboarding",
             "paywall",
             "settings",
-            "whats_new",
+            "notices",
             "home",
             "entry"
           ],
@@ -719,7 +719,7 @@
           "origin": "common",
           "type": "enum",
           "values": [
-            "after_whats_new"
+            "after_notice"
           ],
           "extensible": true,
           "appValues": []
@@ -727,55 +727,198 @@
       ]
     },
     {
-      "name": "whats_new_shown",
+      "name": "notice_shown",
       "kind": "impression",
       "dedup": "always",
       "origin": "common",
-      "sentBy": "app",
+      "sentBy": "sdk",
       "parameters": [
         {
-          "key": "release",
+          "key": "notice",
           "origin": "common",
           "type": "token",
-          "pattern": "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}",
+          "pattern": "[a-z0-9_-]{1,64}",
           "maxLength": 64
+        },
+        {
+          "key": "kind",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "announcement",
+            "feature",
+            "maintenance",
+            "support_reply"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "surface",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "list",
+            "card"
+          ],
+          "extensible": false,
+          "appValues": []
         }
       ]
     },
     {
-      "name": "whats_new_closed",
-      "kind": "outcome",
+      "name": "notice_opened",
+      "kind": "interaction",
       "dedup": "always",
       "origin": "common",
-      "sentBy": "app",
+      "sentBy": "sdk",
       "parameters": [
         {
-          "key": "release",
+          "key": "notice",
           "origin": "common",
           "type": "token",
-          "pattern": "[0-9]{1,3}(\\.[0-9]{1,3}){1,2}",
+          "pattern": "[a-z0-9_-]{1,64}",
           "maxLength": 64
         },
         {
-          "key": "page",
-          "origin": "common",
-          "type": "count"
-        },
-        {
-          "key": "pages",
-          "origin": "common",
-          "type": "count"
-        },
-        {
-          "key": "via",
+          "key": "kind",
           "origin": "common",
           "type": "enum",
           "values": [
-            "close_button",
-            "finished",
-            "swipe_down"
+            "announcement",
+            "feature",
+            "maintenance",
+            "support_reply"
           ],
-          "extensible": true,
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "from",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "list",
+            "card",
+            "push"
+          ],
+          "extensible": false,
+          "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "notice_link_tapped",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "notice",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_-]{1,64}",
+          "maxLength": 64
+        },
+        {
+          "key": "kind",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "announcement",
+            "feature",
+            "maintenance",
+            "support_reply"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "link",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "route",
+            "url"
+          ],
+          "extensible": false,
+          "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "experiment_exposed",
+      "kind": "impression",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "experiment",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9-]{3,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "variant",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "layer",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_-]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "key",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}",
+          "maxLength": 64
+        },
+        {
+          "key": "set_version",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "propensity",
+          "origin": "common",
+          "type": "number"
+        },
+        {
+          "key": "policy_version",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "assignment_source",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "app_transaction",
+            "android_id",
+            "install_id"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "surface",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "param",
+            "screen",
+            "price"
+          ],
+          "extensible": false,
           "appValues": []
         }
       ]
@@ -1121,14 +1264,6 @@
           "maxLength": 64
         },
         {
-          "key": "variant",
-          "origin": "common",
-          "type": "token",
-          "pattern": "[a-z0-9_]{1,40}",
-          "maxLength": 64,
-          "optional": true
-        },
-        {
           "key": "price_tier",
           "origin": "common",
           "type": "token",
@@ -1145,19 +1280,6 @@
           "key": "set_version",
           "origin": "common",
           "type": "count"
-        },
-        {
-          "key": "assignment_source",
-          "origin": "common",
-          "type": "enum",
-          "values": [
-            "app_transaction",
-            "android_id",
-            "install_id"
-          ],
-          "extensible": false,
-          "appValues": [],
-          "optional": true
         },
         {
           "key": "prepare_ms",
@@ -1381,7 +1503,7 @@
             "onboarding",
             "paywall",
             "settings",
-            "whats_new",
+            "notices",
             "home",
             "entry"
           ],

@@ -1,13 +1,13 @@
 # swift-app-sdk
 
-On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts and launch screens. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
+On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts, notices and the launch order. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
 
 [Japanese](README.ja.md)
 
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.11.0")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.0")
 ```
 
 ```swift
@@ -20,7 +20,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 |---|---|---|
 | Analytics | `AnalyticsCore`, `AnalyticsSwiftUI`, `AnalyticsBatchSink`, `AnalyticsTesting` | [docs/analytics.md](docs/analytics.md) |
 | Campaigns | `CampaignCore`, `CampaignSwiftUI`, `CampaignTesting` | [docs/campaign.md](docs/campaign.md) |
-| Remote config | `ConfigCore`, `ConfigTesting` | [docs/config.md](docs/config.md) |
+| Remote config and experiments | `ConfigCore`, `ConfigSwiftUI`, `ExperimentCore`, `ConfigTesting` | [docs/config.md](docs/config.md) |
 | Remote screens | `ScreensCore`, `ScreensWebKit`, `ScreensTesting` | [docs/screens.md](docs/screens.md) |
 | Session records | `SessionsCore`, `SessionsCapture`, `SessionsSwiftUI`, `SessionsTesting` | [docs/sessions.md](docs/sessions.md) |
 | Support | `SupportCore`, `SupportSwiftUI` | [docs/support.md](docs/support.md) |
@@ -28,8 +28,9 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 | Notifications | `RemoteNotifications` | [docs/notifications.md](docs/notifications.md) |
 | Review prompts | `ReviewCore`, `ReviewSwiftUI` | [docs/review.md](docs/review.md) |
 | Sign-in | `Authentication`, `AuthenticationSession`, `AuthenticationUI`, `AuthenticationApple`, `AuthenticationGoogle`, `AuthenticationFirebase` | [docs/auth.md](docs/auth.md) |
-| Launch screens | `AppLaunchCore`, `WhatsNewUI` | [docs/launch.md](docs/launch.md) |
-| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `NotificationsAppGrowStack`, `ScreensAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
+| Notices | `NoticesCore`, `NoticesSwiftUI` | [docs/notices.md](docs/notices.md) |
+| Launch order | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
+| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `ScreensAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
 
 ## Requirements
 

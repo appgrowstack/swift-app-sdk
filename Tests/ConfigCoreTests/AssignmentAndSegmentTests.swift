@@ -1,32 +1,44 @@
 import ConfigCore
 import ConfigTesting
+import ExperimentCore
 import Foundation
 import Testing
 
 private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func session(_ json: String, person: String = "p1", segments: Set<String> = [],
-                     source: ConfigAssignment.Source = .appTransaction) -> ConfigSession {
+                     source: AssignmentSource = .appTransaction) -> ConfigSession {
     ConfigSession(set: Data(json.utf8), facts: ["platform": .string("ios")], person: person,
                   assignment: ConfigAssignment(id: person, source: source), internalDevice: false, segments: segments, now: now)
 }
 
 struct AssignmentAndSegmentTests {
-    @Test func exposedCarriesTheAssignmentSource() {
+    @Test func exposedCarriesTheAssignmentSourceAndTheSurface() {
         let json = #"""
-        {"schema_version":1,"project":"p","version":3,"flags":{"paywall":{"type":"json","default":{"title":"x"},"experiment":{"id":"exp-copy","variants":[
-           {"name":"a","weight":1,"value":{"title":"x"}},{"name":"b","weight":1,"value":{"title":"y"}}],
-           "metric":{"event":"purchase_completed","within_hours":168},"starts_at":"2026-01-01T00:00:00Z","ends_at":null}}}}
+        {"schema_version":1,"project":"p","version":3,"flags":{"paywall":{"type":"json","default":{"title":"x"}}},
+         "experiments":[{"id":"exp-copy","layer":"paywall","variants":[
+           {"name":"a","weight":1,"values":{"paywall":{"title":"x"}}},{"name":"b","weight":1,"values":{"paywall":{"title":"y"}}}],
+           "starts_at":"2026-01-01T00:00:00Z","ends_at":null}]}
         """#
         let s = session(json, person: "install-1", source: .installID)
         _ = s.read("paywall", as: .json, fallback: .null)
-        guard case let .exposed(_, _, _, _, _, source)? = s.takeRecords().first else {
-            Issue.record("no config_exposed")
+        #expect(s.takeRecords().isEmpty)
+        s.expose("paywall", surface: .screen)
+        guard case let .exposed(exposure)? = s.takeRecords().first else {
+            Issue.record("no experiment_exposed")
             return
         }
-        #expect(source == .installID)
-        #expect(ConfigEvent.exposed(key: "k", experiment: "e", variant: "a", setVersion: 1, propensity: 1, assignmentSource: .appTransaction)
-            .parameters["assignment_source"] == .string("app_transaction"))
+        #expect(exposure.assignmentSource == .installID)
+        #expect(exposure.surface == .screen)
+        #expect(ConfigEvent.exposed(exposure).parameters["surface"] == .string("screen"))
+        #expect(ConfigEvent.exposed(exposure).parameters["assignment_source"] == .string("install_id"))
+    }
+
+    @Test func exposeBeforeAReadSendsNothing() {
+        let json = #"{"schema_version":1,"project":"p","version":1,"flags":{"x":{"type":"bool","default":false}}}"#
+        let s = session(json)
+        s.expose("x")
+        #expect(s.takeRecords().isEmpty)
     }
 
     @Test func segmentConditions() {

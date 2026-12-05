@@ -5,7 +5,6 @@ import Testing
 struct SharedCasesTests {
     static let cases = casesDirectory
     static let directory = cases.appending(path: "inapp")
-    static let experiment = cases.appending(path: "experiment")
 
     static let names: [String] = {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
@@ -24,9 +23,6 @@ struct SharedCasesTests {
 
         #expect(result.show.map(JSONValue.string) ?? .null == expect["show"], "show")
         #expect(result.trigger.map(JSONValue.string) ?? .null == expect["trigger"], "trigger")
-        if let variant = expect["variant"] {
-            #expect(result.variant.map(JSONValue.string) ?? .null == variant, "variant")
-        }
         if let values = expect["values"] {
             #expect(result.values == values, "values")
         }
@@ -38,44 +34,9 @@ struct SharedCasesTests {
         }
     }
 
-    @Test func hashVectors() throws {
-        let file = Self.experiment.appending(path: "hash32.json")
-        let vectors = try #require(JSONValue.parse(Data(contentsOf: file))?.object?["vectors"]?.array)
-        #expect(!vectors.isEmpty)
-        for vector in vectors {
-            let input = try #require(vector.object?["input"]?.string)
-            let expected = try #require(vector.object?["hash32"]?.int)
-            #expect(Int(CampaignHash.hash32(input)) == expected, "\(input)")
-        }
-    }
-
-    @Test func holdoutVectors() throws {
-        let file = Self.experiment.appending(path: "holdout.json")
-        let vectors = try #require(JSONValue.parse(Data(contentsOf: file))?.object?["vectors"]?.array)
-        #expect(!vectors.isEmpty)
-        for vector in vectors {
-            let object = try #require(vector.object)
-            let input = try #require(object["input"]?.object)
-            let expect = try #require(object["expect"]?.object)
-            let project = try #require(input["project"]?.string)
-            let person = try #require(input["person_id"]?.string)
-            let campaign = try #require(input["campaign"]?.string)
-            let holdout = try #require(input["holdout"]?.number)
-            let internalDevice = try #require(input["internal"]?.bool)
-            #expect(object["key"]?.string == "\(project):\(person):\(campaign):holdout")
-            #expect(object["hash32"]?.int == Int(CampaignHash.hash32("\(project):\(person):\(campaign):holdout")))
-            let unit = CampaignHash.unit(project: project, person: person, campaign: campaign)
-            #expect((unit * 1_000_000).rounded() / 1_000_000 == expect["unit"]?.number, "\(person) \(campaign)")
-            let side = CampaignHash.side(project: project, person: person, campaign: campaign,
-                                         holdout: holdout, internalDevice: internalDevice)
-            #expect(side.rawValue == expect["side"]?.string, "\(person) \(campaign)")
-        }
-    }
-
     struct Result {
         var show: String?
         var trigger: String?
-        var variant: String?
         var values: JSONValue = .null
         var outcomes: [String: String] = [:]
         var records: [JSONValue] = []
@@ -109,6 +70,7 @@ struct SharedCasesTests {
         let history = try readHistory(need(json["history"]?.object))
         let facts = (json["facts"]?.object ?? [:]).compactMapValues(\.scalar)
         let texts = (json["texts"]?.object ?? [:]).compactMapValues(\.string)
+        let params = (json["params"]?.object ?? [:]).compactMapValues(\.string)
         let eventJSON = try need(json["event"]?.object)
 
         let input = CampaignDecisionInput(
@@ -127,6 +89,7 @@ struct SharedCasesTests {
             ),
             internalDevice: try need(context["internal_device"]?.bool),
             person: try need(json["person"]?.string),
+            assignmentID: json["assignment"]?.object?["id"]?.string,
             daysSinceFirstSeen: try need(context["days_since_first_seen"]?.int),
             sessionSeconds: context["session_seconds"]?.int ?? 0,
             history: history.history,
@@ -140,9 +103,7 @@ struct SharedCasesTests {
             imagesReady: Set((json["images_ready"]?.array ?? []).compactMap { $0.string.flatMap(URL.init(string:)) }),
             sides: (json["sides"]?.object ?? [:]).compactMapValues { $0.string.flatMap(CampaignSide.init(rawValue:)) },
             segments: Set((json["segments"]?.array ?? []).compactMap(\.string)),
-            assignment: json["assignment"]?.object.flatMap { a in
-                a["id"]?.string.flatMap { id in a["source"]?.string.map { CampaignAssignment(id: id, source: $0) } }
-            }
+            params: CampaignParams(read: { key, _ in params[key] }, expose: { _ in })
         )
 
         let decision = await CampaignRules.decide(input) { facts[$0] }
@@ -180,7 +141,6 @@ struct SharedCasesTests {
 
         result.show = shown?.campaign.id
         result.trigger = shown?.trigger
-        result.variant = shown?.variant
         if let values = shown?.values {
             result.values = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(values))
         }

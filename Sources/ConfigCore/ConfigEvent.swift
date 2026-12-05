@@ -1,6 +1,44 @@
+import ExperimentCore
+
+public enum ConfigExposureSurface: String, Sendable, Hashable, CaseIterable {
+    case param
+    case screen
+    case price
+}
+
+public struct ConfigExperimentArm: Sendable, Hashable {
+    public let experiment: String
+    public let variant: String
+    public let layer: String
+    public let propensity: Double
+
+    public init(experiment: String, variant: String, layer: String, propensity: Double) {
+        self.experiment = experiment
+        self.variant = variant
+        self.layer = layer
+        self.propensity = propensity
+    }
+}
+
+public struct ConfigExposure: Sendable, Hashable {
+    public let arm: ConfigExperimentArm
+    public let key: String
+    public let setVersion: Int
+    public let assignmentSource: AssignmentSource
+    public let surface: ConfigExposureSurface
+
+    public init(arm: ConfigExperimentArm, key: String, setVersion: Int, assignmentSource: AssignmentSource,
+                surface: ConfigExposureSurface) {
+        self.arm = arm
+        self.key = key
+        self.setVersion = setVersion
+        self.assignmentSource = assignmentSource
+        self.surface = surface
+    }
+}
+
 public enum ConfigEvent: Sendable, Hashable {
-    case exposed(key: String, experiment: String, variant: String, setVersion: Int, propensity: Double,
-                 assignmentSource: ConfigAssignment.Source)
+    case exposed(ConfigExposure)
     case rejected(key: String, reason: RejectReason, setVersion: Int)
 
     public enum RejectReason: String, Sendable, Hashable {
@@ -13,18 +51,19 @@ public enum ConfigEvent: Sendable, Hashable {
 
     public var name: String {
         switch self {
-        case .exposed: "config_exposed"
+        case .exposed: "experiment_exposed"
         case .rejected: "config_rejected"
         }
     }
 
     public var parameters: [String: ConfigJSON] {
         switch self {
-        case let .exposed(key, experiment, variant, setVersion, propensity, assignmentSource):
+        case let .exposed(exposure):
             return [
-                "key": .string(key), "experiment": .string(experiment), "variant": .string(variant), "set_version": .int(setVersion),
-                "propensity": .double(propensity), "policy_version": .int(setVersion),
-                "assignment_source": .string(assignmentSource.rawValue)
+                "experiment": .string(exposure.arm.experiment), "variant": .string(exposure.arm.variant),
+                "layer": .string(exposure.arm.layer), "key": .string(exposure.key), "set_version": .int(exposure.setVersion),
+                "propensity": .double(exposure.arm.propensity), "policy_version": .int(exposure.setVersion),
+                "assignment_source": .string(exposure.assignmentSource.rawValue), "surface": .string(exposure.surface.rawValue)
             ]
         case let .rejected(key, reason, setVersion):
             return ["key": .string(key), "reason": .string(reason.rawValue), "set_version": .int(setVersion)]
@@ -34,6 +73,7 @@ public enum ConfigEvent: Sendable, Hashable {
 
 public enum ConfigValueSource: String, Sendable, Hashable {
     case fallback
+    case fallbackLang = "fallback_lang"
     case rule
     case experiment
     case globalHoldout = "global_holdout"
@@ -44,14 +84,14 @@ public struct ConfigRead: Sendable, Hashable {
     public let key: String
     public let value: ConfigJSON
     public let source: ConfigValueSource
-    public let variant: String?
-    public let experiment: String?
+    public let arm: ConfigExperimentArm?
 
-    public init(key: String, value: ConfigJSON, source: ConfigValueSource, variant: String? = nil, experiment: String? = nil) {
+    public init(key: String, value: ConfigJSON, source: ConfigValueSource, arm: ConfigExperimentArm? = nil) {
         self.key = key
         self.value = value
         self.source = source
-        self.variant = variant
-        self.experiment = experiment
+        self.arm = arm
     }
+
+    public var variant: String? { arm?.variant }
 }

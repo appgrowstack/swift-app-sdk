@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 public final class RemoteScreenHost {
     public let opener: RemoteScreenOpener
-    private var spare: RemoteScreenWebParts?
+    private var spares = RemoteScreenSpares<RemoteScreenWebParts>()
     private var presenting: RemoteScreenRun?
 
     public var bundles: RemoteScreenBundles { opener.bundles }
@@ -31,26 +31,36 @@ public final class RemoteScreenHost {
     }
 
     public func warmUp() {
-        guard spare == nil else { return }
-        spare = RemoteScreenWebParts(environment: .current)
+        for slot in RemoteScreenSpareSlot.allCases { warm(slot) }
+    }
+
+    private func warm(_ slot: RemoteScreenSpareSlot) {
+        spares.warm(slot) {
+            let parts = RemoteScreenWebParts(environment: .current)
+            parts.startWebContentProcess()
+            return parts
+        }
     }
 
     public func prefetch(_ screens: [RemoteScreenSpec]) async {
         await bundles.prefetch(screens)
     }
 
-    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?) async -> RemoteScreenRun? {
-        await opener.open(request, registeredAtMs: registeredAtMs) { [weak self] shown, data in
-            let warm = self?.spare
-            self?.spare = nil
-            return RemoteScreenWebSurface(request: shown, bundle: data, warm: warm, environment: .current)
+    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize) async -> RemoteScreenRun? {
+        let slot = RemoteScreenSpareSlot(request.screen.kind)
+        return await opener.open(request, registeredAtMs: registeredAtMs) { [weak self] shown, data in
+            let surface = RemoteScreenWebSurface(request: shown, bundle: data, warm: self?.spares.take(slot), environment: .current)
+            surface.webView.frame = CGRect(origin: .zero, size: size)
+            Task { @MainActor [weak self] in self?.warm(slot) }
+            return surface
         }
     }
 
     public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil) async -> RemoteScreenResult {
         guard presenting == nil, !request.screen.kind.isInline else { return .skipped }
         #if canImport(UIKit)
-        guard let run = await open(request, registeredAtMs: registeredAtMs), let surface = run.surface as? RemoteScreenWebSurface else {
+        guard let run = await open(request, registeredAtMs: registeredAtMs, size: Self.presentedSize()),
+              let surface = run.surface as? RemoteScreenWebSurface else {
             return .skipped
         }
         guard let presenter = Self.topViewController() else {
@@ -84,6 +94,10 @@ public final class RemoteScreenHost {
     }
 
     #if canImport(UIKit)
+    static func presentedSize() -> CGSize {
+        topViewController()?.view.window?.bounds.size ?? UIScreen.main.bounds.size
+    }
+
     static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first

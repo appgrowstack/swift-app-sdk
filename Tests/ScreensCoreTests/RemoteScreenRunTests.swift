@@ -18,9 +18,9 @@ private struct Harness {
     let sink = RecordingRemoteScreenSink()
     let opener: RemoteScreenOpener
 
-    init(stored: [String: Data] = [hashA: pageA, hashB: pageB]) {
+    init(stored: [String: Data] = [hashA: pageA, hashB: pageB], purchasing: (any RemoteScreenPurchasing)? = nil) {
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
-        opener = RemoteScreenOpener(bundles: bundles, purchasing: nil, lang: "ja", region: "JP", clock: clock, record: sink.record)
+        opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: clock, record: sink.record)
     }
 
     func request() -> RemoteScreenRequest {
@@ -53,6 +53,13 @@ struct RemoteScreenRunTests {
         #expect(run.request.screen.id == "a")
         #expect(run.phase == .shown)
         #expect(harness.failures().isEmpty)
+    }
+
+    @Test func withoutAPriceTierTheHostIsAskedForItsOwnOffering() async throws {
+        let purchasing = FakeRemoteScreenPurchasing(products: [nil: [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
+        let harness = Harness(purchasing: purchasing)
+        _ = try #require(await harness.open(["a": .ready(height: nil)]))
+        #expect(purchasing.offeringsAsked == [nil])
     }
 
     @Test func aSilentScreenTimesOutAndFallsBack() async throws {
@@ -100,6 +107,16 @@ struct RemoteScreenRunTests {
         let run = await harness.open(["a": .ready(height: nil)])
         #expect(run == nil)
         #expect(harness.failures() == ["a:hash_mismatch", "b:bundle_missing"])
+    }
+
+    @Test func aCardOpensWithoutAskingForPrices() async throws {
+        let purchasing = FakeRemoteScreenPurchasing(products: [nil: [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
+        let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore([hashA: pageA]))
+        let opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
+                                        record: RecordingRemoteScreenSink().record)
+        let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("app")!)
+        _ = try #require(await opener.open(RemoteScreenRequest(screen: card, placement: "home_top")) { _, _ in FakeRemoteScreenSurface(.ready(height: 80)) })
+        #expect(purchasing.offeringsAsked.isEmpty)
     }
 
     @Test func aHostTooOldIsSkipped() async {

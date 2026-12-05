@@ -195,12 +195,12 @@ public final class RemoteScreenRun {
         switch call {
         case .purchase(_, let packageID):
             let product = machine.setup.products.first { $0.packageID == packageID }
-            guard let purchasing, let offering = request.offering, let product else {
+            guard let purchasing, let product else {
                 answer = .purchase(.failed)
                 break
             }
             paywall.purchaseTapped(product, at: Date()).forEach(record)
-            let result = await purchasing.purchase(packageID: packageID, offering: offering)
+            let result = await purchasing.purchase(packageID: packageID, offering: request.offering)
             paywall.purchaseResult(product, result, at: Date()).forEach(record)
             answer = .purchase(result)
         case .restore:
@@ -264,7 +264,7 @@ public final class RemoteScreenOpener {
         let registered = registeredAtMs ?? clock.nowMs()
         var screens = request.screens
         screens[request.screen.id] = request.screen
-        let products = if let purchasing, let offering = request.offering { await purchasing.products(offering: offering) } else { [RemoteScreenProduct]() }
+        let products = request.screen.kind.isInline ? [] : await purchasing?.products(offering: request.offering) ?? []
         var tried: Set<String> = []
         var next = request.screen.id
         while next != "app", tried.insert(next).inserted, let spec = screens[next] {

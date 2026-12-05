@@ -1,5 +1,6 @@
 import CampaignCore
 import CampaignTesting
+import ExperimentCore
 import Foundation
 import Testing
 
@@ -24,26 +25,35 @@ struct CampaignEngineTests {
         #expect(harness.serverAsks.value == 1)
     }
 
-    @Test func shownVariantIsRecordedOnItsEvents() async throws {
-        let harness = Harness()
-        await harness.load(Fixture.set([Fixture.campaign(["variants": [
-            ["id": "plain", "values": [String: Any]()],
-            ["id": "warm", "values": ["headline": ["ja": "2日間、ぜんぶ使えます", "en": "Everything, free for 2 days"]]],
+    @Test func aParameterInTheValuesIsReadAndExposedWhenShown() async throws {
+        let exposed = Box<[String]>([])
+        let params = CampaignParams(read: { key, kind in key == "trial.headline" && kind == .text ? "2日間、ぜんぶ使えます" : nil },
+                                    expose: { key in exposed.value.append(key) })
+        let harness = Harness(params: params)
+        await harness.load(Fixture.set([Fixture.campaign(["show": [
+            "placement": "trial_offer",
+            "values": ["headline": ["param": "trial.headline"], "body": ["ja": "本文"], "primary_label": ["ja": "無料で試す"],
+                       "secondary_label": ["ja": "あとで"]],
         ]])]))
+        #expect(harness.engine.set?.campaigns.count == 1)
         await harness.engine.receive(Fixture.paywallClosed)
-
         let offer = try #require(harness.engine.offer(TrialOfferPlacement.self))
         #expect(offer.values.headline == "2日間、ぜんぶ使えます")
-        #expect(offer.presentation.variant == "warm")
-        #expect(harness.recorder.events(named: "campaign_eligible").map(\.stringParameters) == [
-            ["campaign": Fixture.id, "set_version": "1", "trigger": "after_paywall", "side": "treatment",
-             "variant": "warm", "assignment_source": "install_id", "propensity": "0.4", "policy_version": "1"],
-        ])
+        #expect(exposed.value == ["trial.headline"])
         let shown = try #require(harness.recorder.events(named: "campaign_shown").first)
-        #expect(shown.parameters == ["campaign": .string(Fixture.id), "set_version": .int(1), "trigger": "after_paywall",
-                                     "placement": "trial_offer", "variant": "warm"])
-        await harness.dismissShown()
-        #expect(harness.recorder.events(named: "campaign_dismissed").first?.parameters["variant"] == .string("warm"))
+        #expect(shown.parameters["variant"] == nil)
+    }
+
+    @Test func aParameterWithoutAValueFallsBackLikeAMissingText() async {
+        let harness = Harness()
+        await harness.load(Fixture.set([Fixture.campaign(["show": [
+            "placement": "trial_offer",
+            "values": ["headline": ["param": "trial.headline"], "body": ["ja": "本文"], "primary_label": ["ja": "無料で試す"],
+                       "secondary_label": ["ja": "あとで"]],
+        ]])]))
+        await harness.engine.receive(Fixture.paywallClosed)
+        #expect(harness.engine.presenting == nil)
+        #expect(harness.recorder.events(named: "campaign_skipped").first?.parameters["reason"] == .string("missing_locale"))
     }
 
     @Test func ignoresItsOwnEventsAndEventsBeforeASet() async {
@@ -73,20 +83,18 @@ struct CampaignEngineTests {
     @Test func firstLaunchOfANewerVersionDecidesAppUpdated() async throws {
         let storage = InMemoryCampaignStorage()
         let clock = FakeCampaignClock(Fixture.start)
-        let set = Fixture.set([Fixture.whatsNew()])
-        let old = Harness(storage: storage, clock: clock, placements: [CampaignTemplate.WhatsNew.self], appVersion: "3.2.3")
+        let set = Fixture.set([Fixture.afterUpdate()])
+        let old = Harness(storage: storage, clock: clock, appVersion: "3.2.3")
         await old.load(set)
         #expect(old.count("app_updated") == 0)
 
-        let new = Harness(storage: storage, clock: clock, placements: [CampaignTemplate.WhatsNew.self])
+        let new = Harness(storage: storage, clock: clock)
         await new.load(set)
         for _ in 0..<50 where new.engine.presenting == nil { await Task.yield() }
         #expect(new.recorder.events(named: "app_updated").map(\.stringParameters) == [["from_version": "3.2.3", "to_version": "3.3.0"]])
-        let offer = try #require(new.engine.offer(CampaignTemplate.WhatsNew.self))
-        #expect(offer.values.headline == "押さなくても、達成に")
-        #expect(offer.values.primaryLabel == nil)
+        #expect(new.engine.presenting?.campaign == "after-update-3-3-0")
 
-        let again = Harness(storage: storage, clock: clock, placements: [CampaignTemplate.WhatsNew.self])
+        let again = Harness(storage: storage, clock: clock)
         await again.load(set)
         #expect(again.count("app_updated") == 0)
     }
@@ -216,11 +224,12 @@ struct CampaignEngineTests {
         #expect(harness.engine.presenting != nil)
     }
 
-    static func isHeldOut(_ person: String, _ campaign: String) -> Bool {
-        CampaignHash.side(project: "gamification-app", person: person, campaign: campaign, holdout: 0.2, internalDevice: false) == .holdout
+    static func isHeldOut(_ person: String, _ layer: String) -> Bool {
+        ExperimentHoldout.side(project: "gamification-app", assignmentID: person, layer: layer,
+                               holdout: ExperimentHoldout.range(from: 260, to: 460), internalDevice: false).side == .holdout
     }
 
-    @Test func holdoutSplitsByTheSharedHash() {
+    @Test func holdoutSplitsByTheLayerBucket() {
         let people = (0..<20_000).map { "person-\($0)" }
         let held = people.filter { Self.isHeldOut($0, Fixture.id) }
         let share = Double(held.count) / Double(people.count)
@@ -228,7 +237,24 @@ struct CampaignEngineTests {
         let other = people.filter { Self.isHeldOut($0, "other-offer") }
         #expect(Set(held).intersection(other).count < held.count / 3)
         #expect(Self.isHeldOut("user-1", Fixture.id))
-        #expect(CampaignHash.side(project: "gamification-app", person: "user-1", campaign: Fixture.id, holdout: 0, internalDevice: false) == .treatment)
+        #expect(!Self.isHeldOut("user-6", Fixture.id))
+        #expect(ExperimentHoldout.side(project: "gamification-app", assignmentID: "user-1", layer: Fixture.id, holdout: nil,
+                                       internalDevice: false).side == .treatment)
+    }
+
+    @Test func holdoutHashesTheAssignmentIDOverThePerson() async {
+        let range = ExperimentHoldout.range(from: 260, to: 460)!
+        let byAssignment = ExperimentLayer.bucket(project: "gamification-app", assignmentID: "user-1", layer: Fixture.id)
+        let byPerson = ExperimentLayer.bucket(project: "gamification-app", assignmentID: "user-6", layer: Fixture.id)
+        #expect(range.contains(byAssignment))
+        #expect(!range.contains(byPerson))
+
+        let harness = Harness(person: "user-6", assignmentID: "user-1")
+        await harness.load(Fixture.set(policy: Self.manyPerSession))
+        await harness.engine.receive(Fixture.paywallClosed)
+        #expect(harness.engine.presenting == nil)
+        #expect(harness.engine.sides[Fixture.id] == .holdout)
+        #expect(harness.recorder.events(named: "campaign_eligible").map { $0.parameters["side"] } == ["holdout"])
     }
 
     @Test func heldOutCountsLikeShown() async {

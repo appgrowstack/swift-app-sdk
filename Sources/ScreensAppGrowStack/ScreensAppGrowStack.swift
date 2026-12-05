@@ -1,5 +1,6 @@
 import AppGrowStackCore
 import CampaignCore
+import ConfigCore
 import Foundation
 import ScreensCore
 #if canImport(StoreKit)
@@ -77,7 +78,7 @@ public enum AppGrowStackScreenMapping {
         let tier = RemoteScreenPricing.tier(ladder(set.priceTiers), personTier: personTier, assignmentSource: assignmentSource,
                                             storefront: storefront)
         return RemoteScreenRequest(screen: spec, screens: specs(set), placement: choice.placement, campaign: choice.campaign,
-                                   variant: choice.variant, priceTier: tier?.id, offering: tier?.offering,
+                                   priceTier: tier?.id, offering: tier?.offering,
                                    setVersion: choice.setVersion, assignmentSource: assignmentSource, facts: facts)
     }
 }
@@ -158,6 +159,7 @@ public final class AppGrowStackRemoteScreens {
 
     func shown(_ request: RemoteScreenRequest) {
         guard let choice = choices[Self.key(request.placement, request.campaign)] else { return }
+        if request.screen.kind == .paywall, let tier = request.priceTier, tier == stack.priceTier { stack.exposePriceTier() }
         Task { @MainActor in await campaigns.screenShown(choice) }
     }
 

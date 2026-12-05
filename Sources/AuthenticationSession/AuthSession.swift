@@ -38,20 +38,38 @@ public struct AuthSession: Sendable, Equatable, Codable {
         }
     }
 
+    public struct Person: Sendable, Equatable, Codable {
+        public let personID: String
+        public let merged: Bool
+
+        public init(personID: String, merged: Bool) {
+            self.personID = personID
+            self.merged = merged
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case personID = "person_id"
+            case merged
+        }
+    }
+
     public let user: User
     public let accessToken: String
     public let accessTokenExpiresAt: Date
     public let refreshToken: String
+    public let person: Person?
 
-    public init(user: User, accessToken: String, accessTokenExpiresAt: Date, refreshToken: String) {
+    public init(user: User, accessToken: String, accessTokenExpiresAt: Date, refreshToken: String, person: Person? = nil) {
         self.user = user
         self.accessToken = accessToken
         self.accessTokenExpiresAt = accessTokenExpiresAt
         self.refreshToken = refreshToken
+        self.person = person
     }
 
     private enum CodingKeys: String, CodingKey {
         case user, accessToken, accessTokenExpiresAt, refreshToken
+        case person = "appgrowstack"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -60,6 +78,7 @@ public struct AuthSession: Sendable, Equatable, Codable {
         accessToken = try container.decode(String.self, forKey: .accessToken)
         accessTokenExpiresAt = try container.decode(EpochMilliseconds.self, forKey: .accessTokenExpiresAt).date
         refreshToken = try container.decode(String.self, forKey: .refreshToken)
+        person = try? container.decodeIfPresent(Person.self, forKey: .person)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -68,6 +87,7 @@ public struct AuthSession: Sendable, Equatable, Codable {
         try container.encode(accessToken, forKey: .accessToken)
         try container.encode(EpochMilliseconds(accessTokenExpiresAt), forKey: .accessTokenExpiresAt)
         try container.encode(refreshToken, forKey: .refreshToken)
+        try container.encodeIfPresent(person, forKey: .person)
     }
 }
 

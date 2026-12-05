@@ -80,12 +80,11 @@ public struct AppGrowStackReplaySink: SessionReplaySink {
         request.setValue(segment.token, forHTTPHeaderField: "X-Session-Upload")
         request.httpBody = segment.body
         let (_, response) = try await stack.send(request)
-        switch response.statusCode {
-        case 200 ..< 300: return .stored
-        case 403, 404: return .dropSession
-        case 401, 408, 429, 500...: throw Failure(status: response.statusCode)
-        case 400 ..< 500: return .dropSegment
-        default: throw Failure(status: response.statusCode)
+        switch SessionRules.replayUploadAnswer(status: response.statusCode) {
+        case .stored: return .stored
+        case .dropSegment: return .dropSegment
+        case .dropSession: return .dropSession
+        case .retryLater: throw Failure(status: response.statusCode)
         }
     }
 }

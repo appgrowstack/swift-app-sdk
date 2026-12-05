@@ -1,6 +1,7 @@
 import CampaignCore
 import CampaignTesting
 import CryptoKit
+import ExperimentCore
 import Foundation
 import Testing
 
@@ -22,17 +23,31 @@ private func screenCampaign(_ overrides: [String: Any] = [:]) -> [String: Any] {
         "id": "paywall_locked_feature", "type": "screen", "status": "active",
         "placements": ["locked_feature"],
         "audience": ["all": [["segment": "paid", "not": true]]],
-        "variants": [["id": "current", "screen": "paywall_current_v1", "weight": 0],
-                     ["id": "dark_gold", "screen": "paywall_dark_gold_v1", "weight": 50]],
-        "holdout": 0,
-        "hypothesis": "hyp_1", "decision": ["metric": "paywall_closed_within_3s"], "review": ["review_by": "2026-12-26"],
+        "screen": "paywall_dark_gold_v1",
+        "layer": "paywall_locked_feature", "holdout": NSNull(),
+        "review": ["review_by": "2026-12-26"],
     ]
     for (key, value) in overrides { campaign[key] = value }
     return campaign
 }
 
-private func screenSet(_ campaigns: [[String: Any]] = [screenCampaign()], allocations: [String: Any] = [:]) -> Data {
-    Fixture.set([], extra: ["screen_campaigns": campaigns, "screens": screens, "pricing": pricing, "allocations": allocations])
+private func screenSet(_ campaigns: [[String: Any]] = [screenCampaign()]) -> Data {
+    Fixture.set([], extra: ["screen_campaigns": campaigns, "screens": screens, "pricing": pricing])
+}
+
+private final class ParamBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String]
+    private var shown: [String] = []
+
+    init(_ values: [String: String]) { self.values = values }
+
+    var exposed: [String] { lock.withLock { shown } }
+
+    var params: CampaignParams {
+        CampaignParams(read: { key, _ in self.lock.withLock { self.values[key] } },
+                       expose: { key in self.lock.withLock { self.shown.append(key) } })
+    }
 }
 
 @MainActor
@@ -50,28 +65,12 @@ struct CampaignScreenTests {
         #expect(set.campaigns.map(\.id) == ["paywall_locked_feature"])
     }
 
-    @Test func aCampaignWithOneVariantIsShownWithoutAnExperiment() async throws {
-        let harness = Harness()
-        await harness.load(screenSet([screenCampaign([
-            "variants": [["id": "current", "screen": "paywall_current_v1", "weight": 100]],
-        ])]))
-        #expect(harness.engine.set?.campaigns.map(\.id) == ["paywall_locked_feature"])
-        let decision = await harness.engine.decideScreen(placement: "locked_feature", facts: ["habit_name": "Run"])
-        guard case .show(let choice) = decision else {
-            Issue.record("no screen: \(decision)")
-            return
-        }
-        #expect(choice.variant == "current")
-        #expect(choice.screen.sha256 == shaA)
-    }
-
     @Test func aScreenCampaignFromTheCoreSetIsPlaced() async throws {
-        let data = try Data(contentsOf: casesDirectory.appending(path: "inapp/screen-single-variant.json"))
+        let data = try Data(contentsOf: casesDirectory.appending(path: "inapp/screen-campaign-one-screen.json"))
         let shared = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let set = try JSONSerialization.data(withJSONObject: try #require(shared["set"]))
         let harness = Harness(person: try #require(shared["person"] as? String))
         await harness.load(set)
-        #expect(harness.engine.set?.campaigns.map(\.id).contains("paywall-locked-feature") == true)
         #expect(!harness.recorder.events(named: "campaign_rejected").contains { $0.parameters["campaign"] == .string("paywall-locked-feature") })
         let decision = await harness.engine.decideScreen(placement: "locked_feature")
         guard case .show(let choice) = decision else {
@@ -79,12 +78,12 @@ struct CampaignScreenTests {
             return
         }
         #expect(choice.campaign == "paywall-locked-feature")
-        #expect(choice.variant == "plan_cards")
-        #expect(choice.screen.sha256 == String(repeating: "a", count: 64))
+        #expect(choice.screen.id == "paywall_plan_cards_v1")
+        #expect(choice.params.isEmpty)
     }
 
-    @Test func aPlacementPicksTheWeightedVariantAndRecordsIt() async throws {
-        let harness = Harness(assignmentSource: "app_transaction")
+    @Test func aPlacementShowsTheCampaignsScreenAndRecordsIt() async throws {
+        let harness = Harness()
         await harness.load(screenSet())
         let decision = await harness.engine.decideScreen(placement: "locked_feature", facts: ["habit_name": "Run"])
         guard case .show(let choice) = decision else {
@@ -92,16 +91,17 @@ struct CampaignScreenTests {
             return
         }
         #expect(choice.campaign == "paywall_locked_feature")
-        #expect(choice.variant == "dark_gold")
         #expect(choice.screen.sha256 == shaB)
         #expect(choice.placement == "locked_feature")
         let eligible = try #require(harness.recorder.events(named: "campaign_eligible").first)
         #expect(eligible.parameters["trigger"] == .string("locked_feature"))
-        #expect(eligible.parameters["variant"] == .string("dark_gold"))
-        #expect(eligible.parameters["assignment_source"] == .string("app_transaction"))
+        #expect(eligible.parameters["variant"] == nil)
+        #expect(eligible.parameters["assignment_source"] == nil)
 
         await harness.engine.screenShown(choice)
-        #expect(harness.recorder.events(named: "campaign_shown").first?.parameters["screen"] == .string("paywall_dark_gold_v1"))
+        let shown = try #require(harness.recorder.events(named: "campaign_shown").first)
+        #expect(shown.parameters["screen"] == .string("paywall_dark_gold_v1"))
+        #expect(shown.parameters["variant"] == nil)
         await harness.engine.screenFinished(choice, purchased: true)
         #expect(harness.recorder.events(named: "campaign_action_completed").first?.parameters["action"] == .string("purchase"))
 
@@ -112,36 +112,52 @@ struct CampaignScreenTests {
         #expect(await paid.engine.decideScreen(placement: "locked_feature") == .none)
     }
 
-    @Test func autoAllocationUsesTheSetsWeights() async {
-        let harness = Harness()
-        await harness.load(screenSet([screenCampaign(["allocation": "auto"])],
-                                     allocations: ["paywall_locked_feature": ["weights": [10, 0], "policy_version": 7]]))
+    @Test func aScreenParameterPicksTheScreenAndIsExposedWhenShown() async throws {
+        let box = ParamBox(["paywall.screen": "paywall_current_v1"])
+        let harness = Harness(params: box.params)
+        await harness.load(screenSet([screenCampaign(["screen": ["param": "paywall.screen"]])]))
         guard case .show(let choice) = await harness.engine.decideScreen(placement: "locked_feature") else {
             Issue.record("no screen")
             return
         }
-        #expect(choice.variant == "current")
-        #expect(harness.recorder.events(named: "campaign_eligible").first?.parameters["policy_version"] == .int(7))
+        #expect(choice.screen.id == "paywall_current_v1")
+        #expect(choice.params == ["paywall.screen"])
+        #expect(box.exposed.isEmpty)
+        await harness.engine.screenShown(choice)
+        #expect(box.exposed == ["paywall.screen"])
+    }
+
+    @Test func aScreenParameterWithoutAKnownScreenShowsNothing() async {
+        let harness = Harness(params: ParamBox(["paywall.screen": "nope"]).params)
+        await harness.load(screenSet([screenCampaign(["screen": ["param": "paywall.screen"]])]))
+        #expect(await harness.engine.decideScreen(placement: "locked_feature") == .none)
+        let none = Harness()
+        await none.load(screenSet([screenCampaign(["screen": ["param": "paywall.screen"]])]))
+        #expect(await none.engine.decideScreen(placement: "locked_feature") == .none)
     }
 
     @Test func theHoldoutGetsTheAppsOwnScreen() async {
         let person = (0..<500).map { "user-\($0)" }.first {
-            CampaignHash.side(project: "gamification-app", person: $0, campaign: "paywall_locked_feature", holdout: 0.5,
-                              internalDevice: false) == .holdout
+            ExperimentHoldout.side(project: "gamification-app", assignmentID: $0, layer: "paywall_locked_feature",
+                                   holdout: ExperimentHoldout.range(from: 0, to: 500), internalDevice: false).side == .holdout
         }!
         let harness = Harness(person: person)
-        await harness.load(screenSet([screenCampaign(["holdout": 0.5])]))
+        await harness.load(screenSet([screenCampaign(["holdout": [0, 500]])]))
         #expect(await harness.engine.decideScreen(placement: "locked_feature") == .holdout(campaign: "paywall_locked_feature"))
         #expect(harness.recorder.events(named: "campaign_eligible").first?.parameters["side"] == .string("holdout"))
     }
 
-    @Test func aVariantNamingAnUnknownScreenRejectsTheCampaign() async {
+    @Test func anUnknownScreenOrTheOldVariantsRejectTheCampaign() async {
         let harness = Harness()
-        await harness.load(screenSet([screenCampaign(["variants": [
-            ["id": "a", "screen": "paywall_current_v1", "weight": 1], ["id": "b", "screen": "broken", "weight": 1],
-        ]])]))
+        await harness.load(screenSet([screenCampaign(["screen": "broken"])]))
         #expect(harness.engine.set?.campaigns.isEmpty == true)
         #expect(harness.recorder.events(named: "campaign_rejected").first?.parameters["reason"] == .string("unknown_screen"))
+        let old = Harness()
+        var campaign = screenCampaign()
+        campaign["screen"] = nil
+        campaign["variants"] = [["id": "a", "screen": "paywall_current_v1", "weight": 1]]
+        await old.load(screenSet([campaign]))
+        #expect(old.engine.set?.campaigns.isEmpty == true)
     }
 
     @Test func aSetWhoseSignatureDoesNotMatchIsNotUsed() async throws {
