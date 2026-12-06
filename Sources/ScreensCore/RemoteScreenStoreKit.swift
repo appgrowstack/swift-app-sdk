@@ -29,17 +29,19 @@ extension RemoteScreenIntroOffer {
 }
 
 extension RemoteScreenProduct {
-    public static func storeKit(_ product: Product, packageID: String) async -> RemoteScreenProduct? {
-        guard let period = period(product) else { return nil }
+    public static func storeKit(_ product: Product, packageID: String, passLength: RemoteScreenPassLength? = nil) async -> RemoteScreenProduct? {
+        guard let period = period(product, passLength: passLength) else { return nil }
         let introOffer = RemoteScreenIntroOffer(storeKit: product)
         let eligible = if introOffer != nil, let subscription = product.subscription { await subscription.isEligibleForIntroOffer } else { false }
         let perMonth = period == .year ? (product.price / 12).formatted(product.priceFormatStyle) : nil
+        let perDay = period.days(pass: passLength).map { (product.price / Decimal($0)).formatted(product.priceFormatStyle) }
         return RemoteScreenProduct(
-            packageID: packageID, productID: product.id, price: product.displayPrice, pricePerMonth: perMonth, period: period,
-            hasIntroOffer: eligible, introOffer: introOffer)
+            packageID: packageID, productID: product.id, price: product.displayPrice, pricePerMonth: perMonth, pricePerDay: perDay, period: period,
+            passLength: passLength, hasIntroOffer: eligible, introOffer: introOffer)
     }
 
-    static func period(_ product: Product) -> Period? {
+    static func period(_ product: Product, passLength: RemoteScreenPassLength?) -> Period? {
+        if product.type == .nonRenewable { return passLength == nil ? nil : .pass }
         guard let subscription = product.subscription else { return product.type == .nonConsumable ? .lifetime : nil }
         let length = subscription.subscriptionPeriod
         switch (length.unit, length.value) {

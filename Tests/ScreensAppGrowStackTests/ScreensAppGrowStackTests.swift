@@ -63,6 +63,35 @@ struct ScreensAppGrowStackTests {
         #expect(AppGrowStackScreenMapping.campaignValue(.date(Date(timeIntervalSince1970: 2))) == .int(2000))
     }
 
+    @Test func theScreenKeepsItsCloseSide() throws {
+        #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "start"))?.close == .start)
+        #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "end"))?.close == .end)
+        #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall"))?.close == nil)
+    }
+
+    @Test func aPlacementWithItsOwnOfferingSellsThatOfferingInsteadOfThePersonsTier() throws {
+        let json = """
+        {"schema_version":1,"project":"p","version":3,"campaigns":[],"targets":{},
+         "screens":{"paywall_a":{"sha256":"\(sha)","kind":"paywall","bytes":1000,"close":"end"}},
+         "pricing":{"version":1,"tiers":[{"id":"t4800","offering":"tier_4800"},{"id":"t6000","offering":"no_trial","default":true}]},
+         "placement_offerings":{"after_close":"offer_after_close"}}
+        """
+        guard case .loaded(let set, _) = CampaignSetLoader.load(Data(json.utf8), registry: CampaignRegistry(placements: [], actions: [:], facts: [:], assets: []))
+        else { Issue.record("set not loaded"); return }
+        let screen = try #require(set.screens["paywall_a"])
+        func request(_ placement: String) -> RemoteScreenRequest? {
+            AppGrowStackScreenMapping.request(CampaignScreenChoice(campaign: "c1", screen: screen, setVersion: 3, placement: placement), set: set,
+                                              facts: [:], personTier: "t4800", assignmentSource: "app_transaction", storefront: "JPN")
+        }
+        let afterClose = try #require(request("after_close"))
+        #expect(afterClose.offering == "offer_after_close")
+        #expect(afterClose.priceTier == nil)
+        #expect(afterClose.screen.close == .end)
+        let locked = try #require(request("locked_feature"))
+        #expect(locked.offering == "tier_4800")
+        #expect(locked.priceTier == "t4800")
+    }
+
     @MainActor @Test func aPlacementWithoutRemoteScreensIsSkipped() async {
         let s = stack(FakeHTTP())
         let result = await withCheckedContinuation { continuation in

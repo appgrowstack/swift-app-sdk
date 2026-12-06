@@ -109,6 +109,7 @@ public final class RemoteScreenRun {
     private var outcome: LoadOutcome?
     private var waiting: CheckedContinuation<LoadOutcome, Never>?
     private var restored = false
+    private var waitingForPurchase: [Int]?
 
     public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any RemoteScreenPurchasing)?,
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
@@ -128,6 +129,8 @@ public final class RemoteScreenRun {
     }
 
     public var phase: RemoteScreenHostPhase { machine.state.phase }
+
+    public var closeCorner: RemoteScreenClose.Corner { RemoteScreenClose.corner(request.screen.close, lang: machine.setup.lang) }
 
     private var now: Int { max(0, clock.nowMs() - startedAtMs) }
 
@@ -190,7 +193,12 @@ public final class RemoteScreenRun {
         for event in step.events { record(timings.applied(to: event)) }
         if let reply = step.reply { surface?.deliver(reply) }
         for effect in step.effects { perform(effect) }
-        if let call = step.waiting { Task { @MainActor in await self.answer(call) } }
+        guard let call = step.waiting else { return }
+        if case .purchase(let id, _) = call {
+            if waitingForPurchase != nil { waitingForPurchase?.append(id); return }
+            waitingForPurchase = []
+        }
+        Task { @MainActor in await self.answer(call) }
     }
 
     private func answer(_ call: RemoteScreenStoreCall) async {
@@ -211,7 +219,14 @@ public final class RemoteScreenRun {
             restored = result == .restored
             answer = .restore(result)
         }
+        var sameAnswer: [Int] = []
+        if case .purchase = call {
+            sameAnswer = waitingForPurchase ?? []
+            waitingForPurchase = nil
+        }
         handle(machine.settle(call, answer, at: now))
+        guard case .purchase(let result) = answer else { return }
+        for id in sameAnswer { surface?.deliver(RemoteScreenHostRules.reply(id, result: .string(result.rawValue))) }
     }
 
     private func perform(_ effect: RemoteScreenHostEffect) {

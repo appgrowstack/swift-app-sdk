@@ -13,6 +13,36 @@ private func screen(_ id: String, _ sha: String, fallback: String = "app", minHo
 }
 
 @MainActor
+private final class HeldPurchasing: RemoteScreenPurchasing {
+    let products: [RemoteScreenProduct]
+    private(set) var purchases = 0
+    private var held: CheckedContinuation<RemoteScreenPurchaseResult, Never>?
+
+    init(_ products: [RemoteScreenProduct]) { self.products = products }
+
+    var isHolding: Bool { held != nil }
+
+    func products(offering: String?) async -> [RemoteScreenProduct] { products }
+
+    func purchase(packageID: String, offering: String?) async -> RemoteScreenPurchaseResult {
+        purchases += 1
+        return await withCheckedContinuation { held = $0 }
+    }
+
+    func restore() async -> RemoteScreenRestoreResult { .nothing }
+
+    func finish(_ result: RemoteScreenPurchaseResult) {
+        held?.resume(returning: result)
+        held = nil
+    }
+}
+
+@MainActor
+private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<1000 where !condition() { await Task.yield() }
+}
+
+@MainActor
 private struct Harness {
     let clock = ManualRemoteScreenClock(nowMs: 1000)
     let sink = RecordingRemoteScreenSink()
@@ -161,6 +191,30 @@ struct RemoteScreenRunTests {
         #expect(props["bridge_ms"] == .int(120))
         #expect(props["ready_ms"] == .int(120))
         #expect(props["warm"] == .bool(true))
+    }
+
+    @Test func aSecondPurchaseWhileOneIsRunningGetsTheSameAnswerAndIsRecordedOnce() async throws {
+        let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)
+        let purchasing = HeldPurchasing([annual])
+        let harness = Harness(purchasing: purchasing)
+        var surface: FakeRemoteScreenSurface?
+        let run = try #require(await harness.open(["a": .ready(height: nil)]) { surface = $0 })
+        let origin = RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: hashA)
+        run.receive(#"{"id":2,"method":"purchase","args":{"packageId":"$rc_annual"}}"#, from: origin)
+        await waitUntil { purchasing.isHolding }
+        run.receive(#"{"id":3,"method":"purchase","args":{"packageId":"$rc_annual"}}"#, from: origin)
+        purchasing.finish(.cancelled)
+        await waitUntil { (surface?.delivered.count ?? 0) >= 3 }
+        let replies = (surface?.delivered ?? []).compactMap { ScreenJSON.parse(Data($0.utf8))?.object }.filter { $0["id"]?.int != 1 }
+        #expect(replies.map { $0["id"]?.int } == [2, 3])
+        #expect(replies.map { $0["result"]?.string } == ["cancelled", "cancelled"])
+        #expect(purchasing.purchases == 1)
+        #expect(harness.sink.names.filter { $0 == "paywall_purchase_result" }.count == 1)
+        #expect(harness.sink.names.filter { $0 == "paywall_purchase_tapped" }.count == 1)
+        run.receive(#"{"id":4,"method":"purchase","args":{"packageId":"$rc_annual"}}"#, from: origin)
+        await waitUntil { purchasing.isHolding }
+        #expect(purchasing.purchases == 2)
+        purchasing.finish(.cancelled)
     }
 
     @Test func closingEndsTheRunOnce() async throws {

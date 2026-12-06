@@ -45,7 +45,8 @@ package enum CampaignSetLoader {
         return .loaded(CampaignSet(project: project, version: version, policy: policy(root["policy"]),
                                    targets: targets, campaigns: campaigns,
                                    releases: releasesOf(root["releases"]), screens: screens,
-                                   priceTiers: priceTiersOf(root["pricing"])), rejections: rejections)
+                                   priceTiers: priceTiersOf(root["pricing"]),
+                                   placementOfferings: placementOfferingsOf(root["placement_offerings"])), rejections: rejections)
     }
 
     private static func screensOf(_ json: JSONValue?) -> [String: CampaignScreen] {
@@ -73,10 +74,20 @@ package enum CampaignSetLoader {
             let script = entry["script_sha256"]?.string.flatMap { text in
                 text.count == 44 && text.hasSuffix("=") && Data(base64Encoded: text)?.count == 32 ? text : nil
             }
+            let close = entry["close"]?.string.flatMap { ["start", "end"].contains($0) ? $0 : nil }
             screens[id] = CampaignScreen(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback, facts: facts, swipe: swipe,
-                                         presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script)
+                                         presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script, close: close)
         }
         return screens
+    }
+
+    private static func placementOfferingsOf(_ json: JSONValue?) -> [String: String] {
+        var offerings: [String: String] = [:]
+        for (placement, value) in json?.object ?? [:] {
+            guard isName(placement), let offering = value.string, (1...100).contains(offering.count) else { continue }
+            offerings[placement] = offering
+        }
+        return offerings
     }
 
     private static func priceTiersOf(_ json: JSONValue?) -> [CampaignPriceTier] {

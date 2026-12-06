@@ -14,10 +14,19 @@ view that feels native: the close button, the presentation, the purchase sheet a
 - **Paywalls as sheets.** A paywall or full screen with `presentation: "sheet"` opens as a large page sheet (rounded
   top corners, a grabber, the screen behind showing at the top) with the native close button. Swiping down closes it
   as `dismiss.swipe` says
+- **Close button side.** The screen's `close` puts the native close button at the top of the start side (`start`:
+  top left in left-to-right languages, top right in right-to-left ones such as Arabic or Hebrew) or the end side
+  (`end`). Without `close` it stays at the top right
 - **Fallbacks.** A host too old, a missing bundle, a hash mismatch or no `ready` within 1.5 seconds moves to the
   screen's fallback, then to your own screen (`skipped`)
 - **Native purchases.** The bundle asks to buy a package; only packages of the Offering given to the person, once
-  the store's prices are loaded. Prices are the store's strings, never written in the bundle
+  the store's prices are loaded. Prices are the store's strings, never written in the bundle. A placement listed in
+  the set's `placement_offerings` sells that Offering instead of the person's price tier; `products(offering:)` and
+  `purchase(packageID:offering:)` get its id. A second `purchase` while one is running gets the same answer and
+  records nothing, so a double tap buys once and sends one `paywall_purchase_result`
+- **Plan prices.** `RemoteScreenProduct` carries `pricePerDay` (`price_per_day`) and, for a pass that does not
+  renew, `period: .pass` with `passLength` (`pass_length`). `RemoteScreenProduct.storeKit(_:packageID:passLength:)`
+  fills both from StoreKit; a non-renewing product needs `passLength`
 - **Paywall records.** A paywall also records `paywall_shown` (with `nth`), `paywall_purchase_tapped`,
   `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
   `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from

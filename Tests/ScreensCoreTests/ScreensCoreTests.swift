@@ -324,6 +324,58 @@ struct IntroOfferTests {
     }
 }
 
+struct CloseSideTests {
+    @Test func startIsTheLeftInLeftToRightAndTheRightInRightToLeft() {
+        #expect(RemoteScreenClose.corner(.start, lang: "ja") == .topLeft)
+        #expect(RemoteScreenClose.corner(.end, lang: "en-US") == .topRight)
+        #expect(RemoteScreenClose.corner(.start, lang: "ar") == .topRight)
+        #expect(RemoteScreenClose.corner(.end, lang: "he_IL") == .topLeft)
+    }
+
+    @Test func withoutACloseSideTheButtonStaysTopRight() {
+        #expect(RemoteScreenClose.corner(nil, lang: "ja") == .topRight)
+        #expect(RemoteScreenClose.corner(nil, lang: "ar") == .topRight)
+    }
+
+    @Test func theScreenReadsItsCloseSideAndIgnoresAnUnknownOne() throws {
+        let sha = String(repeating: "a", count: 64)
+        func close(_ text: String?) throws -> RemoteScreenClose? {
+            let tail = text.map { #","close":"\#($0)""# } ?? ""
+            return try #require(RemoteScreenSpec(id: "p1", json: ScreenJSON(string: #"{"sha256":"\#(sha)","kind":"paywall"\#(tail)}"#))).close
+        }
+        #expect(try close("start") == .start)
+        #expect(try close("end") == .end)
+        #expect(try close("middle") == nil)
+        #expect(try close(nil) == nil)
+    }
+}
+
+struct PassAndPerDayTests {
+    @Test func aPassCarriesItsLengthAndThePricePerDay() throws {
+        let pass = RemoteScreenProduct(packageID: "pass_3m", productID: "pro.pass.3m", price: "¥2,700", pricePerDay: "¥30", period: .pass,
+                                       passLength: RemoteScreenPassLength(unit: .month, count: 3))
+        let json = try #require(pass.json.object)
+        #expect(json["period"]?.string == "pass")
+        #expect(json["price_per_day"]?.string == "¥30")
+        #expect(json["pass_length"]?.object?["unit"]?.string == "month")
+        #expect(json["pass_length"]?.object?["count"]?.int == 3)
+        #expect(RemoteScreenProduct(json: pass.json) == pass)
+        #expect(pass.plan == "pass")
+        #expect(pass.period.days(pass: pass.passLength) == 90)
+    }
+
+    @Test func aSubscriptionHasNoPassLength() throws {
+        let yearly = RemoteScreenProduct(packageID: "$rc_annual", productID: "a", price: "¥6,000", period: .year,
+                                         passLength: RemoteScreenPassLength(unit: .month, count: 3))
+        #expect(yearly.json.object?["pass_length"] == nil)
+        #expect(yearly.json.object?["price_per_day"] == nil)
+        #expect(yearly.period.days(pass: nil) == 365)
+        #expect(RemoteScreenProduct.Period.lifetime.days(pass: nil) == nil)
+        let broken = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥2,700","period":"pass","pass_length":{"unit":"decade","count":1}}"#)
+        #expect(try #require(RemoteScreenProduct(json: broken)).passLength == nil)
+    }
+}
+
 struct CommitmentTests {
     private let monthly = RemoteScreenCommitment(packageID: "12mo_commitment", price: "¥500", installments: 12, totalPrice: "¥6,000")
 

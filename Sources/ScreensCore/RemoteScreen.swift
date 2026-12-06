@@ -2,7 +2,7 @@ import Foundation
 
 public enum ScreensSDK {
     public static let name = "swift-app-screens"
-    public static let version = "0.12.8"
+    public static let version = "0.13.0"
     public static let platform = "ios"
 }
 
@@ -21,6 +21,29 @@ public enum RemoteScreenKind: String, Sendable, Hashable, CaseIterable {
 public enum RemoteScreenPresentation: String, Sendable, Hashable, CaseIterable {
     case full
     case sheet
+}
+
+public enum RemoteScreenClose: String, Sendable, Hashable, CaseIterable {
+    case start
+    case end
+
+    public enum Corner: String, Sendable, Hashable {
+        case topLeft = "top_left"
+        case topRight = "top_right"
+    }
+
+    public static let rightToLeftLangs: Set<String> = ["ar", "ur", "fa", "he", "iw", "ps", "sd", "ug", "yi", "dv", "ckb"]
+
+    public static func isRightToLeft(_ lang: String) -> Bool {
+        let base = lang.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+        return rightToLeftLangs.contains(base)
+    }
+
+    public static func corner(_ close: RemoteScreenClose?, lang: String) -> Corner {
+        guard let close else { return .topRight }
+        let left = (close == .start) != isRightToLeft(lang)
+        return left ? .topLeft : .topRight
+    }
 }
 
 public enum RemoteScreenFallback: Sendable, Hashable {
@@ -52,10 +75,12 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public let presentation: RemoteScreenPresentation
     public let bytes: Int?
     public let scriptSHA256: String?
+    public let close: RemoteScreenClose?
 
     public init(id: String, sha256: String, kind: RemoteScreenKind, minHost: [String: String] = [:],
                 fallback: RemoteScreenFallback = .app, facts: [String] = [], swipeToClose: Bool = true,
-                presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil) {
+                presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil,
+                close: RemoteScreenClose? = nil) {
         self.id = id
         self.sha256 = sha256.lowercased()
         self.kind = kind
@@ -66,6 +91,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.presentation = presentation
         self.bytes = bytes
         self.scriptSHA256 = scriptSHA256
+        self.close = close
     }
 
     public init?(id: String, json: ScreenJSON) {
@@ -82,7 +108,8 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
                   facts: object["facts"]?.array?.compactMap(\.string) ?? [],
                   swipeToClose: object["dismiss"]?.object?["swipe"]?.bool ?? true,
                   presentation: object["presentation"]?.string.flatMap(RemoteScreenPresentation.init(rawValue:)) ?? .full,
-                  bytes: object["bytes"]?.int, scriptSHA256: script)
+                  bytes: object["bytes"]?.int, scriptSHA256: script,
+                  close: object["close"]?.string.flatMap(RemoteScreenClose.init(rawValue:)))
     }
 
     public var presentsAsSheet: Bool {

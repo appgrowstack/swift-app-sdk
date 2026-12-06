@@ -42,7 +42,7 @@ public enum AppGrowStackScreenMapping {
         return RemoteScreenSpec(id: screen.id, sha256: screen.sha256, kind: kind, minHost: screen.minHost.map { ["ios": $0] } ?? [:],
                                 fallback: fallback, facts: screen.facts, swipeToClose: screen.swipe,
                                 presentation: RemoteScreenPresentation(rawValue: screen.presentation) ?? .full, bytes: screen.bytes,
-                                scriptSHA256: screen.scriptSHA256)
+                                scriptSHA256: screen.scriptSHA256, close: screen.close.flatMap(RemoteScreenClose.init(rawValue:)))
     }
 
     public static func specs(_ set: CampaignSet) -> [String: RemoteScreenSpec] {
@@ -76,10 +76,11 @@ public enum AppGrowStackScreenMapping {
     public static func request(_ choice: CampaignScreenChoice, set: CampaignSet, source: String? = nil, facts: [String: RemoteScreenFact],
                                personTier: String?, assignmentSource: String?, storefront: String?) -> RemoteScreenRequest? {
         guard let spec = spec(choice.screen) else { return nil }
-        let tier = RemoteScreenPricing.tier(ladder(set.priceTiers), personTier: personTier, assignmentSource: assignmentSource,
-                                            storefront: storefront)
+        let tier = set.placementOfferings[choice.placement] == nil
+            ? RemoteScreenPricing.tier(ladder(set.priceTiers), personTier: personTier, assignmentSource: assignmentSource, storefront: storefront)
+            : nil
         return RemoteScreenRequest(screen: spec, screens: specs(set), placement: choice.placement, source: source,
-                                   campaign: choice.campaign, priceTier: tier?.id, offering: tier?.offering,
+                                   campaign: choice.campaign, priceTier: tier?.id, offering: set.placementOfferings[choice.placement] ?? tier?.offering,
                                    setVersion: choice.setVersion, assignmentSource: assignmentSource, facts: facts)
     }
 }

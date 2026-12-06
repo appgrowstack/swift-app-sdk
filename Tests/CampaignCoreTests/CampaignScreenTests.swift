@@ -11,7 +11,8 @@ private let shaB = String(repeating: "b", count: 64)
 nonisolated(unsafe) private let screens: [String: Any] = [
     "paywall_current_v1": ["sha256": shaA, "kind": "paywall", "min_host": ["ios": "0.1.0"], "fallback": "app", "facts": ["habit_name"]],
     "paywall_dark_gold_v1": ["sha256": shaB, "kind": "paywall", "fallback": "paywall_current_v1", "dismiss": ["swipe": false],
-                             "presentation": "sheet"],
+                             "presentation": "sheet", "close": "end"],
+    "paywall_unknown_close": ["sha256": shaA, "kind": "paywall", "close": "middle"],
     "broken": ["sha256": "nothex", "kind": "paywall"],
 ]
 
@@ -33,7 +34,8 @@ private func screenCampaign(_ overrides: [String: Any] = [:]) -> [String: Any] {
 }
 
 private func screenSet(_ campaigns: [[String: Any]] = [screenCampaign()]) -> Data {
-    Fixture.set([], extra: ["screen_campaigns": campaigns, "screens": screens, "pricing": pricing])
+    Fixture.set([], extra: ["screen_campaigns": campaigns, "screens": screens, "pricing": pricing,
+                            "placement_offerings": ["after_close": "offer_after_close", "Bad-Name": "x", "empty": ""]])
 }
 
 private final class ParamBox: @unchecked Sendable {
@@ -57,7 +59,11 @@ struct CampaignScreenTests {
         let harness = Harness()
         await harness.load(screenSet())
         let set = try #require(harness.engine.set)
-        #expect(set.screens.keys.sorted() == ["paywall_current_v1", "paywall_dark_gold_v1"])
+        #expect(set.screens.keys.sorted() == ["paywall_current_v1", "paywall_dark_gold_v1", "paywall_unknown_close"])
+        #expect(set.screens["paywall_dark_gold_v1"]?.close == "end")
+        #expect(set.screens["paywall_current_v1"]?.close == nil)
+        #expect(set.screens["paywall_unknown_close"]?.close == nil)
+        #expect(set.placementOfferings == ["after_close": "offer_after_close"])
         #expect(set.screens["paywall_current_v1"] == CampaignScreen(id: "paywall_current_v1", sha256: shaA, kind: "paywall",
                                                                     minHost: "0.1.0", fallback: "app", facts: ["habit_name"]))
         #expect(set.screens["paywall_dark_gold_v1"]?.swipe == false)
