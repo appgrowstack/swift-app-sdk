@@ -1,4 +1,5 @@
 import AnalyticsCore
+import AppEnvironment
 import Foundation
 import os
 import Testing
@@ -110,7 +111,7 @@ private func makeSink(_ bodies: Bodies) -> AnalyticsBatchSink {
         app: "trip",
         endpoint: URL(string: "https://example.com/events")!,
         directory: directory,
-        context: { EnvelopeContext(installID: "i", appVersion: "1.0", build: "1", channel: .debug, lang: "en", region: "US") },
+        context: { EnvelopeContext(installID: "i", appVersion: "1.0", build: "1", environment: AppEnvironment(reason: .simulator), lang: "en", region: "US") },
         transport: BatchTransport { request in
             bodies.append(request.httpBody ?? Data())
             return HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!

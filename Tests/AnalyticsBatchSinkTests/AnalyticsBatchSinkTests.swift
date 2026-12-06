@@ -1,4 +1,5 @@
 import AnalyticsCore
+import AppEnvironment
 import Foundation
 import os
 import Testing
@@ -20,7 +21,7 @@ struct AnalyticsBatchSinkTests {
         #expect(report == FlushReport(status: .emptied, delivered: 1, discarded: 0, remaining: 0))
         let json = try rig.sender.json(at: 0)
         #expect(Set(json.keys) == [
-            "schema_version", "app", "install_id", "uid", "app_version", "build", "channel", "lang", "region",
+            "schema_version", "app", "install_id", "uid", "app_version", "build", "channel", "environment", "environment_reason", "lang", "region",
             "sent_at", "events",
         ])
         #expect(json["schema_version"] as? Int == 1)
@@ -30,6 +31,8 @@ struct AnalyticsBatchSinkTests {
         #expect(json["app_version"] as? String == "1.2.0")
         #expect(json["build"] as? String == "45")
         #expect(json["channel"] as? String == "testflight")
+        #expect(json["environment"] as? String == "sandbox")
+        #expect(json["environment_reason"] as? String == "testflight")
         #expect(json["lang"] as? String == "ja")
         #expect(json["region"] as? String == "JP")
         #expect(json["sent_at"] as? Int == Rig.startMilliseconds + 2_000)
@@ -516,7 +519,7 @@ private final class Rig: Sendable {
             context: {
                 EnvelopeContext(
                     installID: "8c1f0000-0000-4000-8000-000000000000",
-                    appVersion: version.withLock { $0 }, build: "45", channel: .testflight, lang: "ja", region: "JP"
+                    appVersion: version.withLock { $0 }, build: "45", environment: AppEnvironment(reason: .testFlight), lang: "ja", region: "JP"
                 )
             },
             transport: BatchTransport { try await sender.perform($0) },

@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import Foundation
 import SessionsAppGrowStack
@@ -25,15 +26,15 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 struct Offline: Error {}
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: .staging, installID: "a1b2c3d4-0000-4000-8000-00000000000f",
-                 app: AppGrowStackApp(version: "3.4.0", build: "340", channel: .appStore, lang: "ja"),
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .staging, installID: "a1b2c3d4-0000-4000-8000-00000000000f",
+                 app: AppGrowStackApp(version: "3.4.0", build: "340", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 
 let batch = SessionBatch(
     session: SessionDevice(
         sessionID: "ses_abcdefghijklmnopqrst", startedAt: 1_795_230_000_000,
-        info: SessionDeviceInfo(appVersion: "3.4.0", build: "340", channel: "appstore", lang: "ja", region: "JP",
+        info: SessionDeviceInfo(appVersion: "3.4.0", build: "340", environment: AppEnvironment(reason: .appStore), lang: "ja", region: "JP",
                                 timeZone: "Asia/Tokyo", osVersion: "26.1", deviceModel: "iPhone17,1",
                                 screen: SessionDevice.Screen(w: 402, h: 874, scale: 3)),
         installID: "a1b2c3d4-0000-4000-8000-00000000000f"),

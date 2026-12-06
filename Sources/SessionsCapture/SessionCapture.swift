@@ -1,3 +1,4 @@
+import AppEnvironment
 #if canImport(UIKit)
 import Foundation
 import MetricKit
@@ -362,7 +363,7 @@ final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Se
 
 extension SessionDeviceInfo {
     @MainActor
-    public static func current(channel: String, uid: String? = nil, installID: String? = nil) -> SessionDeviceInfo {
+    public static func current(environment: AppEnvironment = .current, uid: String? = nil, installID: String? = nil) -> SessionDeviceInfo {
         let bundle = Bundle.main
         let screen = SessionCapture.keyWindow()?.screen ?? UIScreen.main
         let locale = Locale.current
@@ -370,7 +371,7 @@ extension SessionDeviceInfo {
             installID: installID, uid: uid, platform: .ios,
             appVersion: SessionRules.appVersion(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
             build: SessionRules.build(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String),
-            channel: channel,
+            environment: environment,
             lang: SessionRules.lang(code: locale.language.languageCode?.identifier, script: locale.language.script?.identifier),
             region: SessionRules.region(locale.region?.identifier),
             timeZone: TimeZone.current.identifier, osVersion: UIDevice.current.systemVersion,
@@ -389,11 +390,11 @@ extension SessionDeviceInfo {
 }
 
 extension AppSessions {
-    public convenience init(sink: any SessionSink, channel: String,
+    public convenience init(sink: any SessionSink, environment: AppEnvironment = .current,
                             store: any SessionStateStore = FileSessionStateStore.standard(),
                             configuration: Configuration = .init(),
                             uid: @escaping @MainActor () -> String? = { nil }) {
-        self.init(sink: sink, deviceInfo: { SessionDeviceInfo.current(channel: channel, uid: uid()) },
+        self.init(sink: sink, deviceInfo: { SessionDeviceInfo.current(environment: environment, uid: uid()) },
                   store: store, configuration: configuration)
     }
 }

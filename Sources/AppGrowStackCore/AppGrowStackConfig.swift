@@ -30,7 +30,7 @@ public struct AppGrowStackPriceExperiment: Sendable, Hashable, Codable {
 
 extension AppGrowStack {
     public var configContext: ConfigContext {
-        ConfigContext(platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel.rawValue,
+        ConfigContext(platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel,
                       lang: app.lang, region: app.region, firstSeenAt: firstSeenAt)
     }
 

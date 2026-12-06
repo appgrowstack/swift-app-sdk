@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import Foundation
 import SupportAppGrowStack
@@ -27,14 +28,14 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 let ticketJSON = #"{"tickets":[{"ticket_id":"tkt_0123456789abcdef","status":"answered","subject":null,"created_at":1700000000000,"updated_at":1700000100000,"messages":[{"id":"msg_0123456789abcdef","from":"user","body":"解約したい","at":1700000000000},{"id":"msg_fedcba9876543210","from":"support","body":"App Store で解約できます","at":1700000100000}]}]}"#
 let articlesJSON = #"{"articles":[{"slug":"cancel-subscription","lang":"ja","title":"サブスクリプションを解約する","summary":"iPhoneはApp Store、AndroidはGoogle Playで解約します。","url":"https://gohobishukan.com/help/cancel-subscription/","tags":["billing"],"updated_at":1}]}"#
 
-func stack(_ http: FakeHTTP, environment: AppGrowStackEnvironment = .production) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: environment, installID: "A1B2C3D4-0000-4000-8000-000000000001",
-                 app: AppGrowStackApp(version: "3.2.0", build: "120", channel: .appStore, lang: "ja"),
+func stack(_ http: FakeHTTP, server: AppGrowStackServer = .production) -> AppGrowStack {
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: server, installID: "A1B2C3D4-0000-4000-8000-000000000001",
+                 app: AppGrowStackApp(version: "3.2.0", build: "120", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 
 func context() -> SupportContext {
-    SupportContext(appVersion: "3.2.0", build: "120", osVersion: "26.1", deviceModel: "iPhone17,1", channel: .appStore, isPremium: true,
+    SupportContext(appVersion: "3.2.0", build: "120", osVersion: "26.1", deviceModel: "iPhone17,1", environment: AppEnvironment(reason: .appStore), isPremium: true,
                    sessionID: "ses_0123456789abcdef", screen: "settings")
 }
 
@@ -147,7 +148,7 @@ struct SupportAppGrowStackTests {
     @Test func articlesAskForTheLanguageOnTheStacksEnvironment() async throws {
         let http = FakeHTTP()
         http.answers["GET /v1/support/articles"] = (200, articlesJSON)
-        let articles = try await stack(http, environment: .staging).supportTransport(tokens: MemorySupportTokenStore()).articles(lang: "zh-Hant")
+        let articles = try await stack(http, server: .staging).supportTransport(tokens: MemorySupportTokenStore()).articles(lang: "zh-Hant")
         #expect(http.requests[0].url?.absoluteString == "https://api-staging.appgrowstack.com/v1/support/articles?lang=zh-Hant")
         #expect(articles.map(\.slug) == ["cancel-subscription"])
     }
@@ -158,7 +159,7 @@ struct SupportAppGrowStackTests {
         s.activity.record(AppGrowStackActivity.ShownCampaign(campaign: "trial-offer", setVersion: 3, at: Date(timeIntervalSince1970: 1_700_000_000)))
         let make = s.supportContext(isPremium: { true }, sessionID: { "ses_0123456789abcdef" })
         let ctx = make("paywall")
-        #expect(ctx.channel == .appStore)
+        #expect(ctx.environment == AppEnvironment(reason: .appStore))
         #expect(ctx.isPremium == true)
         #expect(ctx.sessionID == "ses_0123456789abcdef")
         #expect(ctx.screen == "paywall")

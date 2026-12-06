@@ -168,6 +168,10 @@ public final class AppGrowStackRemoteScreens {
         Task { @MainActor in await campaigns.screenShown(choice) }
     }
 
+    public func preview(_ raw: String?) {
+        campaigns.preview = stack.app.environment.isSandbox ? CampaignPreview.parse(raw) : .none
+    }
+
     public func refresh() async {
         await stack.refreshSegments(assignment: assignment, storefront: await storefront())
         await campaigns.refresh()
@@ -182,6 +186,7 @@ extension AppGrowStack {
         -> AppGrowStackRemoteScreens {
         let screens = AppGrowStackRemoteScreens(stack: self, campaigns: campaigns, host: host, assignment: assignment,
                                                 storefront: storefront)
+        screens.preview(launchPreview())
         placementHandler = { [weak screens] placement, source, facts, completion in
             guard let screens else { return completion(.skipped) }
             screens.handle(placement, source: source, facts, completion)

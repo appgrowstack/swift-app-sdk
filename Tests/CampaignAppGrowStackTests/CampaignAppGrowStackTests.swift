@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import CampaignAppGrowStack
 import CampaignCore
@@ -26,8 +27,8 @@ struct Offline: Error {}
 private var clientPattern: Regex<(Substring, Substring, Substring?, Substring?)> { #/^(ios|android)\/\d+\.\d+(\.\d+)?\/[a-z][a-z0-9-]{1,40}\/\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/# }
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: .production, installID: "a1",
-                 app: AppGrowStackApp(version: "3.3.0", build: "330", channel: .appStore, lang: "ja"),
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "a1",
+                 app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 
@@ -57,7 +58,7 @@ struct CampaignAppGrowStackTests {
         let earlier = Date(timeIntervalSince1970: 1_700_000_000)
         let storage = MemoryAppGrowStackStorage(firstSeenAt: Date(timeIntervalSince1970: 1_760_000_000))
         let stack = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1", firstSeenAt: earlier,
-                                 app: AppGrowStackApp(version: "3.3.0", build: "330", channel: .testFlight, lang: "ja", region: "JP"),
+                                 app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .testFlight), lang: "ja", region: "JP"),
                                  storage: storage, deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP([]))
         let context = stack.campaignContext
         #expect(context == CampaignContext(platform: "ios", appVersion: "3.3.0", build: "330", channel: "testflight",

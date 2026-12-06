@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import Foundation
 import Testing
@@ -16,17 +17,17 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
     }
 }
 
-let app = AppGrowStackApp(version: "3.3.0", build: "120", channel: .appStore, lang: "ja", region: "JP")
+let app = AppGrowStackApp(version: "3.3.0", build: "120", environment: AppEnvironment(reason: .appStore), lang: "ja", region: "JP")
 
 func stack(
-    environment: AppGrowStackEnvironment = .production,
+    server: AppGrowStackServer = .production,
     installID: String = "A1B2C3D4-0000-4000-8000-00000000000F",
     firstSeenAt: Date? = nil,
     storage: MemoryAppGrowStackStorage = MemoryAppGrowStackStorage(),
     http: FakeHTTP = FakeHTTP(),
     now: Date = Date(timeIntervalSince1970: 1_800_000_000)
 ) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: environment, installID: installID,
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: server, installID: installID,
                  firstSeenAt: firstSeenAt, app: app, storage: storage, deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"),
                  http: http, now: { now })
 }
@@ -63,14 +64,14 @@ struct AppGrowStackTests {
     }
 
     @Test func rootURLsPerEnvironment() {
-        #expect(AppGrowStackEnvironment.production.baseURL.absoluteString == "https://api.appgrowstack.com")
-        #expect(AppGrowStackEnvironment.staging.baseURL.absoluteString == "https://api-staging.appgrowstack.com")
-        #expect(AppGrowStackEnvironment.local(URL(string: "http://127.0.0.1:8787")!).baseURL.absoluteString == "http://127.0.0.1:8787")
+        #expect(AppGrowStackServer.production.baseURL.absoluteString == "https://api.appgrowstack.com")
+        #expect(AppGrowStackServer.staging.baseURL.absoluteString == "https://api-staging.appgrowstack.com")
+        #expect(AppGrowStackServer.local(URL(string: "http://127.0.0.1:8787")!).baseURL.absoluteString == "http://127.0.0.1:8787")
     }
 
     @Test func requestsCarryTheKeyAndTheClientHeader() async throws {
         let http = FakeHTTP()
-        let s = stack(environment: .staging, http: http)
+        let s = stack(server: .staging, http: http)
         let request = s.request("GET", "/v1/support/articles", query: [URLQueryItem(name: "lang", value: "zh-Hant")],
                                 sdk: "swift-app-support", version: "0.2.0")
         _ = try await s.send(request)
@@ -81,7 +82,20 @@ struct AppGrowStackTests {
         #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Client") == "ios/3.3.0/swift-app-support/0.2.0")
         #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Device") == s.deviceHash)
         #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Install") == "a1b2c3d4-0000-4000-8000-00000000000f")
+        #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Environment") == "production/app_store")
         #expect(s.clientHeader(sdk: "swift-app-sessions", version: "0.1.0").wholeMatch(of: /(ios|android)\/\d+\.\d+(\.\d+)?\/[a-z][a-z0-9-]{1,40}\/\d+\.\d+\.\d+/) != nil)
+    }
+
+    @Test func onlyASandboxBuildReadsThePreviewFromTheLaunchArguments() throws {
+        let defaults = try #require(UserDefaults(suiteName: "preview-test"))
+        defaults.setVolatileDomain([AppGrowStack.previewArgument: "remote-home-reward-card"], forName: UserDefaults.argumentDomain)
+        defer { defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
+        #expect(stack().launchPreview(defaults: defaults) == nil)
+        let sandbox = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1",
+                                   app: AppGrowStackApp(version: "3.3.0", build: "1", environment: AppEnvironment(reason: .simulator), lang: "ja"),
+                                   storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"))
+        #expect(sandbox.launchPreview(defaults: defaults) == "remote-home-reward-card")
+        #expect(sandbox.app.channel == "debug")
     }
 
     @Test func deviceHashIsTheKeyAndTheDeviceIDHashed() {
@@ -114,7 +128,7 @@ struct AppGrowStackTests {
     }
 
     @Test func versionIsCutToThreeParts() {
-        #expect(AppGrowStackApp.current(channel: .debug, bundle: Bundle(for: FakeHTTP.self)).version.split(separator: ".").count <= 3)
+        #expect(AppGrowStackApp.current(environment: AppEnvironment(reason: .simulator), bundle: Bundle(for: FakeHTTP.self)).version.split(separator: ".").count <= 3)
     }
 }
 

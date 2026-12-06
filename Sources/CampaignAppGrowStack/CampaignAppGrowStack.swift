@@ -34,7 +34,7 @@ public struct AppGrowStackCampaignSetFetcher: CampaignSetFetching {
 extension AppGrowStack {
     public var campaignContext: CampaignContext {
         CampaignContext(
-            platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel.rawValue,
+            platform: app.platform, appVersion: app.version, build: app.build, channel: app.channel,
             lang: app.lang, region: app.region ?? "", firstSeenAt: firstSeenAt
         )
     }

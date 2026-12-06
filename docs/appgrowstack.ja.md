@@ -22,7 +22,7 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 
 | プロダクト | 機能 | 足す物 |
 |---|---|---|
-| `AppGrowStackCore` | なし | `AppGrowStack`・`AppGrowStackApp`・`AppGrowStackEnvironment`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.register(placement:source:facts:completion:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
+| `AppGrowStackCore` | なし | `AppGrowStack`・`AppGrowStackApp`・`AppGrowStackServer`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.register(placement:source:facts:completion:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
 | `LinksAppGrowStack` | リンク | `stack.attributionResolver()`: インストールの流入元をサーバーで決める（`POST /v1/links/attributions`） |
 | `NoticesAppGrowStack` | お知らせ | `stack.noticeSource()`: このインストールの言語・OS・アプリのバージョンに合うお知らせを取り（`GET /v1/notices`）、既読にする（`POST /v1/notices/read`） |
 | `SupportAppGrowStack` | 問い合わせ | `stack.supportTransport(uid:tokens:)`: スクリーンショット付きの問い合わせ・そのインストールの問い合わせと返事（オーナーのトークンはKeychain）・ヘルプの記事をサーバーで扱う。`stack.supportContext(isPremium:sessionID:)`: 直近の出来事と出したキャンペーンを含む情報 |
@@ -41,9 +41,9 @@ import LinksAppGrowStack
 
 let stack = AppGrowStack(
     publicKey: "pk_…",
-    environment: .production,
+    server: .production,
     installID: installID,                 // the id your analytics uses for this install
-    app: .current(channel: .appStore)
+    app: .current()
 )
 
 @MainActor let attribution = AttributionReporter(
@@ -120,7 +120,7 @@ stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name
 | 型 | 役割 |
 |---|---|
 | `AppGrowStack` | どのコネクタも読む1つの値。公開キー・環境・install id・アプリ・端末のハッシュ・群れ・値段の段階・`activity`・`register(placement:source:facts:completion:)` |
-| `AppGrowStackEnvironment`・`AppGrowStackApp` | どのサーバーとやり取りするかと、コネクタが伝えるビルド |
+| `AppGrowStackServer`・`AppGrowStackApp` | どのサーバーとやり取りするかと、コネクタが伝えるビルド |
 | `AppGrowStackStorage`・`AppGrowStackDeviceStore`・`AppGrowStackSegmentStore` | 起動をまたいで持つ物。`Memory…`はテストとプレビュー用 |
 | `AppGrowStackHTTP` | コネクタの要求を送る（既定は`URLSessionAppGrowStackHTTP`）。テストではフェイクを渡す |
 | `AppGrowStackAnswer` | どのコネクタも答えの状態をこの表で読む |

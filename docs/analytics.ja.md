@@ -17,7 +17,7 @@
 - **共通のカタログ。** `Schema/common/common.yaml` に、どのアプリにもあるイベント（`first_open`・`paywall_*`・`purchase_completed` など）があります。アプリのカタログは `include: common` と書き、自分の値を `extend:` で足します
 - **受け取る側も同じカタログ。** `--json` と `--ts` で、サーバーやダッシュボードが照らし合わせるためのカタログを書き出します
 - **自分のサーバーにまとめて送る。** `AnalyticsBatchSink` はイベントをファイルに残し、決まったエンベロープでまとめて送ります。アプリは名前・URL・認可のクロージャを渡します
-- **インストールとビルドの扱いを1回で。** `InstallID`・`BuildChannel`（debug・TestFlight・App Store）・`FirstLaunch`（`first_open` を1回だけ送る）・`AnalyticsInternalDevice`（作る側の端末をマークする）
+- **インストールとビルドの扱いを1回で。** `InstallID`・`AppEnvironment`（debug・TestFlight・App Store）・`FirstLaunch`（`first_open` を1回だけ送る）・`AnalyticsInternalDevice`（作る側の端末をマークする）
 - **覚えているオフのスイッチ。** `AnalyticsSwitch` は計測がオフのときはすべてを捨て、その選択を次の起動でも保ち、送る前の物を消します
 - **送った物を見る。** `ConsoleAnalytics` は統合ログに書き、`AnalyticsLogViewer` は端末の上でログを見せます。テスト用に `AnalyticsTesting` の `RecordingAnalytics` があります
 - **外部の依存なし。** 計測サービスのSDKは入れていません。アダプターはアプリの中の小さな `AnalyticsClient` です
@@ -68,7 +68,7 @@ struct ExampleApp: App {
 | `AnalyticsEvent`・`AnalyticsUserProperty` | カタログから作った型が従う形。`occurred(at:)`で`DatedEvent`を作る |
 | `DedupingAnalytics` | clientを包み、出来事ごとの数え方（`DedupScope`）を当ててから渡す |
 | `AnalyticsSwitch` | 本人が計測を止めるスイッチ。どのclientよりも前に置く |
-| `InstallID`・`FirstLaunch`・`OccurrenceCount`・`BuildChannel` | install id・最初の起動と`first_open`・インストールごとの回数・ビルドの出どころ |
+| `InstallID`・`FirstLaunch`・`OccurrenceCount`・`AppEnvironment`（別のモジュール） | install id・最初の起動と`first_open`・インストールごとの回数・ビルドの出どころ |
 | `ImpressionTracker`・`ImpressionSession`（`AnalyticsSwiftUI`） | 見たと数える時を決める。`.trackScreen`と表示の修飾子が使う |
 | `AnalyticsBatchSink` | 出来事をファイルに溜め、まとめて送る。`BatchPolicy`・`BatchTransport`・`EnvelopeContext`で設定し、`flush()`は`FlushReport`を返す |
 | `AnalyticsLog`・`AnalyticsLogViewer`（`AnalyticsSwiftUI`） | 端末の上の最近の出来事。開発者のメニューから開く |

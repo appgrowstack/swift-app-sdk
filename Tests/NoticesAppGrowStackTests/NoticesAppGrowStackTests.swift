@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import Foundation
 import NoticesAppGrowStack
@@ -22,7 +23,7 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
     AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "A1B2C3D4-0000-4000-8000-000000000001",
-                 app: AppGrowStackApp(version: "3.4.0", build: "140", channel: .appStore, lang: "ja"),
+                 app: AppGrowStackApp(version: "3.4.0", build: "140", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 

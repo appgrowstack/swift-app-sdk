@@ -103,6 +103,7 @@ public struct CampaignDecisionInput: Sendable {
     public var sides: [String: CampaignSide]
     public var segments: Set<String>
     public var params: CampaignParams
+    public var preview: CampaignPreview
 
     public init(set: CampaignSet, registry: CampaignRegistry, fetchedAt: Date, now: Date, context: CampaignContext,
                 internalDevice: Bool = false, person: String, assignmentID: String? = nil, daysSinceFirstSeen: Int, sessionSeconds: Int = 0,
@@ -110,7 +111,7 @@ public struct CampaignDecisionInput: Sendable {
                 event: CampaignObservedEvent,
                 texts: @escaping @Sendable (String) -> String? = { _ in nil },
                 imagesReady: Set<URL> = [], sides: [String: CampaignSide] = [:], segments: Set<String> = [],
-                params: CampaignParams = .none) {
+                params: CampaignParams = .none, preview: CampaignPreview = .none) {
         self.set = set
         self.registry = registry
         self.fetchedAt = fetchedAt
@@ -130,6 +131,7 @@ public struct CampaignDecisionInput: Sendable {
         self.sides = sides
         self.segments = segments
         self.params = params
+        self.preview = preview
     }
 }
 
@@ -445,6 +447,11 @@ extension CampaignRules {
         var ruling = CampaignScreenRuling(decision: .none, outcomes: [:], records: [], eligible: [])
         let set = input.set
         let version = set.version
+        if let previewed = input.preview.choice(in: set, placement: placement, params: input.params) {
+            ruling.outcomes[previewed.campaign] = .show
+            ruling.decision = .show(previewed)
+            return ruling
+        }
         if input.now.timeIntervalSince(input.fetchedAt) > set.policy.cacheHours * 3600 { return ruling }
         let reader = FactReader(input: input, read: facts)
         let inGlobalHoldout = set.policy.globalHoldout

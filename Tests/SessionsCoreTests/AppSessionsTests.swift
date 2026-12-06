@@ -613,7 +613,7 @@ struct AppSessionsTests {
         let json = try JSONSerialization.jsonObject(with: batch.jsonData()) as! [String: Any]
         let session = json["session"] as! [String: Any]
         #expect(Set(session.keys) == ["session_id", "started_at", "install_id", "uid", "platform", "app_version", "build",
-                                      "channel", "lang", "region", "time_zone", "os_version", "device_model", "screen", "sdk_version"])
+                                      "channel", "environment", "environment_reason", "lang", "region", "time_zone", "os_version", "device_model", "screen", "sdk_version"])
         let events = json["events"] as! [[String: Any]]
         #expect(Set(events[0].keys) == ["k", "t", "previous_end", "first"])
         #expect(events[1]["k"] as? String == "quick_back")

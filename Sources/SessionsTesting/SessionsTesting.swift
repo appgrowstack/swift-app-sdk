@@ -1,3 +1,4 @@
+import AppEnvironment
 import Foundation
 import SessionsCore
 
@@ -80,7 +81,7 @@ public actor RecordingSessionSink: SessionSink {
 extension SessionDeviceInfo {
     public static func test(installID: String? = nil, uid: String? = nil, platform: SessionPlatform = .ios) -> SessionDeviceInfo {
         SessionDeviceInfo(installID: installID, uid: uid, platform: platform, appVersion: "1.8.0", build: "42",
-                          channel: "debug", lang: "ja", region: "JP", timeZone: "Asia/Tokyo", osVersion: "26.1",
+                          environment: AppEnvironment(reason: .simulator), lang: "ja", region: "JP", timeZone: "Asia/Tokyo", osVersion: "26.1",
                           deviceModel: "iPhone17,1", screen: .init(w: 393, h: 852, scale: 3))
     }
 }

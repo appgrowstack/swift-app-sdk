@@ -1,3 +1,4 @@
+import AppEnvironment
 import Foundation
 @testable import SupportCore
 import Testing
@@ -28,7 +29,7 @@ let articlesJSON = #"{"articles":[{"slug":"cancel-subscription","lang":"ja","tit
 
 func context() -> SupportContext {
     SupportContext(
-        appVersion: "3.2.0", build: "120", osVersion: "26.1", deviceModel: "iPhone17,1", channel: .appStore, isPremium: true, screen: "settings",
+        appVersion: "3.2.0", build: "120", osVersion: "26.1", deviceModel: "iPhone17,1", environment: AppEnvironment(reason: .appStore), isPremium: true, screen: "settings",
         recentEvents: (0 ..< 25).map { _ in SupportRecentEvent(name: "habit_achieved", at: Date(timeIntervalSince1970: 1_700_000_000), props: ["streak_days": 3, "category": "health"]) },
         campaignsShown: [SupportCampaignShown(campaign: "trial-offer", setVersion: 3, at: Date(timeIntervalSince1970: 1_700_000_000))]
     )
@@ -97,7 +98,7 @@ struct SupportContextTests {
     }
 
     @Test func currentFillsTheDevice() {
-        let c = SupportContext.current(channel: .debug, isPremium: false, screen: String(repeating: "s", count: 80))
+        let c = SupportContext.current(environment: AppEnvironment(reason: .simulator), isPremium: false, screen: String(repeating: "s", count: 80))
         #expect(!c.deviceModel.isEmpty)
         #expect(c.osVersion.split(separator: ".").count == 3)
         #expect(c.screen?.count == 64)

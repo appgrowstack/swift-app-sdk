@@ -33,7 +33,7 @@ import SwiftUI
     articles: BundledHelpArticles(resource: "help"),      // help.json in the app bundle
     lang: "en",
     context: { screen in
-        SupportContext.current(channel: .appStore, isPremium: false, screen: screen)
+        SupportContext.current(isPremium: false, screen: screen)
     }
 )
 

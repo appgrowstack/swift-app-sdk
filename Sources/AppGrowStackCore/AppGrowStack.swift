@@ -1,10 +1,11 @@
+import AppEnvironment
 import CryptoKit
 import Foundation
 import Security
 
 public final class AppGrowStack: Sendable {
     public let publicKey: String
-    public let environment: AppGrowStackEnvironment
+    public let server: AppGrowStackServer
     public let installID: String
     public let app: AppGrowStackApp
     public let firstSeenAt: Date
@@ -21,7 +22,7 @@ public final class AppGrowStack: Sendable {
 
     public init(
         publicKey: String,
-        environment: AppGrowStackEnvironment = .production,
+        server: AppGrowStackServer = .production,
         installID: String,
         firstSeenAt: Date? = nil,
         app: AppGrowStackApp,
@@ -38,7 +39,7 @@ public final class AppGrowStack: Sendable {
         self.adopted = AppGrowStackAdoptedPerson(storage.personID.flatMap(AppGrowStackIdentity.validPersonID))
         self.clock = now
         self.publicKey = publicKey
-        self.environment = environment
+        self.server = server
         self.installID = installID.lowercased()
         self.app = app
         self.isInternalDevice = isInternalDevice
@@ -74,7 +75,7 @@ public final class AppGrowStack: Sendable {
     }
 
     public func request(_ method: String, _ path: String, query: [URLQueryItem] = [], sdk: String, version: String) -> URLRequest {
-        var components = URLComponents(url: environment.baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
+        var components = URLComponents(url: server.baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!, timeoutInterval: 20)
         request.httpMethod = method
@@ -82,15 +83,23 @@ public final class AppGrowStack: Sendable {
         request.setValue(clientHeader(sdk: sdk, version: version), forHTTPHeaderField: "AppGrowStack-Client")
         request.setValue(deviceHash, forHTTPHeaderField: "AppGrowStack-Device")
         request.setValue(installID, forHTTPHeaderField: "AppGrowStack-Install")
+        request.setValue(app.environment.header, forHTTPHeaderField: "AppGrowStack-Environment")
         return request
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await http.send(request)
     }
+
+    public static let previewArgument = "AppGrowStackPreview"
+
+    public func launchPreview(defaults: UserDefaults = .standard) -> String? {
+        guard app.environment.isSandbox else { return nil }
+        return defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Self.previewArgument] as? String
+    }
 }
 
-public enum AppGrowStackEnvironment: Sendable, Hashable {
+public enum AppGrowStackServer: Sendable, Hashable {
     case production
     case staging
     case local(URL)
@@ -105,34 +114,30 @@ public enum AppGrowStackEnvironment: Sendable, Hashable {
 }
 
 public struct AppGrowStackApp: Sendable, Hashable {
-    public enum Channel: String, Sendable, Hashable {
-        case appStore = "appstore"
-        case testFlight = "testflight"
-        case debug
-    }
-
     public var platform: String
     public var version: String
     public var build: String
-    public var channel: Channel
+    public var environment: AppEnvironment
     public var lang: String
     public var region: String?
 
-    public init(platform: String = "ios", version: String, build: String, channel: Channel, lang: String, region: String? = nil) {
+    public var channel: String { environment.channel }
+
+    public init(platform: String = "ios", version: String, build: String, environment: AppEnvironment, lang: String, region: String? = nil) {
         self.platform = platform
         self.version = version
         self.build = build
-        self.channel = channel
+        self.environment = environment
         self.lang = lang
         self.region = region
     }
 
-    public static func current(channel: Channel, bundle: Bundle = .main, locale: Locale = .current) -> AppGrowStackApp {
+    public static func current(environment: AppEnvironment = .current, bundle: Bundle = .main, locale: Locale = .current) -> AppGrowStackApp {
         let info = bundle.infoDictionary ?? [:]
         return AppGrowStackApp(
             version: normalizedVersion(info["CFBundleShortVersionString"] as? String ?? "0.0"),
             build: String((info["CFBundleVersion"] as? String ?? "0").prefix(32)),
-            channel: channel,
+            environment: environment,
             lang: bundle.preferredLocalizations.first ?? locale.language.languageCode?.identifier ?? "en",
             region: locale.region?.identifier
         )

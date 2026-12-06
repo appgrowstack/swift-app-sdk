@@ -54,7 +54,7 @@ public struct MailSupportTransport: SupportTransport {
 extension SupportContext {
     public var readableLines: [String] {
         var lines = [
-            "App: \(appVersion) (\(build)) \(channel.rawValue)",
+            "App: \(appVersion) (\(build)) \(environment.channel)",
             "Device: \(platform) \(osVersion) \(deviceModel)"
         ]
         if let isPremium { lines.append("Premium: \(isPremium ? "yes" : "no")") }

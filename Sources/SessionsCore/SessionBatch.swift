@@ -1,3 +1,4 @@
+import AppEnvironment
 import Foundation
 
 public struct SessionDevice: Sendable, Equatable, Codable {
@@ -9,6 +10,8 @@ public struct SessionDevice: Sendable, Equatable, Codable {
     public var appVersion: String
     public var build: String
     public var channel: String
+    public var environment: String?
+    public var environmentReason: String?
     public var lang: String
     public var region: String
     public var timeZone: String
@@ -37,7 +40,9 @@ public struct SessionDevice: Sendable, Equatable, Codable {
         self.platform = info.platform
         self.appVersion = info.appVersion
         self.build = info.build
-        self.channel = info.channel
+        self.channel = info.environment.channel
+        self.environment = info.environment.value.rawValue
+        self.environmentReason = info.environment.reason.rawValue
         self.lang = info.lang
         self.region = info.region
         self.timeZone = info.timeZone
@@ -53,7 +58,9 @@ public struct SessionDevice: Sendable, Equatable, Codable {
         case installID = "install_id"
         case uid, platform
         case appVersion = "app_version"
-        case build, channel, lang, region
+        case build, channel, environment
+        case environmentReason = "environment_reason"
+        case lang, region
         case timeZone = "time_zone"
         case osVersion = "os_version"
         case deviceModel = "device_model"
@@ -68,7 +75,7 @@ public struct SessionDeviceInfo: Sendable, Equatable {
     public var platform: SessionPlatform
     public var appVersion: String
     public var build: String
-    public var channel: String
+    public var environment: AppEnvironment
     public var lang: String
     public var region: String
     public var timeZone: String
@@ -78,14 +85,14 @@ public struct SessionDeviceInfo: Sendable, Equatable {
     public var sdkVersion: String
 
     public init(installID: String? = nil, uid: String? = nil, platform: SessionPlatform = .ios, appVersion: String,
-                build: String, channel: String, lang: String, region: String, timeZone: String, osVersion: String,
+                build: String, environment: AppEnvironment, lang: String, region: String, timeZone: String, osVersion: String,
                 deviceModel: String, screen: SessionDevice.Screen, sdkVersion: String = SessionsSDK.version) {
         self.installID = installID
         self.uid = uid
         self.platform = platform
         self.appVersion = appVersion
         self.build = build
-        self.channel = channel
+        self.environment = environment
         self.lang = lang
         self.region = region
         self.timeZone = timeZone

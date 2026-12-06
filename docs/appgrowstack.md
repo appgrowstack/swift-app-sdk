@@ -49,7 +49,7 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:source:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
+| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:source:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
@@ -68,9 +68,9 @@ import LinksAppGrowStack
 
 let stack = AppGrowStack(
     publicKey: "pk_…",
-    environment: .production,
+    server: .production,
     installID: installID,                 // the id your analytics uses for this install
-    app: .current(channel: .appStore)
+    app: .current()
 )
 
 @MainActor let attribution = AttributionReporter(
@@ -147,7 +147,7 @@ Main types.
 | Type | What it is |
 |---|---|
 | `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:source:facts:completion:)` |
-| `AppGrowStackEnvironment`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
+| `AppGrowStackServer`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
 | `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackSegmentStore` | What is kept between launches. `Memory…` versions are for tests and previews |
 | `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |
 | `AppGrowStackAnswer` | How every connector reads a response status |

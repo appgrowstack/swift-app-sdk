@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import CampaignCore
 import ConfigAppGrowStack
@@ -39,10 +40,10 @@ final class Env: @unchecked Sendable {
     func stack(firstSeenMs: Int?) -> AppGrowStack {
         AppGrowStack(
             publicKey: "pk_flow",
-            environment: .staging,
+            server: .staging,
             installID: "flow-install",
             firstSeenAt: firstSeenMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-            app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", channel: .debug, lang: "ja", region: "JP"),
+            app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", environment: AppEnvironment(reason: .simulator), lang: "ja", region: "JP"),
             storage: stackStorage,
             deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "flow-device"),
             http: FakeHTTP(env: self),
@@ -214,7 +215,7 @@ final class SessionsStore: Store {
                 installID: nil, uid: device["uid"]?.string,
                 platform: SessionPlatform(rawValue: device["platform"]?.string ?? "ios") ?? .ios,
                 appVersion: device["app_version"]?.string ?? "2.0.0", build: device["build"]?.string ?? "200",
-                channel: device["channel"]?.string ?? "debug", lang: device["lang"]?.string ?? "ja",
+                environment: AppEnvironment(reason: AppEnvironment.Reason(rawValue: device["environment_reason"]?.string ?? "simulator") ?? .simulator), lang: device["lang"]?.string ?? "ja",
                 region: device["region"]?.string ?? "JP", timeZone: device["time_zone"]?.string ?? "UTC",
                 osVersion: device["os_version"]?.string ?? "1.0", deviceModel: device["device_model"]?.string ?? "flow",
                 screen: SessionDevice.Screen(w: Double(device["screen"]?["w"]?.int ?? 390), h: Double(device["screen"]?["h"]?.int ?? 844),

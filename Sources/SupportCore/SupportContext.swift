@@ -1,20 +1,14 @@
+import AppEnvironment
 import Foundation
 
-public struct SupportContext: Sendable, Hashable, Codable {
-    public enum Channel: String, Codable, Sendable, Hashable {
-        case appStore = "appstore"
-        case testFlight = "testflight"
-        case debug
-        case play
-        case playTest = "play_test"
-    }
+public struct SupportContext: Sendable, Hashable, Encodable {
 
     public var platform: String
     public var appVersion: String
     public var build: String
     public var osVersion: String
     public var deviceModel: String
-    public var channel: Channel
+    public var environment: AppEnvironment
     public var isPremium: Bool?
     public var sessionID: String?
     public var screen: String?
@@ -27,7 +21,7 @@ public struct SupportContext: Sendable, Hashable, Codable {
         build: String,
         osVersion: String,
         deviceModel: String,
-        channel: Channel,
+        environment: AppEnvironment,
         isPremium: Bool? = nil,
         sessionID: String? = nil,
         screen: String? = nil,
@@ -39,7 +33,7 @@ public struct SupportContext: Sendable, Hashable, Codable {
         self.build = build
         self.osVersion = osVersion
         self.deviceModel = deviceModel
-        self.channel = channel
+        self.environment = environment
         self.isPremium = isPremium
         self.sessionID = sessionID
         self.screen = screen
@@ -48,7 +42,7 @@ public struct SupportContext: Sendable, Hashable, Codable {
     }
 
     public static func current(
-        channel: Channel,
+        environment: AppEnvironment = .current,
         isPremium: Bool? = nil,
         sessionID: String? = nil,
         screen: String? = nil,
@@ -64,7 +58,7 @@ public struct SupportContext: Sendable, Hashable, Codable {
             build: String((info["CFBundleVersion"] as? String ?? "0").prefix(32)),
             osVersion: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
             deviceModel: String(hardwareModel().prefix(64)),
-            channel: channel,
+            environment: environment,
             isPremium: isPremium,
             sessionID: sessionID,
             screen: screen.map { String($0.prefix(64)) },
@@ -101,7 +95,7 @@ public struct SupportContext: Sendable, Hashable, Codable {
         try c.encode(String(build.prefix(32)), forKey: .build)
         try c.encode(String(osVersion.prefix(32)), forKey: .osVersion)
         try c.encode(String(deviceModel.prefix(64)), forKey: .deviceModel)
-        try c.encode(channel, forKey: .channel)
+        try c.encode(environment.channel, forKey: .channel)
         try c.encodeIfPresent(isPremium, forKey: .isPremium)
         try c.encodeIfPresent(sessionID, forKey: .sessionID)
         try c.encodeIfPresent(screen.map { String($0.prefix(64)) }, forKey: .screen)

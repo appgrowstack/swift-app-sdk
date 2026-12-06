@@ -10,6 +10,7 @@ public final class CampaignEngine: CampaignEventObserving {
 
     @ObservationIgnored public let registry: CampaignRegistry
     @ObservationIgnored public private(set) var set: CampaignSet?
+    @ObservationIgnored public var preview: CampaignPreview = .none
 
     @ObservationIgnored private let fetcher: any CampaignSetFetching
     @ObservationIgnored private let storage: any CampaignStorage
@@ -304,7 +305,7 @@ public final class CampaignEngine: CampaignEventObserving {
             sessionSeconds: max(0, Int(now.timeIntervalSince(launchedAt))),
             history: state.history, sessionShown: sessionShown,
             launchEvents: launchEvents.filter { CampaignRules.remembersInLaunch(set, $0) }, event: event, texts: texts,
-            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), params: params
+            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), params: params, preview: preview
         )
     }
 

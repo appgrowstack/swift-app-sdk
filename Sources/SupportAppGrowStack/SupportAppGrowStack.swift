@@ -219,11 +219,11 @@ extension AppGrowStack {
         sessionID: @escaping @MainActor () -> String? = { nil },
         bundle: Bundle = .main
     ) -> @MainActor (_ screen: String?) -> SupportContext {
-        let channel = SupportContext.Channel(rawValue: app.channel.rawValue) ?? .debug
+        let environment = app.environment
         let activity = activity
         return { screen in
             SupportContext.current(
-                channel: channel,
+                environment: environment,
                 isPremium: isPremium(),
                 sessionID: sessionID(),
                 screen: screen,

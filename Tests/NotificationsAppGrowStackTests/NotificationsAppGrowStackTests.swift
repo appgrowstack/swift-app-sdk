@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import Foundation
 import NotificationsAppGrowStack
@@ -24,8 +25,8 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 struct Offline: Error {}
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: .production, installID: "A1B2",
-                 app: AppGrowStackApp(version: "3.4.0", build: "340", channel: .appStore, lang: "ja"),
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "A1B2",
+                 app: AppGrowStackApp(version: "3.4.0", build: "340", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 

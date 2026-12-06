@@ -128,29 +128,6 @@ struct OccurrenceCountTests {
     }
 }
 
-@Suite("ビルドの種類")
-struct BuildChannelTests {
-
-    @Test("Debug・シミュレータ・開発用の署名は debug")
-    func debugWins() {
-        #expect(BuildChannel.resolve(isDebugBuild: true, isSimulator: false, hasEmbeddedProvisioningProfile: false, receiptName: "receipt") == .debug)
-        #expect(BuildChannel.resolve(isDebugBuild: false, isSimulator: true, hasEmbeddedProvisioningProfile: false, receiptName: "sandboxReceipt") == .debug)
-        #expect(BuildChannel.resolve(isDebugBuild: false, isSimulator: false, hasEmbeddedProvisioningProfile: true, receiptName: "sandboxReceipt") == .debug)
-    }
-
-    @Test("sandbox のレシートは TestFlight、それ以外は App Store")
-    func receiptDecides() {
-        #expect(BuildChannel.resolve(isDebugBuild: false, isSimulator: false, hasEmbeddedProvisioningProfile: false, receiptName: "sandboxReceipt") == .testflight)
-        #expect(BuildChannel.resolve(isDebugBuild: false, isSimulator: false, hasEmbeddedProvisioningProfile: false, receiptName: "receipt") == .appstore)
-        #expect(BuildChannel.resolve(isDebugBuild: false, isSimulator: false, hasEmbeddedProvisioningProfile: false, receiptName: nil) == .appstore)
-    }
-
-    @Test("値は封筒の channel の綴り")
-    func rawValues() {
-        #expect(BuildChannel.allCases.map(\.rawValue) == ["debug", "testflight", "appstore"])
-    }
-}
-
 @Suite("初めての起動")
 struct FirstLaunchTests {
 

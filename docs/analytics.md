@@ -29,7 +29,7 @@ later.
   dashboard to check against
 - **Batches to your own server.** `AnalyticsBatchSink` keeps events in a file and sends them in
   batches in a fixed envelope. The app gives it a name, a URL and an authorization closure
-- **The install and the build, done once.** `InstallID`, `BuildChannel` (debug, TestFlight, App
+- **The install and the build, done once.** `InstallID`, `AppEnvironment` (debug, TestFlight, App
   Store), `FirstLaunch` (sends `first_open` once) and `AnalyticsInternalDevice` (marks the makers'
   own devices)
 - **An off switch that remembers.** `AnalyticsSwitch` drops everything while measurement is off,
@@ -85,7 +85,7 @@ Main types.
 | `AnalyticsEvent`, `AnalyticsUserProperty` | What the generated catalog types conform to. `occurred(at:)` makes a `DatedEvent` |
 | `DedupingAnalytics` | Wraps a client and applies each event's counting rule (`DedupScope`) before forwarding |
 | `AnalyticsSwitch` | The person's own off switch, placed in front of every client |
-| `InstallID`, `FirstLaunch`, `OccurrenceCount`, `BuildChannel` | The install id, the first launch and `first_open`, counts kept on the install, and where the build came from |
+| `InstallID`, `FirstLaunch`, `OccurrenceCount`, `AppEnvironment` (its own module) | The install id, the first launch and `first_open`, counts kept on the install, and where the build came from |
 | `ImpressionTracker`, `ImpressionSession` (`AnalyticsSwiftUI`) | When something counts as seen; `.trackScreen` and the impression modifiers use them |
 | `AnalyticsBatchSink` | Keeps events in a file and sends them in batches. `BatchPolicy`, `BatchTransport` and `EnvelopeContext` configure it; `flush()` returns a `FlushReport` |
 | `AnalyticsLog`, `AnalyticsLogViewer` (`AnalyticsSwiftUI`) | The recent events on the device, for a developer menu |

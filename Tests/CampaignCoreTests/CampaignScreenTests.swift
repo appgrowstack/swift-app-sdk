@@ -156,6 +156,49 @@ struct CampaignScreenTests {
         #expect(harness.recorder.events(named: "campaign_eligible").first?.parameters["side"] == .string("holdout"))
     }
 
+    @Test func aPreviewSkipsTheAudienceAndTheHoldout() async throws {
+        let person = (0..<500).map { "user-\($0)" }.first {
+            ExperimentHoldout.side(project: "gamification-app", assignmentID: $0, layer: "paywall_locked_feature",
+                                   holdout: ExperimentHoldout.range(from: 0, to: 500), internalDevice: false).side == .holdout
+        }!
+        let harness = Harness(person: person)
+        harness.segments.value = ["paid"]
+        await harness.load(screenSet([screenCampaign(["holdout": [0, 500]])]))
+        #expect(await harness.engine.decideScreen(placement: "locked_feature") == .none)
+        harness.engine.preview = CampaignPreview.parse("paywall_locked_feature")
+        guard case .show(let choice) = await harness.engine.decideScreen(placement: "locked_feature") else {
+            Issue.record("no preview")
+            return
+        }
+        #expect(choice.screen.id == "paywall_dark_gold_v1")
+        #expect(harness.recorder.events(named: "campaign_eligible").isEmpty)
+    }
+
+    @Test func aPreviewCanSwapTheScreenButOnlyForAScreenInTheSet() async {
+        let harness = Harness()
+        await harness.load(screenSet())
+        harness.engine.preview = CampaignPreview.parse("paywall_locked_feature=paywall_current_v1")
+        guard case .show(let choice) = await harness.engine.decideScreen(placement: "locked_feature") else {
+            Issue.record("no preview")
+            return
+        }
+        #expect(choice.screen.id == "paywall_current_v1")
+        harness.engine.preview = CampaignPreview.parse("paywall_locked_feature=missing_v1,unknown_campaign")
+        guard case .show(let fallback) = await harness.engine.decideScreen(placement: "locked_feature") else {
+            Issue.record("the normal rules should still show the campaign")
+            return
+        }
+        #expect(fallback.screen.id == "paywall_dark_gold_v1")
+        #expect(!harness.recorder.events(named: "campaign_eligible").isEmpty)
+        #expect(await harness.engine.decideScreen(placement: "trial_end") == .none)
+    }
+
+    @Test func aPreviewIsReadFromAShortList() {
+        #expect(CampaignPreview.parse("a,b=s_1, c ").entries == [.init(campaign: "a"), .init(campaign: "b", screen: "s_1"), .init(campaign: "c")])
+        #expect(CampaignPreview.parse("bad id,=x,a=b=c").entries.isEmpty)
+        #expect(CampaignPreview.parse(nil).isEmpty)
+    }
+
     @Test func anUnknownScreenOrTheOldVariantsRejectTheCampaign() async {
         let harness = Harness()
         await harness.load(screenSet([screenCampaign(["screen": "broken"])]))

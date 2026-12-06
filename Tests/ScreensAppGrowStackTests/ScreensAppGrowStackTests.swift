@@ -1,3 +1,4 @@
+import AppEnvironment
 import AppGrowStackCore
 import CampaignCore
 import Foundation
@@ -18,8 +19,8 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 }
 
 private func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", environment: .production, installID: "a1",
-                 app: AppGrowStackApp(version: "3.3.0", build: "330", channel: .appStore, lang: "ja"),
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "a1",
+                 app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 

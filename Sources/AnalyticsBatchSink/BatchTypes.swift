@@ -1,4 +1,5 @@
 import AnalyticsCore
+import AppEnvironment
 import Foundation
 
 public struct EnvelopeContext: Sendable, Equatable {
@@ -6,15 +7,15 @@ public struct EnvelopeContext: Sendable, Equatable {
     public var installID: String
     public var appVersion: String
     public var build: String
-    public var channel: BuildChannel
+    public var environment: AppEnvironment
     public var lang: String
     public var region: String
 
-    public init(installID: String, appVersion: String, build: String, channel: BuildChannel, lang: String, region: String) {
+    public init(installID: String, appVersion: String, build: String, environment: AppEnvironment, lang: String, region: String) {
         self.installID = installID
         self.appVersion = appVersion
         self.build = build
-        self.channel = channel
+        self.environment = environment
         self.lang = lang
         self.region = region
     }
@@ -22,6 +23,7 @@ public struct EnvelopeContext: Sendable, Equatable {
     public static func current(
         defaults: UserDefaults = .standard,
         bundle: Bundle = .main,
+        environment: AppEnvironment = .current,
         locale: Locale = .current
     ) -> EnvelopeContext {
         let info = bundle.infoDictionary ?? [:]
@@ -29,7 +31,7 @@ public struct EnvelopeContext: Sendable, Equatable {
             installID: InstallID.current(defaults: defaults),
             appVersion: info["CFBundleShortVersionString"] as? String ?? "",
             build: info["CFBundleVersion"] as? String ?? "",
-            channel: .current,
+            environment: environment,
             lang: languageTag(of: locale),
             region: locale.region?.identifier ?? ""
         )
