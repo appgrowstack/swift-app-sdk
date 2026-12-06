@@ -1,7 +1,7 @@
 // このファイルは analytics-gen.py が書き出しています。手で編集しないでください。
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
-export const CATALOG_VERSION = 7 as const;
+export const CATALOG_VERSION = 8 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -64,7 +64,7 @@ export const CampaignActionResult = ["completed", "failed", "cancelled"] as cons
 export type CampaignActionResult = (typeof CampaignActionResult)[number];
 export const RemoteScreenCloseHow = ["close_button", "swipe", "action", "purchased"] as const;
 export type RemoteScreenCloseHow = (typeof RemoteScreenCloseHow)[number];
-export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mismatch", "timeout", "bridge_error"] as const;
+export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mismatch", "timeout", "bridge_error", "no_products"] as const;
 export type RemoteScreenFailure = (typeof RemoteScreenFailure)[number];
 export const LinkOpenedKind = ["short", "store_page"] as const;
 export type LinkOpenedKind = (typeof LinkOpenedKind)[number];

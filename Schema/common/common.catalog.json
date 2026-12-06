@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 7,
+  "catalogVersion": 8,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -1373,7 +1373,8 @@
             "bundle_missing",
             "hash_mismatch",
             "timeout",
-            "bridge_error"
+            "bridge_error",
+            "no_products"
           ],
           "extensible": false,
           "appValues": []

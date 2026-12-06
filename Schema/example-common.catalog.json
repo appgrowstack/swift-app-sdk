@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 7
+      "version": 8
     }
   ],
   "events": [
@@ -1425,7 +1425,8 @@
             "bundle_missing",
             "hash_mismatch",
             "timeout",
-            "bridge_error"
+            "bridge_error",
+            "no_products"
           ],
           "extensible": false,
           "appValues": []

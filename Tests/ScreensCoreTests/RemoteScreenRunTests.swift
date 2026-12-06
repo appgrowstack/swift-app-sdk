@@ -8,8 +8,10 @@ private let pageB = Data("<html>b</html>".utf8)
 private let hashA = RemoteScreenBundles.sha256(pageA)
 private let hashB = RemoteScreenBundles.sha256(pageB)
 
-private func screen(_ id: String, _ sha: String, fallback: String = "app", minHost: String = "0.1.0") -> RemoteScreenSpec {
-    RemoteScreenSpec(id: id, sha256: sha, kind: .paywall, minHost: ["ios": minHost], fallback: RemoteScreenFallback(fallback)!)
+private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)
+
+private func screen(_ id: String, _ sha: String, kind: RemoteScreenKind = .paywall, fallback: String = "app", minHost: String = "0.1.0") -> RemoteScreenSpec {
+    RemoteScreenSpec(id: id, sha256: sha, kind: kind, minHost: ["ios": minHost], fallback: RemoteScreenFallback(fallback)!)
 }
 
 @MainActor
@@ -48,20 +50,21 @@ private struct Harness {
     let sink = RecordingRemoteScreenSink()
     let opener: RemoteScreenOpener
 
-    init(stored: [String: Data] = [hashA: pageA, hashB: pageB], purchasing: (any RemoteScreenPurchasing)? = nil) {
+    init(stored: [String: Data] = [hashA: pageA, hashB: pageB],
+         purchasing: (any RemoteScreenPurchasing)? = FakeRemoteScreenPurchasing(products: [nil: [annual]])) {
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: clock, record: sink.record)
     }
 
-    func request() -> RemoteScreenRequest {
+    func request(bKind: RemoteScreenKind = .paywall) -> RemoteScreenRequest {
         let a = screen("a", hashA, fallback: "b")
-        let b = screen("b", hashB)
+        let b = screen("b", hashB, kind: bKind)
         return RemoteScreenRequest(screen: a, screens: ["a": a, "b": b], placement: "paywall_main", campaign: "c1")
     }
 
-    func open(_ behaviors: [String: FakeRemoteScreenSurface.Behavior], registeredAtMs: Int? = nil,
+    func open(_ behaviors: [String: FakeRemoteScreenSurface.Behavior], bKind: RemoteScreenKind = .paywall, registeredAtMs: Int? = nil,
               made: ((FakeRemoteScreenSurface) -> Void)? = nil) async -> RemoteScreenRun? {
-        await opener.open(request(), registeredAtMs: registeredAtMs) { shown, _ in
+        await opener.open(request(bKind: bKind), registeredAtMs: registeredAtMs) { shown, _ in
             let surface = FakeRemoteScreenSurface(behaviors[shown.screen.id] ?? .silent, warm: shown.screen.id == "a", clock: clock, stepMs: 10)
             made?(surface)
             return surface
@@ -90,6 +93,29 @@ struct RemoteScreenRunTests {
         let harness = Harness(purchasing: purchasing)
         _ = try #require(await harness.open(["a": .ready(height: nil)]))
         #expect(purchasing.offeringsAsked == [nil])
+    }
+
+    @Test func aPaywallWithoutProductsIsNeverOpenedAndEndsInTheApp() async {
+        let harness = Harness(purchasing: FakeRemoteScreenPurchasing(products: [:]))
+        var made = 0
+        let run = await harness.open(["a": .ready(height: nil), "b": .ready(height: nil)]) { _ in made += 1 }
+        #expect(run == nil)
+        #expect(harness.failures() == ["a:no_products", "b:no_products"])
+        #expect(made == 0)
+    }
+
+    @Test func withoutPurchasingAPaywallIsNeverOpened() async {
+        let harness = Harness(purchasing: nil)
+        let run = await harness.open(["a": .ready(height: nil), "b": .ready(height: nil)])
+        #expect(run == nil)
+        #expect(harness.failures() == ["a:no_products", "b:no_products"])
+    }
+
+    @Test func aPaywallWithoutProductsFallsBackToAScreenThatSellsNothing() async throws {
+        let harness = Harness(purchasing: FakeRemoteScreenPurchasing(products: [:]))
+        let run = try #require(await harness.open(["a": .ready(height: nil), "b": .ready(height: nil)], bKind: .fullscreen))
+        #expect(run.request.screen.id == "b")
+        #expect(harness.failures() == ["a:no_products"])
     }
 
     @Test func aSilentScreenTimesOutAndFallsBack() async throws {

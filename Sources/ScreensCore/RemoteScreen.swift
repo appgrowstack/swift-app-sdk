@@ -2,7 +2,7 @@ import Foundation
 
 public enum ScreensSDK {
     public static let name = "swift-app-screens"
-    public static let version = "0.14.1"
+    public static let version = "0.15.0"
     public static let platform = "ios"
 }
 
@@ -210,4 +210,5 @@ public enum RemoteScreenFailure: String, Sendable, Hashable, CaseIterable, Error
     case hashMismatch = "hash_mismatch"
     case timeout
     case bridgeError = "bridge_error"
+    case noProducts = "no_products"
 }

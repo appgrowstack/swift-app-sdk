@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 7
+version: 8
 name: common
 dialect: envelope
 
@@ -705,7 +705,7 @@ events:
       reason:
         type: enum
         type_name: RemoteScreenFailure
-        values: [host_too_old, bundle_missing, hash_mismatch, timeout, bridge_error]
+        values: [host_too_old, bundle_missing, hash_mismatch, timeout, bridge_error, no_products]
 
 
   - name: sdk_start

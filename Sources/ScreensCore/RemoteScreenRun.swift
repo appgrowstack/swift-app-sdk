@@ -297,6 +297,10 @@ public final class RemoteScreenOpener {
                 continue
             }
             guard case .ready(let data) = stored else { continue }
+            if spec.kind == .paywall, products.isEmpty {
+                record(.failed(screen: spec.id, reason: .noProducts))
+                continue
+            }
             var timings = RemoteScreenTimings(registeredAtMs: registered)
             timings.preparedAtMs = clock.nowMs()
             let shown = request.with(screen: spec)
