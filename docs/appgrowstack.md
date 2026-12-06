@@ -47,11 +47,11 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `AppConfig.current`) and `stack.exposePriceTier()` |
+| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
-| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `AppConfig.current` |
+| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `RemoteConfigValues.current` |
 | `ScreensAppGrowStack` | Remote screens | `stack.useRemoteScreens(campaigns:host:assignment:)`: answers `register` with the `screen` campaigns' choice, opened in a `RemoteScreenHost` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
 | `NotificationsAppGrowStack` | Notifications | `stack.notificationOpenReporter()`: tells the server a delivery was opened (`POST /v1/notify/opened`). Hand `report(sendID:)` to `NotificationCenterDelegate(reportOpened:)` |
 | `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionDiagnosticSink()`: MetricKit's diagnostics with their call stack trees, for `SessionDiagnosticOutbox(sink:)` (`POST /v1/sessions/diagnostics`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
@@ -102,7 +102,7 @@ let campaigns = CampaignEngine(
     person: stack.person,
     isInternalDevice: stack.isInternalDevice,
     segments: { stack.segments },          // the saved segments, for { "segment": … } in audiences
-    params: .config(),                     // { "param": … } values read from AppConfig.current
+    params: .config(),                     // { "param": … } values read from RemoteConfigValues.current
     placements: [CampaignTemplate.TrialOffer.self],
     record: { event in analytics.track(event.name, event.parameters) }
 )
@@ -112,7 +112,7 @@ let campaigns = CampaignEngine(
 import ConfigAppGrowStack
 import ConfigCore
 
-let config = stack.startConfig(                  // also installs AppConfig.current
+let config = stack.startConfig(                  // also installs RemoteConfigValues.current
     source: stack.configSource(fallback: BundledConfigSetSource(resource: "config")),
     bundled: .bundled("config"),
     assignment: await stack.configAssignment(),   // appTransactionID, else the install id

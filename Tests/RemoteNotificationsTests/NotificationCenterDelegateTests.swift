@@ -8,7 +8,7 @@ actor OpenLog {
     func report(_ id: String) { reported.append(id) }
 }
 
-@Suite("通知を押されたとき")
+@Suite("通知がタップされたとき")
 @MainActor
 struct NotificationCenterDelegateTests {
 
@@ -93,7 +93,7 @@ struct PendingOpenTests {
         NotificationOpen(sendId: id, route: nil, actionIdentifier: UNNotificationDefaultActionIdentifier)
     }
 
-    @Test("失敗した send_id は端末に残り、送り直して届いたら消える")
+    @Test("失敗した send_id は端末に残り、再送して届いたら消える")
     func failedOpenIsKeptAndRetried() async {
         let server = FlakyServer()
         let store = InMemoryPendingOpenStore()
@@ -110,7 +110,7 @@ struct PendingOpenTests {
         #expect(store.load().isEmpty)
     }
 
-    @Test("前の起動で残った物は、新しい delegate でも送り直す")
+    @Test("前の起動で残った物は、新しい delegate でも再送する")
     func survivesRelaunch() async {
         let server = FlakyServer()
         await server.set(down: false)
@@ -151,7 +151,7 @@ struct PendingOpenTests {
         #expect(store.load() == ["snd_2", "snd_3"])
     }
 
-    @Test("送り直しも失敗したら、そこで止めて残りを残す")
+    @Test("再送も失敗したら、そこで止めて残りを残す")
     func retryStopsAtFailure() async {
         let server = FlakyServer()
         let store = InMemoryPendingOpenStore(sendIds: ["snd_1", "snd_2"])

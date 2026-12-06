@@ -52,7 +52,7 @@ struct ConfigSignatureTests {
         let storage = MemoryConfigStorage(set: good, etag: "\"v2\"")
         let forged = try signed(set(3, "forged"), with: other)
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource([.success(.fetched(forged, etag: "\"v3\""))]), storage: storage,
+        let config = RemoteConfigValues(source: FakeConfigSetSource([.success(.fetched(forged, etag: "\"v3\""))]), storage: storage,
                                context: context, assignment: assignment, publicKeys: keys, record: sink.record)
         #expect(config.session.setVersion == 2)
         #expect(await config.refresh() == false)
@@ -64,7 +64,7 @@ struct ConfigSignatureTests {
         let key = Curve25519.Signing.PrivateKey()
         let keys = [ConfigSigningKey(id: "k1", publicKey: key.publicKey.rawRepresentation)]
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: Data(set(5, "unsigned").utf8)),
+        let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: Data(set(5, "unsigned").utf8)),
                                bundled: BundledConfigSetSource(data: Data(set(1, "bundled").utf8)), context: context,
                                assignment: assignment, publicKeys: keys, record: sink.record)
         #expect(config.session.setVersion == 1)

@@ -2,7 +2,7 @@ import Foundation
 
 public enum ScreensSDK {
     public static let name = "swift-app-screens"
-    public static let version = "0.12.6"
+    public static let version = "0.12.7"
     public static let platform = "ios"
 }
 

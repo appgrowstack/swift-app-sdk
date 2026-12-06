@@ -36,7 +36,7 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   no `campaign_eligible`. Your own devices are never in it
 - **Values from config experiments.** A text or string in `show.values` may be
   `{ "param": "<key>" }`: the value is read from the config through `params:`
-  (`CampaignParams.config()` in `CampaignAppGrowStack` reads `AppConfig.current`). A key with no value
+  (`CampaignParams.config()` in `CampaignAppGrowStack` reads `RemoteConfigValues.current`). A key with no value
   skips the campaign like a missing text. When the campaign is shown, each key it read is exposed, so
   the config records `experiment_exposed` with `surface: screen`. Campaigns have no variants of their own
 - **Segments.** An audience can name a segment the server computed: `{ "segment": "power_free" }`

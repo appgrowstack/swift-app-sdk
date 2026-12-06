@@ -28,7 +28,7 @@ struct GeneratedCatalogTests {
         #expect(ExampleEvent.tutorialComplete(items: 3).parameters["items"] == .count(3))
     }
 
-    @Test("bucket 型の属性は帯に落ちる")
+    @Test("bucket 型の属性は帯の値になる")
     func bucketsProperties() {
         #expect(ExampleUserProperty.itemsBucket(0).value == "0")
         #expect(ExampleUserProperty.itemsBucket(3).value == "1_5")
@@ -36,7 +36,7 @@ struct GeneratedCatalogTests {
         #expect(ExampleUserProperty.plan(.paid).value == "paid")
     }
 
-    @Test("型付きの入口があるので、発火点で先頭ドットが使える")
+    @Test("型付きの API があるので、発火点で先頭ドットが使える")
     func keepsLeadingDotSyntax() {
         let analytics = RecordingAnalytics()
         analytics.track(.tutorialBegin)

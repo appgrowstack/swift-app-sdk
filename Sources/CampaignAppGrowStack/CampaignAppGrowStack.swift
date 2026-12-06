@@ -45,7 +45,7 @@ extension AppGrowStack {
 }
 
 extension CampaignParams {
-    public static func config(_ config: @escaping @Sendable () -> AppConfig? = { AppConfig.current }) -> CampaignParams {
+    public static func config(_ config: @escaping @Sendable () -> RemoteConfigValues? = { RemoteConfigValues.current }) -> CampaignParams {
         CampaignParams(
             read: { key, kind in
                 guard let config = config() else { return nil }

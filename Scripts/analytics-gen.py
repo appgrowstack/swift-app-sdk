@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 GENERATED_MARK = "track(event as any AnalyticsEvent)"
+# ja-lint-disable-next-line
 HEADER = "// このファイルは analytics-gen.py が書き出しています。手で編集しないでください。"
 
 GA4_NAME_LIMIT = 40
@@ -125,7 +126,7 @@ def _parse_block(lines, index: int, indent: int):
 
 def _put(result: dict, key: str, value, number: int) -> None:
     if key in result:
-        raise SchemaError(f"{number} 行目: 鍵 {key} が同じ場所に 2 回ある")
+        raise SchemaError(f"{number} 行目: キー {key} が同じ場所に 2 回ある")
     result[key] = value
 
 
@@ -140,7 +141,7 @@ def _parse_map(lines, index: int, indent: int):
         if content.startswith("- "):
             break
         if ":" not in content:
-            raise SchemaError(f"{number} 行目: `鍵: 値` の形にしてください（{content}）")
+            raise SchemaError(f"{number} 行目: `キー: 値` の形にしてください（{content}）")
         key, _, rest = content.partition(":")
         key, rest = key.strip(), rest.strip()
         index += 1
@@ -235,7 +236,7 @@ def _skip_spaces(text: str, index: int) -> int:
 
 
 def _flow_value(text: str, index: int, number: int, *, in_flow: bool = True):
-    """流れ形式の値を 1 つ読み、続きの位置を返す。`[...]` と `{...}` は入れ子にできる。"""
+    """流れ形式の値を 1 つ読み、続きの位置を返す。`[...]` と `{...}` はネストできる。"""
     index = _skip_spaces(text, index)
     if index >= len(text):
         raise SchemaError(f"{number} 行目: 値が途中で終わっている（{text}）")
@@ -255,7 +256,7 @@ def _flow_value(text: str, index: int, number: int, *, in_flow: bool = True):
     if not plain:
         raise SchemaError(f"{number} 行目: 空の値がある（{text}）")
     if ": " in plain or plain.endswith(":"):
-        raise SchemaError(f"{number} 行目: 流れ形式の値の中に `鍵: 値` がある（{plain}）")
+        raise SchemaError(f"{number} 行目: 流れ形式の値の中に `キー: 値` がある（{plain}）")
     return _plain(plain, number), end
 
 
@@ -293,7 +294,7 @@ def _flow_mapping(text: str, index: int, number: int):
             key = text[index:end].strip()
             index = end
         if not key or text[index:index + 1] != ":":
-            raise SchemaError(f"{number} 行目: `{{ 鍵: 値 }}` の形にしてください（{text}）")
+            raise SchemaError(f"{number} 行目: `{{ キー: 値 }}` の形にしてください（{text}）")
         value, index = _flow_value(text, index + 1, number)
         _put(result, key, value, number)
         index = _skip_spaces(text, index)
@@ -452,7 +453,7 @@ def load(path: Path, common: Path | None = None) -> Schema:
     for name in _include_names(raw.get("include")):
         if dialect != "envelope":
             raise SchemaError(
-                f"include: {name} は dialect: envelope のカタログでだけ使える（いまは {dialect}）。"
+                f"include: {name} は dialect: envelope のカタログでだけ使える（今は {dialect}）。"
                 "共通の出来事は固定の封筒で送る前提で、ga4 の予約名（first_open）や first_party の列の数に収まらない"
             )
         included_raw = parse_yaml(_include_path(name, common).read_text(encoding="utf-8"))
@@ -529,7 +530,7 @@ def _include_path(name: str, common: Path | None) -> Path:
 def _reject_unknown_keys(item: dict, allowed: set[str], where: str) -> None:
     unknown = sorted(set(item) - allowed)
     if unknown:
-        raise SchemaError(f"{where}: 知らない鍵 {', '.join(unknown)}（使える鍵は {', '.join(sorted(allowed))}）")
+        raise SchemaError(f"{where}: 知らないキー {', '.join(unknown)}（使えるキーは {', '.join(sorted(allowed))}）")
 
 
 def _apply_extend(items, included: list[Event]) -> None:
@@ -667,7 +668,7 @@ def _track_reason(item: dict, name: str, kind: str) -> str:
     if not isinstance(reason, str) or not reason.strip():
         raise SchemaError(f"{name}: track_reason は理由の文（trackImpression / trackScreen を使えないわけ）")
     if kind not in ("screen", "impression"):
-        raise SchemaError(f"{name}: track_reason は kind が screen か impression の出来事にだけ書ける（いまは {kind}）")
+        raise SchemaError(f"{name}: track_reason は kind が screen か impression の出来事にだけ書ける（今は {kind}）")
     return reason
 
 
@@ -883,7 +884,7 @@ def _validate_token(owner: str, parameter: Parameter, *, value_limit: int) -> li
     try:
         compiled = re.compile(parameter.pattern)
     except re.error as error:
-        problems.append(f"{where}: pattern が正規表現として読めない（{error}）")
+        problems.append(f"{where}: pattern が正規表現として解釈できない（{error}）")
         return problems
     if compiled.fullmatch(""):
         problems.append(f"{where}: pattern が空の文字列に合う。1 字以上を要求してください")
@@ -1010,7 +1011,7 @@ def _render_events(schema: Schema) -> list[str]:
 
 
 def _render_token(event: Event, parameter: Parameter, *, descriptions: bool = True) -> list[str]:
-    """形の決まった文字列の型。**作れたものだけが送れる**ので、発火点に検査を書かせない。"""
+    """形の決まった文字列の型。**作れたものだけが送れる**ので、発火点にチェックを書かせない。"""
     hashes = "#"
     while f'"{hashes}' in parameter.pattern:
         hashes += "#"
@@ -1763,7 +1764,7 @@ def _forwarded_arguments(files: list[tuple[Path, str]], ref: str, type_name: str
 
 
 def _split_top_level(params: str) -> list[str]:
-    """引数の並び（括弧の中）を、入れ子の括弧の外のカンマで分ける。"""
+    """引数の並び（括弧の中）を、ネストした括弧の外のカンマで分ける。"""
     parts: list[str] = []
     depth = 0
     current = ""
@@ -1869,7 +1870,7 @@ def main() -> int:
 
     problems = audit(schema, args.sources)
     for name in unfired_common(schema, args.sources):
-        print(f"（知らせ）共通の出来事 {name} を撃っている場所が無い。その場面がアプリに無いなら、そのままでよい")
+        print(f"（注意）共通の出来事 {name} を撃っている場所が無い。その場面がアプリに無いなら、そのままでよい")
     if problems:
         print("計測の配線がカタログと合っていません:\n", file=sys.stderr)
         for problem in problems:

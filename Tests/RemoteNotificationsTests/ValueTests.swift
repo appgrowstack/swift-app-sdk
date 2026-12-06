@@ -12,7 +12,7 @@ struct ValueTests {
         #expect(Data().lowercaseHex == "")
     }
 
-    @Test("登録は短い鍵の JSON になり、読み戻せる")
+    @Test("登録は短いキーの JSON になり、読み戻せる")
     func registrationJSON() throws {
         let value = DeviceRegistration(token: "ab", apnsEnvironment: .sandbox, timeZone: "Asia/Tokyo",
                                        locale: "ja-JP", appVersion: "1.2.3", authorization: .notDetermined)
@@ -58,7 +58,7 @@ struct ValueTests {
         #expect(odd.route == nil)
     }
 
-    @Test("鍵は差し替えられる")
+    @Test("キーは差し替えられる")
     func customKeys() {
         let open = NotificationOpen(userInfo: ["id": "s", "deeplink": "r"], actionIdentifier: "a",
                                     keys: PayloadKeys(sendId: "id", route: "deeplink"))

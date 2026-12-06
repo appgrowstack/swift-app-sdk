@@ -57,7 +57,7 @@ struct DedupingAnalyticsTests {
         #expect(recorder.count(of: "first_alert") == 1)
     }
 
-    @Test("always 以外は、宣言した窓が実際に repeat を落とす", arguments: DedupScope.allCases)
+    @Test("always 以外は、宣言した期間が実際に repeat を落とす", arguments: DedupScope.allCases)
     func everyScopeNarrowsWhatItClaims(scope: DedupScope) {
         let recorder = RecordingAnalytics()
         let analytics = DedupingAnalytics(recorder, defaults: makeDefaults())
@@ -79,7 +79,7 @@ struct DedupingAnalyticsTests {
         #expect(recorder.propertyLines == ["plan=free", "plan=free"])
     }
 
-    @Test("型が書いた dedupKey が、any AnalyticsEvent 越しにも効く")
+    @Test("型が書いた dedupKey が、any AnalyticsEvent 越しにも有効になる")
     func honoursDedupKeyWrittenOnTheType() {
         let recorder = RecordingAnalytics()
         let analytics = DedupingAnalytics(recorder, defaults: makeDefaults())

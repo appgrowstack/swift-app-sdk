@@ -33,7 +33,7 @@ values, and compare variants in experiments, all decided on the device.
   changes is on screen: `experiment_exposed` is recorded once per experiment and launch, with
   `experiment`, `variant`, `layer`, `key`, `propensity`, `assignment_source` and `surface`
 - **SwiftUI.** `ConfigSwiftUI` adds `Text(param:default:)`, `Color(param:default:)` and
-  `.exposesParam(_:)`. They read `AppConfig.current` and expose the key when the view is made; without
+  `.exposesParam(_:)`. They read `RemoteConfigValues.current` and expose the key when the view is made; without
   a config they show the app's default
 - **Segments.** A condition can be `{ "segment": "<id>" }` (the person is in it) or
   `{ "segment": "<id>", "not": true }`. The app passes the segments saved before the launch
@@ -49,7 +49,7 @@ values, and compare variants in experiments, all decided on the device.
 ```swift
 import ConfigCore
 
-let config = AppConfig(
+let config = RemoteConfigValues(
     source: BundledConfigSetSource(resource: "config"),   // or a connector that fetches from a server
     bundled: .bundled("config"),                     // config.json in the app bundle
     context: ConfigContext(appVersion: "2.4.0", build: "240", channel: "appstore", lang: "ja", firstSeenAt: installDate),
@@ -59,7 +59,7 @@ let config = AppConfig(
     publicKeys: [ConfigSigningKey(id: "k1", base64: signingKey)!],   // checks the set's signature
     record: { event in analytics.track(event.name, event.parameters) }
 )
-AppConfig.current = config
+RemoteConfigValues.current = config
 
 let hard = config.bool("paywall.hard", default: false)
 let cta = config.text("paywall.cta", default: "Continue")
@@ -117,11 +117,11 @@ Main types.
 
 | Type | What it is |
 |---|---|
-| `AppConfig` | Typed values by key, fixed for the launch. `text(_:default:)`, `color(_:default:)` and `expose(_:)`; `AppConfig.current` is the one the app installed |
+| `RemoteConfigValues` | Typed values by key, fixed for the launch. `text(_:default:)`, `color(_:default:)` and `expose(_:)`; `RemoteConfigValues.current` is the one the app installed |
 | `ConfigColor` | A color for light and dark mode, from `#RRGGBB`, `#RRGGBBAA` or a light/dark pair |
 | `ConfigSetSource` | Where sets come from: `BundledConfigSetSource` (shipped in the app) or a connector |
 | `ConfigStorage`, `ConfigAssignmentStore` | What is kept between launches: the last set and its ETag, and the assignment id |
-| `ConfigContext` | The device values rules read; add your own through `AppConfig(facts:)` |
+| `ConfigContext` | The device values rules read; add your own through `RemoteConfigValues(facts:)` |
 | `ConfigEvent`, `ConfigRead`, `ConfigValueSource` | What the SDK hands to your analytics (`experiment_exposed`, `config_rejected`), and where each value came from |
 | `ExperimentCore` | The shared hash, layer buckets, variant and holdout used by config and campaigns |
 | `ConfigSwiftUI` | `Text(param:default:)`, `Color(param:default:)` and `.exposesParam(_:)` |

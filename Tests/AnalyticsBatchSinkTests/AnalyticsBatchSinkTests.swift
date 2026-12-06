@@ -7,7 +7,7 @@ import Testing
 @Suite("溜めてまとめて送る")
 struct AnalyticsBatchSinkTests {
 
-    @Test("束は ENVELOPE.md の形で届く（頭の項目・ミリ秒・id・props）")
+    @Test("バッチは ENVELOPE.md の形で届く（頭の項目・ミリ秒・id・props）")
     func laysOutTheEnvelope() async throws {
         let rig = Rig()
         rig.uid.withLock { $0 = "uid_1" }
@@ -57,7 +57,7 @@ struct AnalyticsBatchSinkTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
     }
 
-    @Test("authorize が throw したら束を残す（トークンが無いだけで捨てない）")
+    @Test("authorize が throw したらバッチを残す（トークンが無いだけで捨てない）")
     func keepsBatchWhenAuthorizationFails() async {
         let rig = Rig()
         let sink = rig.sink(authorize: { throw Failure() })
@@ -70,7 +70,7 @@ struct AnalyticsBatchSinkTests {
         #expect(rig.sender.requests.isEmpty)
     }
 
-    @Test("uid が無ければ uid の鍵を書かない")
+    @Test("uid が無ければ uid のキーを書かない")
     func omitsMissingUID() async throws {
         let rig = Rig()
         let sink = rig.sink()
@@ -103,7 +103,7 @@ struct AnalyticsBatchSinkTests {
         ])
     }
 
-    @Test("版・ビルド・uid が違う出来事は別の束で送る（頭はそれが起きたときの値）")
+    @Test("バージョン・ビルド・uid が違う出来事は別のバッチで送る（頭はそれが起きたときの値）")
     func splitsBatchesByOrigin() async throws {
         let rig = Rig()
         let sink = rig.sink()
@@ -130,7 +130,7 @@ struct AnalyticsBatchSinkTests {
         #expect(BatchOutcome(status: 503, retryAfter: "soon") == .retryLater(after: nil))
     }
 
-    @Test("1束は maxEvents まで。残りは同じ flush の次の束で送る")
+    @Test("1バッチは maxEvents まで。残りは同じ flush の次のバッチで送る")
     func cutsAtEventCount() async {
         let rig = Rig()
         let sink = rig.sink(policy: BatchPolicy(maxEvents: 3, flushThreshold: 1_000))
@@ -142,7 +142,7 @@ struct AnalyticsBatchSinkTests {
         #expect(rig.sender.eventCounts == [3, 3, 1])
     }
 
-    @Test("1束は maxBytes まで。本文はその大きさを超えない")
+    @Test("1バッチは maxBytes まで。本文はその大きさを超えない")
     func cutsAtBytes() async {
         let rig = Rig()
         let limit = 400
@@ -181,7 +181,7 @@ struct AnalyticsBatchSinkTests {
         #expect(rig.sender.names == [["e2", "e3", "e4"]])
     }
 
-    @Test("rejected の束は捨て、次の束に進む")
+    @Test("rejected のバッチは捨て、次のバッチに進む")
     func dropsRejectedBatch() async {
         let rig = Rig()
         rig.sender.script([400, 200])
@@ -193,7 +193,7 @@ struct AnalyticsBatchSinkTests {
         #expect(report == FlushReport(status: .emptied, delivered: 2, discarded: 2, remaining: 0))
     }
 
-    @Test("retryLater は束を残し、待ちが過ぎるまで送らない")
+    @Test("retryLater はバッチを残し、待ちが過ぎるまで送らない")
     func keepsBatchOnRetryLater() async {
         let rig = Rig()
         rig.sender.script([429], retryAfter: "120")
@@ -215,7 +215,7 @@ struct AnalyticsBatchSinkTests {
         #expect(second == FlushReport(status: .emptied, delivered: 1, discarded: 0, remaining: 0))
     }
 
-    @Test("送る処理が throw したら（圏外）束を残し、minimumInterval の後に送り直す")
+    @Test("送る処理が throw したら（圏外）バッチを残し、minimumInterval の後に再送する")
     func keepsBatchWhenUnreachable() async {
         let rig = Rig()
         rig.sender.failNext()
@@ -292,7 +292,7 @@ struct AnalyticsBatchSinkTests {
         #expect(events[1]["occurred_at"] as? Int == Rig.startMilliseconds)
     }
 
-    @Test("lang は BCP 47 の言語の札（簡体字と繁体字を分ける・地域は入れない）")
+    @Test("lang は BCP 47 の言語タグ（簡体字と繁体字を分ける・地域は入れない）")
     func languageTags() {
         let tag = { EnvelopeContext.languageTag(of: Locale(identifier: $0)) }
         #expect(tag("ja_JP") == "ja")

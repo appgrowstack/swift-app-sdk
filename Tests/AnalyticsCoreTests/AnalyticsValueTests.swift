@@ -44,7 +44,7 @@ struct AnalyticsValueTests {
 @Suite("出来事の 1 行表現")
 struct DebugLineTests {
 
-    @Test("パラメータは鍵で整列する")
+    @Test("パラメータはキーで整列する")
     func sortsParametersByKey() {
         let event = SampleEvent(parameters: ["source": .text("teaser"), "count": .count(2)])
         #expect(event.debugLine == "paywall_shown count=2 source=teaser")

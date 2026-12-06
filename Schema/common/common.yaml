@@ -1,4 +1,4 @@
-# 共通カタログ（common）。どのアプリにもある入口・ペイウォール・評価・お知らせの出来事。
+# 共通カタログ（common）。どのアプリにもある起動・ペイウォール・評価・お知らせの出来事。
 # アプリのカタログは `include: common` でこれを取り込み、`extend:` で enum の値と引数を足す。
 # 名前・引数・値を変えるときは、受ける側（集計の SQL）も同じ変更で直す。catalogVersion を上げる。
 #
@@ -9,7 +9,7 @@
 # - bucket の引数は、アプリが `extend:` の `labels:` で帯の名前を決められる（edges は変えられない）
 # - 引数はアプリが足してよい（共通の引数は消せない・型は変えられない）
 # - `optional: true` の引数は値が無いことがある。生成物は Optional で、nil なら props に載らない
-# - 時刻・人・アプリの版などは封筒（Envelope）が持つ。出来事の引数に入れない
+# - 時刻・人・アプリのバージョンなどは封筒（Envelope）が持つ。出来事の引数に入れない
 # - `sent_by: package` の出来事は AnalyticsCore が自分で送る（FirstLaunch・AnalyticsInternalDevice）。
 #   `sent_by: sdk` の出来事はキャンペーンの SDK（swift-app-campaign・kotlin-app-campaign）が作ってアプリの計測に渡し、
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
@@ -20,7 +20,7 @@ name: common
 dialect: envelope
 
 events:
-  # ---- 入口 ----
+  # ---- 起動 ----
   - name: first_open
     kind: outcome
     dedup: install
@@ -285,7 +285,7 @@ events:
         values: [after_notice]
 
   # ---- お知らせ（お知らせの SDK が作ってアプリの計測に渡す） ----
-  # 形の正は約束の schema/notices/events.schema.json
+  # 形は約束の schema/notices/events.schema.json を正とする
   - name: notice_shown
     kind: impression
     dedup: always
@@ -392,7 +392,7 @@ events:
         description: param = アプリの文言・色・画面・screen = リモート画面とキャンペーン・price = 値段の段階を出したペイウォール
 
   # ---- アプリの中のキャンペーン（swift-app-campaign・kotlin-app-campaign が作ってアプリの計測に渡す） ----
-  # 形の正は約束の schema/inapp/events.schema.json と schema/links/link.schema.json。値は型のまま送る（set_version・hours は数）
+  # 形は約束の schema/inapp/events.schema.json と schema/links/link.schema.json を正とする。値は型のまま送る（set_version・hours は数）
   - name: campaign_eligible
     kind: outcome
     dedup: always

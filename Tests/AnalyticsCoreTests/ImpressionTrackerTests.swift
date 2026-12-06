@@ -53,7 +53,7 @@ struct ImpressionTrackerTests {
         #expect(tracker.dwellCompleted() == true)
     }
 
-    @Test("背面に落ちている間は数えない")
+    @Test("背面に回っている間は数えない")
     func doesNotCountInBackground() {
         var tracker = ImpressionTracker()
         _ = tracker.visibility(1)
@@ -61,7 +61,7 @@ struct ImpressionTrackerTests {
         #expect(tracker.dwellCompleted() == false)
     }
 
-    @Test("前面に戻ったら数え直す")
+    @Test("前面に戻ったら再集計する")
     func resumesWhenForegrounded() {
         var tracker = ImpressionTracker()
         _ = tracker.visibility(1)

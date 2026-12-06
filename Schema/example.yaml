@@ -58,7 +58,7 @@ user_properties:
     edges: [1, 6, 16]
     description: 登録件数の帯（生の件数は個人を指しうるので帯にする）
 
-# サーバーの正典から数えるもの。**Swift は生成されない。**
+# サーバーの記録から数えるもの。**Swift は生成されない。**
 facts:
   - name: notified_before_empty
     description: 切れる前に通知が出た品目

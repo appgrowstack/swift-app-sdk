@@ -44,7 +44,7 @@ struct LaunchQueueTests {
         #expect(queue.dropped.isEmpty)
     }
 
-    @Test("閉じるときに決めた後続は、間にシートを挟まず出す")
+    @Test("閉じるときに決めた後続は、途中にシートを挟まず出す")
     func followersComeNext() {
         var queue = LaunchQueue<Screen>([.notice("auto_week"), .deskCard])
         queue.presented(.notice("auto_week"))
@@ -84,7 +84,7 @@ struct LaunchQueueTests {
         #expect(queue.next == .idle)
     }
 
-    @Test("同じ段の中は足した順")
+    @Test("同じグループの中は足した順")
     func insertionOrderWithinSlot() {
         let queue = LaunchQueue<Screen>([.importBooks, .deskCard])
         #expect(queue.next == .present(.importBooks))

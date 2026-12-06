@@ -1103,7 +1103,7 @@ class ExtendByCommonTypeName(unittest.TestCase):
 
 
 class AuditMappingSwitch(unittest.TestCase):
-    """アプリの値から計測の値へ写す switch が返す値を、撃っている値として数える。"""
+    """アプリの値を計測の値に変換する switch が返す値を、撃っている値として数える。"""
 
     def schema(self):
         return app("""\

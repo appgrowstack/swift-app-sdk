@@ -32,11 +32,11 @@ struct AppGrowStackConfigTests {
             fetchedAt: Date(timeIntervalSince1970: 1_800_000_000)))
         let s = stack(http: FakeHTTP(), store: store)
         let sink = RecordingConfigSink()
-        let before = AppConfig.current
-        defer { AppConfig.current = before }
+        let before = RemoteConfigValues.current
+        defer { RemoteConfigValues.current = before }
         let config = s.startConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set),
                                    assignment: ConfigAssignment(id: "tx_1", source: .appTransaction), record: sink.record)
-        #expect(AppConfig.current === config)
+        #expect(RemoteConfigValues.current === config)
         #expect(config.text("paywall.cta", default: "x") == "続ける")
         s.exposePriceTier(config)
         s.exposePriceTier(config)
@@ -53,7 +53,7 @@ struct AppGrowStackConfigTests {
         let s = stack(http: FakeHTTP(), store: MemoryAppGrowStackSegmentStore(membership: AppGrowStackSegmentMembership(
             ids: [], priceTier: "t6000", fetchedAt: Date(timeIntervalSince1970: 1_800_000_000))))
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set), context: s.configContext,
+        let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set), context: s.configContext,
                                assignment: ConfigAssignment(id: "tx_1", source: .appTransaction), record: sink.record)
         s.exposePriceTier(config)
         #expect(sink.events.isEmpty)

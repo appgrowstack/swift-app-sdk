@@ -23,7 +23,7 @@ struct AnalyticsLogTests {
         #expect(log.entries.map(\.name) == ["c", "b"])
     }
 
-    @Test("引数は鍵で整列して 1 行になる")
+    @Test("引数はキーで整列して 1 行になる")
     func rendersParameters() {
         let log = AnalyticsLog()
         log.record(Event(name: "paywall_shown", parameters: ["source": .text("teaser"), "count": .count(2)]))

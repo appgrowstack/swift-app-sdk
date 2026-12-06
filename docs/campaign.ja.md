@@ -1,6 +1,6 @@
 # Campaign
 
-アプリを出し直さずに、合う人に合う物をアプリの中で出す。出すかどうかは端末が決める。
+アプリを再提出せずに、合う人に合う物をアプリの中で出す。出すかどうかは端末が決める。
 
 [English](campaign.md)
 
@@ -12,10 +12,10 @@
 - **型ごとの既定。** `trial_offer`・`review_ask`（OSの評価のダイアログだけ。前に何も挟まない）・`cross_promo` は、既定のプレースメントと動きを持っています（`CampaignTemplate`）
 - **理由付きの純粋な判定。** `CampaignRules.decide` は時計・保存先・通信を読まず、出すキャンペーンか、キャンペーンごとの出さない理由を返します。順番は、古い組・使えない・期間外・きっかけ無し・回数・端末の条件・サーバーの条件・holdout・優先・文と画像です
 - **待った後にもう一度見る。** ほかの全画面が出ている間は待ち、その後に組と回数を読み直します。待っている間に止めた・一時停止した・期間が終わったキャンペーンは出しません
-- **バージョンはビルドの中身から決まる。** キャンペーンの `app_version` は手で書きません。サーバーがキャンペーンに要る機能から、OSごとの一番小さいバージョン `min` と除くバージョン `exclude` を出します（`{ "ios": { "min": "3.3.0", "exclude": ["3.4.0"] } }`）。端末は自分のバージョンがその範囲に入るかだけを見ます。範囲の無いOSには出しません。`app_version` が無い・この形でないキャンペーンは `invalid` で飛ばします
+- **バージョンはビルドの中身から決まる。** キャンペーンの `app_version` は直接書きません。サーバーがキャンペーンに要る機能から、OSごとの一番小さいバージョン `min` と除くバージョン `exclude` を出します（`{ "ios": { "min": "3.3.0", "exclude": ["3.4.0"] } }`）。端末は自分のバージョンがその範囲に入るかだけを見ます。範囲の無いOSには出しません。`app_version` が無い・この形でないキャンペーンは `invalid` で飛ばします
 - **出来事は型のまま。** 出来事の値は型を落とさずに受けるので、`count gte 3` は `3` に当たります。数を文字列の `"3"` で渡すと、当たらないまま気づけない状態にせず `type_mismatch` を記録します
 - **どのキャンペーンにもholdoutを置き、両方の側で数える。** キャンペーンは`layer`と、そのレイヤーの1000の区画の範囲`holdout`（`[from, to)`。置かないなら`null`）を持ちます。人の区画は設定の実験と同じ`floor(hash32("<project>:<id>:<layer>:layer") × 1000 / 2³²)`で、範囲に入れば出さない側です。側は一度決まったら変わりません。どちらの側も `campaign_eligible(side)` を記録するので、2つの集まりを比べられます。記録にはその側を選んだ確率（`propensity`。範囲の幅 ÷ 1000）と組のversion（`policy_version`）が付きます。組のpolicyの`global_holdout`が`true`のとき、レイヤー`global`の区画が`[0, 50)`の人にはどのキャンペーンも出さず（結果は`global_holdout`）、`campaign_eligible`も記録しません。自分の端末は入りません
-- **設定の実験から値を受ける。** `show.values`の文言と文字列には`{ "param": "<key>" }`を書けます。値は`params:`を通して設定から読みます（`CampaignAppGrowStack`の`CampaignParams.config()`は`AppConfig.current`を読みます）。値の無いkeyは、文言が無い時と同じくそのキャンペーンを飛ばします。キャンペーンを出したら、読んだkeyを見せたと伝えるので、設定が`surface: screen`の`experiment_exposed`を記録します。キャンペーンは自分の案を持ちません
+- **設定の実験から値を受ける。** `show.values`の文言と文字列には`{ "param": "<key>" }`を書けます。値は`params:`を通して設定から読みます（`CampaignAppGrowStack`の`CampaignParams.config()`は`RemoteConfigValues.current`を読みます）。値の無いkeyは、文言が無い時と同じくそのキャンペーンを飛ばします。キャンペーンを出したら、読んだkeyを見せたと伝えるので、設定が`surface: screen`の`experiment_exposed`を記録します。キャンペーンは自分の案を持ちません
 - **群れ。** 条件にサーバーが計算した群れを書けます。`{ "segment": "power_free" }` はその群れにいる人に、`{ "segment": "power_free", "not": true }` はいない人に当たります。所属は `segments:` で渡し、判定のたびに読みます
 - **リモート画面。** 型 `screen` のキャンペーン（組の `screen_campaigns`）は、アプリの `placements` と1つの `screen` を持ちます。`screen`は組の `screens` の画面のidか、設定の実験に選ばせる`{ "param": "<key>" }`です。`decideScreen(placement:facts:)` は出来事と同じ順（期間・回数の上限・プレースメントの値と群れを使う対象・holdout・優先）で判定し、画面か、holdoutか、何も無いかを返します。出したら `screenShown(_:)`（keyを見せたと伝えます）、閉じたら `screenFinished(_:purchased:)` を呼びます。組の `screens` と `pricing.tiers` は `CampaignSet.screens` と `priceTiers` で読めます
 - **署名した組。** `publicKeys:`（Ed25519、2つまで）を渡すと、`signature` が合わない組は使わず、`campaign_rejected(_set, bad_signature)` を記録します
@@ -86,7 +86,7 @@ struct CampaignAnalyticsTap: AnalyticsClient {
 }
 ```
 
-アプリのテストでは、登録した物を `campaigns/manifest.json` と比べて確かめます。
+アプリのテストでは、登録した物を `campaigns/manifest.json` と比べて確認します。
 
 ```swift
 try CampaignManifest.verify(campaigns.registry, against: manifestURL)
@@ -106,10 +106,10 @@ try CampaignManifest.verify(campaigns.registry, against: manifestURL)
 | `CampaignPlacement` | キャンペーンを出せるアプリの中の場所。ビューは型の付いた値とタップ・閉じるの呼び出しを持つ`CampaignOffer`を受ける |
 | `CampaignTemplate` | キャンペーンの型ごとに用意した差し込み口 |
 | `CampaignAction` | キャンペーンの`on_tap`が名指す動き。エンジンに登録する |
-| `CampaignSetFetching` | 組の取り先。`BundledCampaignSetFetcher`（アプリに同梱）かコネクタ |
+| `CampaignSetFetching` | 組の取得元。`BundledCampaignSetFetcher`（アプリに同梱）かコネクタ |
 | `CampaignStorage`・`CampaignClock`・`CampaignImagePrefetching` | 保存（`FileCampaignStorage`）・時刻・画像（`URLSessionImagePrefetcher`）のprotocol |
 | `CampaignEventObserving` | アプリの計測が出来事を流すprotocol。エンジンはここで出来事を聞く |
-| `CampaignManifest` | アプリの`campaigns/manifest.json`。アプリが登録した物と比べて確かめる |
+| `CampaignManifest` | アプリの`campaigns/manifest.json`。アプリが登録した物と比べて確認する |
 | `CampaignContext`・`CampaignEvent` | 条件が読むビルドと端末の値と、エンジンがアプリの計測に渡す記録 |
 | `.campaignPlacement(_:in:style:isBusy:content:)`（`CampaignSwiftUI`） | SwiftUIで差し込み口を出す |
 | `CampaignTesting` | `FakeCampaignSetFetcher`・`FakeCampaignClock`・`InMemoryCampaignStorage`・`CampaignEventRecorder`・`FakeImagePrefetcher` |

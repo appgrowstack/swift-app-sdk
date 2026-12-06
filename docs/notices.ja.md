@@ -10,8 +10,8 @@
 ## 機能
 
 - **ベルとバッジ。** `NoticeBell` は上のバーの右端に置きます。角の赤いバッジに未読の数を出します（99より上は `99+`）。タップすると一覧をシートで開くか、渡した `action:` を呼びます
-- **後から読める一覧。** `NoticeList` は1件を1行で出します。種類の丸いアイコン・題（未読の間は太字と点）・本文の1行・日付（今日は時刻、昨日、1週間の中は曜日、それより前は月/日）。1件を開くと既読になり、一覧を開いただけでは既読にしません。「すべて既読」は先に確かめます
-- **詳しい画面。** `NoticeDetail` は日付・題・大きな画像・本文（短いMarkdown）・リンクのボタン1つを出します
+- **後から読める一覧。** `NoticeList` は1件を1行で出します。種類の丸いアイコン・タイトル（未読のときは太字と点）・本文の1行・日付（今日は時刻、昨日、1週間の中は曜日、それより前は月/日）。1件を開くと既読になり、一覧を開いただけでは既読にしません。「すべて既読」は先に確認します
+- **詳しい画面。** `NoticeDetail` は日付・タイトル・大きな画像・本文（短いMarkdown）・リンクのボタン1つを出します
 - **起動時の大事なお知らせ。** `.importantNoticeCard(_:)` がサーバーの枚を1回出します。画像のある新しい機能は、大きな画像と主なボタン1つの下からのシート。画像の無い物とメンテナンスは「OK」のボタン1つの小さなダイアログ。出すか閉じると既読になります
 - **プッシュから開く。** `route` が `notices/<id>` のプッシュは、`open(id, from: .push)` でそのお知らせを開き、`.noticeDetail(_:)` が出します
 - **アプリのテーマ。** `NoticeTheme` は主な色・バッジ・背景・文字の色、角の丸み、書体を受けます。文言は英語と日本語
@@ -66,8 +66,8 @@ func didTapPush(route: String) {
 |---|---|
 | `AppNotices` | このインストールのお知らせ。`notices`・`unreadCount`・`card`・`presented`・`refresh(force:)`・`markRead(_:)`・`markAllRead()`・`open(_:from:)`・`closeDetail()`・`cardShown()`・`cardDismissed()`・`shown(_:surface:)`・`linkTapped(_:)` |
 | `Notice`・`NoticeKind`・`NoticeImportance`・`NoticeImage`・`NoticeLink`・`NoticeFeed` | お知らせ1件と、サーバーが返す一覧 |
-| `NoticeSource`・`NoticeStore` | お知らせの取り先と、最後の一覧の保存先（`UserDefaultsNoticeStore`・`MemoryNoticeStore`） |
+| `NoticeSource`・`NoticeStore` | お知らせの取得元と、最後の一覧の保存先（`UserDefaultsNoticeStore`・`MemoryNoticeStore`） |
 | `NoticeEvents`・`NoticeEvent` | 3つの出来事。`name` と `props` を持つ |
-| `NoticeRoute` | プッシュの `route` からお知らせの id を読む |
+| `NoticeRoute` | プッシュの `route` からお知らせのidを読む |
 | `NoticeBell`・`NoticeBadge`・`NoticeList`・`NoticeRow`・`NoticeDetail`・`ImportantNoticeCard`（`NoticesSwiftUI`） | 画面 |
 | `.importantNoticeCard(_:onLink:)`・`.noticeDetail(_:onLink:)`・`.noticeTheme(_:)` | 起動時の枚・プッシュから開いたお知らせ・テーマのmodifier |

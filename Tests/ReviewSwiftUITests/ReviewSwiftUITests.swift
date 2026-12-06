@@ -4,7 +4,7 @@ import ReviewCore
 @testable import ReviewSwiftUI
 
 @MainActor
-@Suite("画面の側: OS の評価の窓を開く依頼の受け渡し")
+@Suite("画面の側: OS の評価のダイアログを開く依頼の受け渡し")
 struct ReviewSwiftUITests {
 
     @Test("受ける画面が無ければ、頼まずに取りやめる")

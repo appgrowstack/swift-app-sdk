@@ -86,7 +86,7 @@ struct NotificationRegistrationTests {
         #expect(await sender.sent.count == 1)
     }
 
-    @Test("トークン・言語・版のどれかが変われば送り直す")
+    @Test("トークン・言語・バージョンのどれかが変われば再送する")
     func resendsOnChange() async {
         let store = InMemoryRegistrationStore(account: "user-a")
         let sender = Sender()
@@ -106,7 +106,7 @@ struct NotificationRegistrationTests {
         #expect(await sender.sent.map(\.appVersion) == ["1.0.0", "1.0.0", "1.0.0", "1.1.0"])
     }
 
-    @Test("送れなかった登録は受け付け済みにせず、次の refresh で送り直す")
+    @Test("送れなかった登録は受け付け済みにせず、次の refresh で再送する")
     func failedSendIsRetriedNextTime() async {
         let sender = Sender()
         await sender.failOnce()
@@ -213,7 +213,7 @@ struct AccountBindingTests {
         #expect(registration.account == "user-a")
     }
 
-    @Test("トークンが同じでも、アカウントが変わったら送り直す。新しいトークンを待たない")
+    @Test("トークンが同じでも、アカウントが変わったら再送する。新しいトークンを待たない")
     func accountSwitchResendsSameToken() async {
         let sender = Sender()
         let store = InMemoryRegistrationStore(account: "anon-1")

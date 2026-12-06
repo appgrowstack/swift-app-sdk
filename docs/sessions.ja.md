@@ -60,7 +60,7 @@ Button("Hold to finish") {}
 |---|---|
 | `FileSessionSink` | セッションごとのファイルに、バッチを1行のJSONで足す。大きさの上限を超えたら古い物から消す。テスター向けの画面は`files()`を共有できる |
 | `DebugSessionSink` | 直近のバッチをメモリに持ち（`batches`）、1つずつ出力もする |
-| 自前の物 | `func send(_ batch: SessionBatch) async throws -> SessionSinkReply`。投げるとバッチを残して後で送り直す。`.disabled`を返すとそのセッションを止める |
+| 自前の物 | `func send(_ batch: SessionBatch) async throws -> SessionSinkReply`。投げるとバッチを残して後で再送する。`.disabled`を返すとそのセッションを止める |
 
 ### テスト
 
@@ -101,7 +101,7 @@ struct MyApp: App {
 
 ### 画面の録画
 
-`SessionReplayRecorder`と`SessionCapture.startReplay(_:live:configuration:)`は、画面をコマで録る。1秒に1枚まで（新しい画面・タップ・止まったスクロールの後は早めに）、1ptを1pxにして、JPEGにする。前のコマと同じに見えるコマは画像を持たない。コマがメインスレッドを出る前に黒で塗るのは、アプリが`.sessionMask()`でマークした所と、パスワードの入力欄（いつも・外せない）だけ。ふつうの入力欄・ラベル・画像・Webの画面は見えたまま録る（`mask: .marked`、これだけ）。人に見せたくない文が入る所にマークを付ける。隠す所の位置が取れないコマは捨てる。指が触れている間・一覧が動いている間・Low Power Mode・端末が熱い時・電池が20%未満の時は撮らない。撮るのにメインスレッドを長く止めると間を空け、それでも長いとそのセッションの録画を止める（`degraded`）。
+`SessionReplayRecorder`と`SessionCapture.startReplay(_:live:configuration:)`は、画面をコマで録る。1秒に1枚まで（新しい画面・タップ・止まったスクロールの後は早めに）、1ptを1pxにして、JPEGにする。前のコマと同じに見えるコマは画像を持たない。コマがメインスレッドを出る前に黒で塗るのは、アプリが`.sessionMask()`でマークした所と、パスワードの入力欄（いつも・外せない）だけ。ふつうの入力欄・ラベル・画像・Webの画面は見えたまま録る（`mask: .marked`、これだけ）。人に見せたくない文が入る所にマークを付ける。隠す所の位置が取れないコマは捨てる。指が触れている間・一覧が動いている間・Low Power Mode・端末が熱い時・電池が20%未満の時は撮らない。撮るのにメインスレッドを長く止めると間隔を空け、それでも長いとそのセッションの録画を止める（`degraded`）。
 
 コマは塊（`.agsr`）にして端末に溜め（大きさと日数に上限がある）、セッションのバッチの答えが許す時に`SessionReplaySink`で送る。`record`は全部を送る。`buffer`は直近60秒だけを残し、そのセッションで何かがうまくいかなかった時（rage tap・固まった・買わずに閉じたペイウォールなど）だけ送る。塊はWi-Fiなど従量でない回線で送る。優先のセッションは従量の回線でも1日3MBまで送る。`SessionLiveStream`は、見ている人がいる間、同じコマと出来事をすぐ送る。
 

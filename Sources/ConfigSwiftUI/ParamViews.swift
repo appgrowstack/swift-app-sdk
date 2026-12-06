@@ -2,14 +2,14 @@ import ConfigCore
 import SwiftUI
 
 enum ParamShown {
-    static func text(_ key: String, in config: AppConfig?) -> String? {
+    static func text(_ key: String, in config: RemoteConfigValues?) -> String? {
         guard let config else { return nil }
         let read = config.read(key, as: .text, default: .null)
         config.expose(key)
         return read.value.string
     }
 
-    static func color(_ key: String, in config: AppConfig?) -> ConfigColor? {
+    static func color(_ key: String, in config: RemoteConfigValues?) -> ConfigColor? {
         guard let config else { return nil }
         let read = config.read(key, as: .color, default: .null)
         config.expose(key)
@@ -19,7 +19,7 @@ enum ParamShown {
 
 extension Text {
     public init(param key: String, default defaultValue: LocalizedStringKey) {
-        if let text = ParamShown.text(key, in: AppConfig.current) {
+        if let text = ParamShown.text(key, in: RemoteConfigValues.current) {
             self.init(verbatim: text)
         } else {
             self.init(defaultValue)
@@ -27,13 +27,13 @@ extension Text {
     }
 
     public init<S: StringProtocol>(param key: String, default defaultValue: S) {
-        self.init(verbatim: ParamShown.text(key, in: AppConfig.current) ?? String(defaultValue))
+        self.init(verbatim: ParamShown.text(key, in: RemoteConfigValues.current) ?? String(defaultValue))
     }
 }
 
 extension Color {
     public init(param key: String, default defaultValue: Color) {
-        if let color = ParamShown.color(key, in: AppConfig.current) {
+        if let color = ParamShown.color(key, in: RemoteConfigValues.current) {
             self.init(color)
         } else {
             self = defaultValue
@@ -80,7 +80,7 @@ struct ExposesParam: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onAppear {
-            guard let config = AppConfig.current else { return }
+            guard let config = RemoteConfigValues.current else { return }
             for key in keys { config.expose(key) }
         }
     }

@@ -10,17 +10,17 @@ private func set(version: Int, headline: String) -> Data {
 private let context = ConfigContext(appVersion: "2.4.0", build: "240", channel: "appstore", lang: "ja", region: "JP",
                                     firstSeenAt: Date(timeIntervalSince1970: 0), timeZone: TimeZone(identifier: "Asia/Tokyo")!)
 
-struct AppConfigTests {
+struct RemoteConfigValuesTests {
     @Test func usesTheBundledSetUntilOneIsSavedAndTheFetchedSetFromTheNextLaunch() async {
         let storage = MemoryConfigStorage()
         let source = FakeConfigSetSource([.success(.fetched(set(version: 2, headline: "new"), etag: "\"v2\""))])
         let bundled = BundledConfigSetSource(data: set(version: 1, headline: "bundled"))
         let sink = RecordingConfigSink()
-        let first = AppConfig(source: source, storage: storage, bundled: bundled, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
+        let first = RemoteConfigValues(source: source, storage: storage, bundled: bundled, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
         #expect(first.string("paywall_headline", default: "app") == "bundled")
         #expect(await first.refresh())
         #expect(first.string("paywall_headline", default: "app") == "bundled")
-        let next = AppConfig(source: source, storage: storage, bundled: bundled, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
+        let next = RemoteConfigValues(source: source, storage: storage, bundled: bundled, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
         #expect(next.string("paywall_headline", default: "app") == "new")
         #expect(next.session.setVersion == 2)
         #expect(await next.refresh() == false)
@@ -31,7 +31,7 @@ struct AppConfigTests {
     @Test func failuresKeepTheSavedSet() async {
         struct Offline: Error {}
         let storage = MemoryConfigStorage(set: set(version: 3, headline: "saved"), etag: "\"v3\"")
-        let config = AppConfig(source: FakeConfigSetSource([.failure(Offline())]), storage: storage, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: { _ in })
+        let config = RemoteConfigValues(source: FakeConfigSetSource([.failure(Offline())]), storage: storage, context: context, assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: { _ in })
         #expect(await config.refresh() == false)
         #expect(storage.setData == set(version: 3, headline: "saved"))
         #expect(config.string("paywall_headline", default: "app") == "saved")
@@ -48,7 +48,7 @@ struct AppConfigTests {
         }}
         """#.utf8)
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: data), context: context,
+        let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: data), context: context,
                                facts: ["is_premium": .bool(true)], assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
         #expect(config.int("plans", default: 0) == 3)
         #expect(config.double("ratio", default: 0) == 0.5)
@@ -71,7 +71,7 @@ struct AppConfigTests {
         }}
         """#.utf8)
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: data), context: context,
+        let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: data), context: context,
                                assignment: ConfigAssignment(id: "p1", source: .appTransaction), record: sink.record)
         #expect(config.text("paywall.cta", default: "続ける") == "ごほうびを始める")
         #expect(config.text("paywall.title", default: "開く") == "開く")

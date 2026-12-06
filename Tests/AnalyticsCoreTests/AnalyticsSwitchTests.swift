@@ -113,7 +113,7 @@ struct AnalyticsSwitchTests {
         #expect(erased.withLock { $0 } == 0)
     }
 
-    @Test("外側に置けば、止めている間の出来事は install の窓を使わない")
+    @Test("外側に置けば、止めている間の出来事は install の期間を使わない")
     func outsideDedupKeepsInstallWindow() async {
         let defaults = makeDefaults()
         let recorder = RecordingAnalytics()

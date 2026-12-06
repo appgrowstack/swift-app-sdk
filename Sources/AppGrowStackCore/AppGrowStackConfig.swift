@@ -37,17 +37,17 @@ extension AppGrowStack {
     @discardableResult
     public func startConfig(source: any ConfigSetSource, storage: any ConfigStorage = UserDefaultsConfigStorage(),
                             bundled: BundledConfigSetSource? = nil, facts: [String: ConfigJSON] = [:], assignment: ConfigAssignment,
-                            publicKeys: [ConfigSigningKey] = [], record: @escaping @Sendable (ConfigEvent) -> Void) -> AppConfig {
-        let config = AppConfig(source: source, storage: storage, bundled: bundled, context: configContext, facts: facts,
+                            publicKeys: [ConfigSigningKey] = [], record: @escaping @Sendable (ConfigEvent) -> Void) -> RemoteConfigValues {
+        let config = RemoteConfigValues(source: source, storage: storage, bundled: bundled, context: configContext, facts: facts,
                                assignment: assignment, segments: segments, isInternalDevice: isInternalDevice, now: clock(),
                                publicKeys: publicKeys, record: record)
-        AppConfig.current = config
+        RemoteConfigValues.current = config
         return config
     }
 
     public var priceExperiment: AppGrowStackPriceExperiment? { segmentStore.membership?.priceExperiment }
 
-    public func exposePriceTier(_ config: AppConfig? = AppConfig.current) {
+    public func exposePriceTier(_ config: RemoteConfigValues? = RemoteConfigValues.current) {
         guard let experiment = priceExperiment, priceTier != nil, let config else { return }
         config.expose(experiment.arm, key: AppGrowStackPriceExperiment.key, surface: .price)
     }

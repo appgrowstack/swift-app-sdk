@@ -15,8 +15,8 @@ private let set = Data(#"""
    "starts_at":"2026-12-08T00:00:00+09:00","ends_at":null}]}
 """#.utf8)
 
-private func config(lang: String, sink: RecordingConfigSink) -> AppConfig {
-    AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set),
+private func config(lang: String, sink: RecordingConfigSink) -> RemoteConfigValues {
+    RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set),
               context: ConfigContext(appVersion: "3.4.0", build: "340", channel: "appstore", lang: lang,
                                      firstSeenAt: Date(timeIntervalSince1970: 1_796_000_000)),
               assignment: ConfigAssignment(id: "A1B2C3D4-0000-4000-8000-000000000001", source: .appTransaction),

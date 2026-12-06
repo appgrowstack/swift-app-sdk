@@ -10,7 +10,7 @@
 
 - **数え方はカタログが持つ。** イベントごとに `kind`（`screen`・`impression`・`interaction`・`outcome`）と `dedup` の範囲（`session`・`install`・`always`）をYAMLで宣言します
 - **カタログからSwiftを作る。** `Scripts/analytics-gen.py generate` がアプリのイベントの型を書き出すので、イベントの名前の書き間違いや、宣言していないパラメーターでの送信はできません。文字列で送る方法はありません。ジェネレーターはPython 3だけで動きます
-- **重複は1か所で除く。** `DedupingAnalytics` がイベントごとに宣言した範囲を当てるので、呼ぶ側で送ったかどうかを確かめません
+- **重複は1か所で除く。** `DedupingAnalytics` がイベントごとに宣言した範囲を当てるので、呼ぶ側で送ったかどうかを確認しません
 - **インプレッションの定義が決まっている。** 面積の50%が1.0秒見えたら数えます。`ImpressionTracker` は時計を持たないので、シミュレーターも実際に待つことも無しに決まりをテストできます
 - **SwiftUIから送る。** `.trackScreen(_:dwell:)` と `.trackImpression(_:threshold:dwell:)`（iOS 18以降）。クライアントは `.analytics(_:)` で下のビューに渡します
 - **CIでの点検。** `analytics-gen.py audit` が、宣言したのに送っていないイベント・2か所から送っている同じイベント・カタログを通らない送信を見つけます
@@ -18,7 +18,7 @@
 - **受け取る側も同じカタログ。** `--json` と `--ts` で、サーバーやダッシュボードが照らし合わせるためのカタログを書き出します
 - **自分のサーバーにまとめて送る。** `AnalyticsBatchSink` はイベントをファイルに残し、決まったエンベロープでまとめて送ります。アプリは名前・URL・認可のクロージャを渡します
 - **インストールとビルドの扱いを1回で。** `InstallID`・`BuildChannel`（debug・TestFlight・App Store）・`FirstLaunch`（`first_open` を1回だけ送る）・`AnalyticsInternalDevice`（作る側の端末をマークする）
-- **覚えているオフのスイッチ。** `AnalyticsSwitch` は計測がオフの間すべてを捨て、その選択を次の起動でも保ち、送る前の物を消します
+- **覚えているオフのスイッチ。** `AnalyticsSwitch` は計測がオフのときはすべてを捨て、その選択を次の起動でも保ち、送る前の物を消します
 - **送った物を見る。** `ConsoleAnalytics` は統合ログに書き、`AnalyticsLogViewer` は端末の上でログを見せます。テスト用に `AnalyticsTesting` の `RecordingAnalytics` があります
 - **外部の依存なし。** 計測サービスのSDKは入れていません。アダプターはアプリの中の小さな `AnalyticsClient` です
 

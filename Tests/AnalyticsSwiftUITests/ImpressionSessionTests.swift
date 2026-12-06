@@ -5,7 +5,7 @@ import Testing
 @testable import AnalyticsSwiftUI
 
 @MainActor
-@Suite("画面の出来事を数えに繋ぐ")
+@Suite("画面の出来事を集計に繋ぐ")
 struct ImpressionSessionTests {
 
     private let noWait: @Sendable (TimeInterval) async -> Void = { _ in }
@@ -69,7 +69,7 @@ struct ImpressionSessionTests {
         #expect(recorder.count(of: "screen_shown") == 2)
     }
 
-    @Test("背面に落ちている間は数えない")
+    @Test("背面に回っている間は数えない")
     func doesNotFireInBackground() async {
         let recorder = RecordingAnalytics()
         let session = make(recorder)
@@ -81,7 +81,7 @@ struct ImpressionSessionTests {
         #expect(recorder.names.isEmpty)
     }
 
-    @Test("前面に戻ったら数え直す")
+    @Test("前面に戻ったら再集計する")
     func firesAfterReturningToForeground() async {
         let recorder = RecordingAnalytics()
         let session = make(recorder)
@@ -134,7 +134,7 @@ struct ImpressionSessionTests {
         #expect(recorder.count(of: "screen_shown") == 1)
     }
 
-    @Test("真偽値の合図は、面積のしきい値で黙って止まらない")
+    @Test("真偽値の合図は、面積のしきい値で知らせずに止まらない")
     func booleanSignalIsNotGatedByAnAreaThreshold() async {
         let recorder = RecordingAnalytics()
         let session = ImpressionSession(

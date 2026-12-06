@@ -1,20 +1,20 @@
 # サインイン
 
-アプリのサーバーがセッションを出すアプリのサインイン。Apple と Google は本人を確かめる手段で、利用者の id とトークンはアプリのサーバーが出す。
+アプリのサーバーがセッションを出すアプリのサインイン。AppleとGoogleは本人確認の手段で、利用者のidとトークンはアプリのサーバーが出す。
 
 [English](auth.md)
 
 ## 機能
 
-- **セッションはアプリのサーバーが発行する。** アプリの Worker が、ユーザーの ID・24時間のアクセストークン・端末ごとのリフレッシュトークンを発行する。要求はすべてアプリの独自ドメインに送るので、外の会社の認証サービスに届くかどうかに左右されない（たとえば中国本土からは Google のエンドポイントに届かない）
-- **Apple と Google は本人を確かめる手段。** 端末がそれぞれの ID トークンを送り、サーバーが公開キーで確かめて、今のアカウントにつなぐか、そのトークンが付いているアカウントでサインインする
-- **Firebase は移す間だけ。** Firebase Authentication から移すアプリは、移し替えの間だけ `AuthenticationFirebase` のプロダクトを足す（Firebase の SDK は使わない）。前のバージョンが端末に残したセッションをサーバーで交換し、ユーザーの ID をそのまま引き継ぐ
+- **セッションはアプリのサーバーが発行する。** アプリのWorkerが、ユーザーのID・24時間のアクセストークン・端末ごとのリフレッシュトークンを発行する。要求はすべてアプリの独自ドメインに送るので、外の会社の認証サービスに届くかどうかに左右されない（たとえば中国本土からはGoogleのエンドポイントに届かない）
+- **AppleとGoogleは本人確認の手段。** 端末がそれぞれのIDトークンを送り、サーバーが公開キーで検証して、今のアカウントにつなぐか、そのトークンが付いているアカウントでサインインする
+- **Firebaseは移す間だけ。** Firebase Authenticationから移すアプリは、移し替えの間だけ `AuthenticationFirebase` のプロダクトを足す（FirebaseのSDKは使わない）。前のバージョンが端末に残したセッションをサーバーで交換し、ユーザーのIDをそのまま引き継ぐ
 
 | 責務 | プロトコル（コア） | 具象（別ターゲット） |
 |---|---|---|
 | 資格情報の取得 | `CredentialProvider` | `AppleCredentialProvider` / `GoogleCredentialProvider` |
 | セッション交換 | `Authenticator` | `SessionAuthenticator` |
-| Bearer トークン | `AuthTokenProviding` | `SessionTokenProvider` |
+| Bearerトークン | `AuthTokenProviding` | `SessionTokenProvider` |
 
 これらを束ねる `@Observable` な **`AuthenticationStore`**（`@MainActor`）が `state` を公開し、画面はこれを観測する。サインインの後にアプリがすることは、アプリの責務とする。
 
@@ -24,11 +24,11 @@
 |---|---|---|
 | **`Authentication`** | コア抽象（プロトコル・値型・`AuthenticationStore`） | **なし** |
 | **`AuthenticationSession`** | アプリのサーバーのセッション：サインイン・つなぐ・再取得・キーチェーンへの保存・古いセッションの交換 | Foundation / Security（システム） |
-| **`AuthenticationUI`** | SwiftUI ビュー + Environment DI | SwiftUI（システム） |
-| **`AuthenticationApple`** | Apple 資格情報取得 | AuthenticationServices / CryptoKit（システム） |
-| **`AuthenticationGoogle`** | Google 資格情報取得 | GoogleSignIn |
+| **`AuthenticationUI`** | SwiftUIビュー + Environment DI | SwiftUI（システム） |
+| **`AuthenticationApple`** | Apple資格情報取得 | AuthenticationServices / CryptoKit（システム） |
+| **`AuthenticationGoogle`** | Google資格情報取得 | GoogleSignIn |
 
-SDK に依存するのは `AuthenticationGoogle` だけ。画面は `Authentication` と `AuthenticationUI` だけに依存するので、SwiftUI プレビューはほかに何も読み込まない。
+SDKに依存するのは `AuthenticationGoogle` だけ。画面は `Authentication` と `AuthenticationUI` だけに依存するので、SwiftUIプレビューはほかに何も読み込まない。
 
 ## はじめに
 
@@ -71,7 +71,7 @@ struct MyApp: App {
 }
 ```
 
-API クライアントは `authenticator.tokenProvider` から Bearer トークンを受け取る。
+APIクライアントは `authenticator.tokenProvider` からBearerトークンを受け取る。
 
 ```swift
 let token = try await authenticator.tokenProvider.requiredToken()
@@ -118,8 +118,8 @@ struct MainView: View {
 `establishSession()` が、端末が誰としてサインインするかを決める。
 
 1. 保存済みのセッションがあれば、それを使う。アクセストークンの期限が5分を切っていれば先に再取得する。再取得がサーバーに届かなくても、保存済みのセッションを使う
-2. 無ければ、`LegacySessionSource` が前のバージョンのセッションを持っているとき、`/v1/auth/firebase` で交換する（持っている物に合わせて `{ idToken }` か `{ refreshToken }`）。ユーザーの ID は変わらない。**届かない・503 など、やり直せば通るかもしれない失敗では、セッションを作らない**（作ると、その人の記録から外れる）。エラーを投げるので、あとでもう一度呼ぶ。サーバーが「二度と替えられない」と答えたとき（410 `account_deleted`、または Google がリフレッシュトークンを断った 401 `legacy_credential_rejected`）は、前のセッションを消して 3 に進む
-3. どちらも無ければ、`/v1/auth/anonymous` で新しい匿名のセッションを作る。`SessionAuthenticator(…, anonymous: .disabled)`（サインインが任意のアプリ）では作らず、`AuthError.notAuthenticated` を投げる。Apple・Google でサインインするまでサインアウトのまま
+2. 無ければ、`LegacySessionSource` が前のバージョンのセッションを持っているとき、`/v1/auth/firebase` で交換する（持っている物に合わせて `{ idToken }` か `{ refreshToken }`）。ユーザーのIDは変わらない。**届かない・503など、やり直せば通るかもしれない失敗では、セッションを作らない**（作ると、その人の記録から外れる）。エラーを投げるので、あとでもう一度呼ぶ。サーバーが「二度と替えられない」と答えたとき（410 `account_deleted`、またはGoogleがリフレッシュトークンを断った401 `legacy_credential_rejected`）は、前のセッションを消して3に進む
+3. どちらも無ければ、`/v1/auth/anonymous` で新しい匿名のセッションを作る。`SessionAuthenticator(…, anonymous: .disabled)`（サインインが任意のアプリ）では作らず、`AuthError.notAuthenticated` を投げる。Apple・Googleでサインインするまでサインアウトのまま
 
 `store.signIn(with: .anonymous)` も同じ手順を通る。同時に呼ばれたときは1回の試みを分け合う。
 
@@ -129,7 +129,7 @@ struct MainView: View {
 
 ### 匿名アカウントを引き継ぐ
 
-`signIn` はセッションを置き換えるので、匿名ユーザーが Apple でサインインすると新しいユーザー ID になり、匿名アカウントのデータから離れる。`link` は今のアカウントに資格情報をつなぎ、ID を保つ。
+`signIn` はセッションを置き換えるので、匿名ユーザーがAppleでサインインすると新しいユーザーIDになり、匿名アカウントのデータから離れる。`link` は今のアカウントに資格情報をつなぎ、IDを保つ。
 
 ```swift
 do {
@@ -141,9 +141,9 @@ do {
 }
 ```
 
-衝突は、衝突した資格情報そのものを持つ。サーバーはトークンを署名で確かめるので、`signIn(resolving:)` は Apple のシートを出し直さずに、同じトークンでオーナーのアカウントにサインインする。その間にトークンの期限が切れていれば、ストアがプロバイダのシートを出して新しく取る。別の人に切り替えたら、前のセッションの端末をサーバーで無効にする。
+衝突は、衝突した資格情報そのものを持つ。サーバーはトークンを署名で検証するので、`signIn(resolving:)` はAppleのシートをもう一度出さずに、同じトークンでオーナーのアカウントにサインインする。その間にトークンの期限が切れていれば、ストアがプロバイダのシートを出して新しく取る。別の人に切り替えたら、前のセッションの端末をサーバーで無効にする。
 
-`unlink(_:)` はつないだ手段を外す（`DELETE /v1/auth/identities/:provider`）。ユーザー ID は変わらない。
+`unlink(_:)` はつないだ手段を外す（`DELETE /v1/auth/identities/:provider`）。ユーザーIDは変わらない。
 
 ### 持っているアカウントにサインインする
 
@@ -154,7 +154,7 @@ let found = try await store.signInExisting(using: .apple)
 if !found { /* No account uses this Apple ID yet. */ }
 ```
 
-切り替える前に本人に確かめたいとき（アカウントがあると分かってから確かめる）は `SessionAuthenticator.findExisting(with:)` を使う。`commit()` するまで端末のセッションは替わらない。
+切り替える前に本人に確認したいとき（アカウントがあると分かってから確認する）は `SessionAuthenticator.findExisting(with:)` を使う。`commit()` するまで端末のセッションは替わらない。
 
 ```swift
 guard let pending = try await authenticator.findExisting(with: credential) else { return /* not found */ }
@@ -165,9 +165,9 @@ if await confirmReplace(pending.user) {
 }
 ```
 
-### appgrowstack の人
+### appgrowstackの人
 
-アプリのサーバーが app-auth の `onSessionIssued` を appgrowstack につなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdout がインストールでなく人に付いていく。
+アプリのサーバーがapp-authの `onSessionIssued` をappgrowstackにつなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdoutがインストールでなく人に付いていく。
 
 ```swift
 if let person = session.person {
@@ -179,7 +179,7 @@ if let person = session.person {
 
 ### 消したアカウント
 
-消したアカウントには、サーバーが 410 `account_deleted` を返す。`AuthError.accountDeleted` として届く。消したアカウントの古いセッションは忘れ、代わりに新しい匿名のセッションを作る。
+消したアカウントには、サーバーが410 `account_deleted` を返す。`AuthError.accountDeleted` として届く。消したアカウントの古いセッションは忘れ、代わりに新しい匿名のセッションを作る。
 
 ### サインアウト
 
@@ -187,7 +187,7 @@ if let person = session.person {
 
 ### アカウントの削除
 
-`store.deleteAccount()` は Bearer トークンを付けて `DELETE /v1/account`（`accountDeletionPath:` で変えられる）を送り、サーバーが成功してからセッションを消す。Apple につないだアカウントなら、先に Apple のシートを出して新しい認可コードを取り、`{ "appleAuthorizationCode": … }` として送る。サーバーはこれで Apple のトークンを無効にする（審査ガイドライン 5.1.1(v)）。コードは1回きりで、5分ほどで切れるので、削除のときに取る。シートを閉じたら何も消さず、`AuthError.cancelled` を投げる。
+`store.deleteAccount()` はBearerトークンを付けて `DELETE /v1/account`（`accountDeletionPath:` で変えられる）を送り、サーバーが成功してからセッションを消す。Appleにつないだアカウントなら、先にAppleのシートを出して新しい認可コードを取り、`{ "appleAuthorizationCode": … }` として送る。サーバーはこれでAppleのトークンを無効にする（審査ガイドライン5.1.1(v)）。コードは1回きりで、5分ほどで切れるので、削除のときに取る。シートを閉じたら何も消さず、`AuthError.cancelled` を投げる。
 
 ### 拡張とセッションを分け合う
 
@@ -201,9 +201,9 @@ SessionAuthenticator(
 )
 ```
 
-キーチェーンの項目はアプリを消しても残るので、同じ端末で入れ直すと同じユーザーに戻る。セッションとして読めない項目は勝手に消さず `KeychainSessionStore.UndecodableItem` を投げる（`signOut()` で消える）。テストとプレビューは `InMemorySessionStore` を使う。
+キーチェーンの項目はアプリを消しても残るので、同じ端末で入れ直すと同じユーザーに戻る。セッションとして解釈できない項目は勝手に消さず `KeychainSessionStore.UndecodableItem` を投げる（`signOut()` で消える）。テストとプレビューは `InMemorySessionStore` を使う。
 
-端末の保護されたデータが使えない間（再起動後に一度もロックを解いていない間や、ロック中の事前起動・バックグラウンドでの起動）は、キーチェーンが読めず、項目があるのに「見つからない」と答えることもある。`KeychainSessionStore` は「無い」と答える前に `ProtectedDataAvailability`（既定は UIKit を使わない `KeychainProtectedDataProbe`）に確かめ、使えなければ `establishSession()` は新しいアカウントを作らず `ProtectedDataUnavailable` を投げる。`UIApplication.protectedDataDidBecomeAvailableNotification` の後にもう一度呼ぶ。
+端末の保護されたデータが使えない間（再起動後に一度もロックを解いていない間や、ロック中の事前起動・バックグラウンドでの起動）は、キーチェーンが読めず、項目があるのに「見つからない」と答えることもある。`KeychainSessionStore` は「無い」と答える前に `ProtectedDataAvailability`（既定はUIKitを使わない `KeychainProtectedDataProbe`）に確認し、使えなければ `establishSession()` は新しいアカウントを作らず `ProtectedDataUnavailable` を投げる。`UIApplication.protectedDataDidBecomeAvailableNotification` の後にもう一度呼ぶ。
 
 ```swift
 do {
@@ -213,9 +213,9 @@ do {
 }
 ```
 
-### Firebase Authentication から移す
+### Firebase Authenticationから移す
 
-`AuthenticationFirebase` のプロダクトを足し、`FirebaseKeychainLegacySessionSource` を渡す。Firebase Authentication がキーチェーンに残したリフレッシュトークンを Firebase の SDK なしで読み、サーバーが Google で替える。
+`AuthenticationFirebase` のプロダクトを足し、`FirebaseKeychainLegacySessionSource` を渡す。Firebase Authenticationがキーチェーンに残したリフレッシュトークンをFirebaseのSDKなしで読み、サーバーがGoogleで替える。
 
 ```swift
 import AuthenticationFirebase
@@ -227,7 +227,7 @@ SessionAuthenticator(
 )
 ```
 
-交換は1回だけで、サーバーは Firebase の uid をそのままユーザー ID にする。交換の後はキーチェーンの項目を消す。Firebase を使ったことのないアプリは、このパッケージを入れない。
+交換は1回だけで、サーバーはFirebaseのuidをそのままユーザーIDにする。交換の後はキーチェーンの項目を消す。Firebaseを使ったことのないアプリは、このパッケージを入れない。
 
 ### 独自プロバイダ
 

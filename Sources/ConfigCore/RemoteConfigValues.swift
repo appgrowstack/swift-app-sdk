@@ -2,14 +2,14 @@ import Foundation
 
 public enum ConfigSDK {
     public static let name = "swift-app-config"
-    public static let version = "0.12.6"
+    public static let version = "0.12.7"
 }
 
-public final class AppConfig: @unchecked Sendable {
+public final class RemoteConfigValues: @unchecked Sendable {
     private static let currentLock = NSLock()
-    nonisolated(unsafe) private static var installed: AppConfig?
+    nonisolated(unsafe) private static var installed: RemoteConfigValues?
 
-    public static var current: AppConfig? {
+    public static var current: RemoteConfigValues? {
         get { currentLock.withLock { installed } }
         set { currentLock.withLock { installed = newValue } }
     }

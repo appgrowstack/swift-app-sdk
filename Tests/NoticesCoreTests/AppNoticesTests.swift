@@ -39,7 +39,7 @@ final class Clock: @unchecked Sendable {
 
 func notice(_ id: String, importance: NoticeImportance = .normal, read: Bool = false, ago: TimeInterval = 3600, kind: NoticeKind = .feature) -> Notice {
     let base = Date(timeIntervalSince1970: 1_765_000_000)
-    return Notice(id: id, kind: kind, importance: importance, title: "題 \(id)", body: "本文", publishedAt: base.addingTimeInterval(-ago),
+    return Notice(id: id, kind: kind, importance: importance, title: "タイトル \(id)", body: "本文", publishedAt: base.addingTimeInterval(-ago),
                   endsAt: base.addingTimeInterval(86_400 * 30), read: read)
 }
 

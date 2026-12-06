@@ -5,21 +5,21 @@
 
 # swift-app-sdk
 
-iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・起動の画面を持つ。機能ごとに別のライブラリの product で、それぞれ単独で動く。`*AppGrowStack` の product は、機能を AppGrowStack のサーバーにつなぐ。
+iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・起動の画面を持つ。機能ごとに別のライブラリのproductで、それぞれ単独で動く。`*AppGrowStack` のproductは、機能をAppGrowStackのサーバーにつなぐ。
 
 [English](README.md)
 
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.6")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.7")
 ```
 
 ```swift
 .product(name: "CampaignCore", package: "swift-app-sdk")
 ```
 
-## product の一覧
+## productの一覧
 
 | 機能 | product | 説明 |
 |---|---|---|
@@ -35,7 +35,7 @@ iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・
 | サインイン | `Authentication`・`AuthenticationSession`・`AuthenticationUI`・`AuthenticationApple`・`AuthenticationGoogle`・`AuthenticationFirebase` | [docs/auth.ja.md](docs/auth.ja.md) |
 | お知らせ | `NoticesCore`・`NoticesSwiftUI` | [docs/notices.ja.md](docs/notices.ja.md) |
 | 起動の順番 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
-| AppGrowStack のコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`ScreensAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
+| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`ScreensAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
 
 ## 動く環境
 
@@ -44,4 +44,4 @@ iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・
 
 ## ライセンス
 
-MIT。[LICENSE](LICENSE) を見る。変更は [CHANGELOG.md](CHANGELOG.md)。
+MIT。[LICENSE](LICENSE)を見る。変更は[CHANGELOG.md](CHANGELOG.md)。

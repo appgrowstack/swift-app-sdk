@@ -117,7 +117,7 @@ final class EnvStore: Store {
 @MainActor
 final class ConfigStore: Store {
     let env: Env
-    var config: AppConfig?
+    var config: RemoteConfigValues?
     var lastRead: J = .null
     var lastRefresh: J = .null
     init(env: Env) { self.env = env }
@@ -141,7 +141,7 @@ final class ConfigStore: Store {
             let bundled = args["bundled"].flatMap { $0 == .null ? nil : BundledConfigSetSource(data: $0.data) }
             let fallback: (any ConfigSetSource)? = args["fallback"]?.bool == true ? bundled : nil
             let env = self.env
-            config = AppConfig(
+            config = RemoteConfigValues(
                 source: stack.configSource(fallback: fallback),
                 storage: env.configStorage,
                 bundled: bundled,
@@ -169,7 +169,7 @@ final class ConfigStore: Store {
         }
     }
 
-    private func require() throws -> AppConfig {
+    private func require() throws -> RemoteConfigValues {
         guard let config else { throw FlowError(code: "op_failed", message: "launch first") }
         return config
     }

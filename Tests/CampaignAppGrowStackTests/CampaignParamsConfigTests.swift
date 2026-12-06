@@ -18,7 +18,7 @@ private let set = Data(#"""
 struct CampaignParamsConfigTests {
     @Test func campaignsReadParametersFromTheConfigAndExposeThemAsAScreen() {
         let sink = RecordingConfigSink()
-        let config = AppConfig(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set),
+        let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set),
                                context: ConfigContext(appVersion: "3.3.0", build: "330", channel: "appstore", lang: "ja",
                                                       firstSeenAt: Date(timeIntervalSince1970: 0)),
                                assignment: ConfigAssignment(id: "inst-1", source: .appTransaction),
