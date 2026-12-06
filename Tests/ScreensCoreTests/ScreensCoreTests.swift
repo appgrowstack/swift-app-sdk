@@ -152,6 +152,22 @@ struct SelectCaseTests {
         #expect(p1.scriptSHA256 == "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
         #expect(p1.bytes == 1000)
     }
+
+    @Test func aPaywallOrFullscreenWithPresentationSheetOpensAsASheet() throws {
+        let sha = String(repeating: "a", count: 64)
+        func spec(_ kind: String, _ presentation: String?) throws -> RemoteScreenSpec {
+            let tail = presentation.map { #","presentation":"\#($0)""# } ?? ""
+            return try #require(RemoteScreenSpec(id: "p1", json: ScreenJSON(string: #"{"sha256":"\#(sha)","kind":"\#(kind)"\#(tail)}"#)))
+        }
+        #expect(try spec("paywall", nil).presentation == .full)
+        #expect(try spec("paywall", "drawer").presentation == .full)
+        #expect(try spec("paywall", "sheet").presentation == .sheet)
+        #expect(try !spec("paywall", nil).presentsAsSheet)
+        #expect(try spec("paywall", "sheet").presentsAsSheet)
+        #expect(try spec("fullscreen", "sheet").presentsAsSheet)
+        #expect(try spec("sheet", nil).presentsAsSheet)
+        #expect(try !spec("modal", "sheet").presentsAsSheet)
+    }
 }
 
 struct BundleTests {

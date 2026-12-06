@@ -10,7 +10,8 @@ private let shaB = String(repeating: "b", count: 64)
 
 nonisolated(unsafe) private let screens: [String: Any] = [
     "paywall_current_v1": ["sha256": shaA, "kind": "paywall", "min_host": ["ios": "0.1.0"], "fallback": "app", "facts": ["habit_name"]],
-    "paywall_dark_gold_v1": ["sha256": shaB, "kind": "paywall", "fallback": "paywall_current_v1", "dismiss": ["swipe": false]],
+    "paywall_dark_gold_v1": ["sha256": shaB, "kind": "paywall", "fallback": "paywall_current_v1", "dismiss": ["swipe": false],
+                             "presentation": "sheet"],
     "broken": ["sha256": "nothex", "kind": "paywall"],
 ]
 
@@ -60,6 +61,8 @@ struct CampaignScreenTests {
         #expect(set.screens["paywall_current_v1"] == CampaignScreen(id: "paywall_current_v1", sha256: shaA, kind: "paywall",
                                                                     minHost: "0.1.0", fallback: "app", facts: ["habit_name"]))
         #expect(set.screens["paywall_dark_gold_v1"]?.swipe == false)
+        #expect(set.screens["paywall_dark_gold_v1"]?.presentation == "sheet")
+        #expect(set.screens["paywall_current_v1"]?.presentation == "full")
         #expect(set.priceTiers == [CampaignPriceTier(id: "t4800", offering: "tier_4800"),
                                    CampaignPriceTier(id: "t6000", offering: "no_trial", isDefault: true)])
         #expect(set.campaigns.map(\.id) == ["paywall_locked_feature"])

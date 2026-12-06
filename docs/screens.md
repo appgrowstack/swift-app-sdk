@@ -11,6 +11,9 @@ view that feels native: the close button, the presentation, the purchase sheet a
   navigation outside the bundle, no persistent storage, every permission and JS dialog refused
 - **Native feel.** Loaded off screen and presented with UIKit only after the bundle says `ready`; a warm web view;
   a native close button from the first frame; text size, dark mode, Reduce Motion and the safe area handed to CSS
+- **Paywalls as sheets.** A paywall or full screen with `presentation: "sheet"` opens as a large page sheet (rounded
+  top corners, a grabber, the screen behind showing at the top) with the native close button. Swiping down closes it
+  as `dismiss.swipe` says
 - **Fallbacks.** A host too old, a missing bundle, a hash mismatch or no `ready` within 1.5 seconds moves to the
   screen's fallback, then to your own screen (`skipped`)
 - **Native purchases.** The bundle asks to buy a package; only packages of the Offering given to the person, once

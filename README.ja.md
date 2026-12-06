@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/logo-dark.svg">
+  <img src="./docs/brand/logo.svg" alt="appgrowstack" height="36">
+</picture>
+
 # swift-app-sdk
 
 iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・起動の画面を持つ。機能ごとに別のライブラリの product で、それぞれ単独で動く。`*AppGrowStack` の product は、機能を AppGrowStack のサーバーにつなぐ。
@@ -7,7 +12,7 @@ iOS アプリに入れる SDK。計測・アプリの中のキャンペーン・
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.5")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.6")
 ```
 
 ```swift

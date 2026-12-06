@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/logo-dark.svg">
+  <img src="./docs/brand/logo.svg" alt="appgrowstack" height="36">
+</picture>
+
 # swift-app-sdk
 
 On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts, notices and the launch order. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
@@ -7,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.5")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.12.6")
 ```
 
 ```swift

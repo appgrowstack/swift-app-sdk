@@ -93,11 +93,12 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
     public let fallback: String
     public let facts: [String]
     public let swipe: Bool
+    public let presentation: String
     public let bytes: Int?
     public let scriptSHA256: String?
 
     public init(id: String, sha256: String, kind: String, minHost: String? = nil, fallback: String = "app", facts: [String] = [],
-                swipe: Bool = true, bytes: Int? = nil, scriptSHA256: String? = nil) {
+                swipe: Bool = true, presentation: String = "full", bytes: Int? = nil, scriptSHA256: String? = nil) {
         self.id = id
         self.sha256 = sha256
         self.kind = kind
@@ -105,6 +106,7 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
         self.fallback = fallback
         self.facts = facts
         self.swipe = swipe
+        self.presentation = presentation
         self.bytes = bytes
         self.scriptSHA256 = scriptSHA256
     }

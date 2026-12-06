@@ -15,6 +15,10 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         super.init(nibName: nil, bundle: nil)
         let spec = run.request.screen
         switch spec.kind {
+        case .paywall, .fullscreen where spec.presentsAsSheet:
+            modalPresentationStyle = .pageSheet
+            sheetPresentationController?.detents = [.large()]
+            sheetPresentationController?.prefersGrabberVisible = true
         case .paywall, .fullscreen:
             modalPresentationStyle = .fullScreen
         case .sheet:

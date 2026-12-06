@@ -69,11 +69,12 @@ package enum CampaignSetLoader {
             guard fallback == "app" || isName(fallback) else { continue }
             let facts = entry["facts"]?.array?.compactMap(\.string) ?? []
             let swipe = entry["dismiss"]?.object?["swipe"]?.bool ?? true
+            let presentation = entry["presentation"]?.string == "sheet" ? "sheet" : "full"
             let script = entry["script_sha256"]?.string.flatMap { text in
                 text.count == 44 && text.hasSuffix("=") && Data(base64Encoded: text)?.count == 32 ? text : nil
             }
             screens[id] = CampaignScreen(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback, facts: facts, swipe: swipe,
-                                         bytes: entry["bytes"]?.int, scriptSHA256: script)
+                                         presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script)
         }
         return screens
     }

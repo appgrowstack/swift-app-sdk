@@ -47,6 +47,9 @@ struct ScreensAppGrowStackTests {
         let spec = try #require(AppGrowStackScreenMapping.spec(screen))
         #expect(spec.kind == .paywall && spec.fallback == .app && spec.minHost == ["ios": "0.1.0"] && spec.swipeToClose)
         #expect(spec.scriptSHA256 == script && spec.bytes == 1000)
+        #expect(spec.presentation == .full)
+        let sheet = CampaignScreen(id: "paywall_b", sha256: sha, kind: "paywall", presentation: "sheet")
+        #expect(AppGrowStackScreenMapping.spec(sheet)?.presentation == .sheet)
         #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "x", sha256: sha, kind: "popover")) == nil)
 
         let ladder = AppGrowStackScreenMapping.ladder([CampaignPriceTier(id: "t4800", offering: "tier_4800"),

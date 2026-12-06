@@ -40,7 +40,8 @@ public enum AppGrowStackScreenMapping {
     public static func spec(_ screen: CampaignScreen) -> RemoteScreenSpec? {
         guard let kind = RemoteScreenKind(rawValue: screen.kind), let fallback = RemoteScreenFallback(screen.fallback) else { return nil }
         return RemoteScreenSpec(id: screen.id, sha256: screen.sha256, kind: kind, minHost: screen.minHost.map { ["ios": $0] } ?? [:],
-                                fallback: fallback, facts: screen.facts, swipeToClose: screen.swipe, bytes: screen.bytes,
+                                fallback: fallback, facts: screen.facts, swipeToClose: screen.swipe,
+                                presentation: RemoteScreenPresentation(rawValue: screen.presentation) ?? .full, bytes: screen.bytes,
                                 scriptSHA256: screen.scriptSHA256)
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 public enum ScreensSDK {
     public static let name = "swift-app-screens"
-    public static let version = "0.12.5"
+    public static let version = "0.12.6"
     public static let platform = "ios"
 }
 
@@ -16,6 +16,11 @@ public enum RemoteScreenKind: String, Sendable, Hashable, CaseIterable {
 
     public var isInline: Bool { self == .card || self == .banner }
     public var requiresCloseButton: Bool { self == .paywall || self == .fullscreen }
+}
+
+public enum RemoteScreenPresentation: String, Sendable, Hashable, CaseIterable {
+    case full
+    case sheet
 }
 
 public enum RemoteScreenFallback: Sendable, Hashable {
@@ -44,12 +49,13 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public let fallback: RemoteScreenFallback
     public let facts: [String]
     public let swipeToClose: Bool
+    public let presentation: RemoteScreenPresentation
     public let bytes: Int?
     public let scriptSHA256: String?
 
     public init(id: String, sha256: String, kind: RemoteScreenKind, minHost: [String: String] = [:],
                 fallback: RemoteScreenFallback = .app, facts: [String] = [], swipeToClose: Bool = true,
-                bytes: Int? = nil, scriptSHA256: String? = nil) {
+                presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil) {
         self.id = id
         self.sha256 = sha256.lowercased()
         self.kind = kind
@@ -57,6 +63,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.fallback = fallback
         self.facts = facts
         self.swipeToClose = swipeToClose
+        self.presentation = presentation
         self.bytes = bytes
         self.scriptSHA256 = scriptSHA256
     }
@@ -74,7 +81,12 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.init(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback,
                   facts: object["facts"]?.array?.compactMap(\.string) ?? [],
                   swipeToClose: object["dismiss"]?.object?["swipe"]?.bool ?? true,
+                  presentation: object["presentation"]?.string.flatMap(RemoteScreenPresentation.init(rawValue:)) ?? .full,
                   bytes: object["bytes"]?.int, scriptSHA256: script)
+    }
+
+    public var presentsAsSheet: Bool {
+        kind == .sheet || (kind.requiresCloseButton && presentation == .sheet)
     }
 
     public static func screens(_ json: ScreenJSON?) -> [String: RemoteScreenSpec] {
