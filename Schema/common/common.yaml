@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 6
+version: 7
 name: common
 dialect: envelope
 
@@ -473,6 +473,24 @@ events:
       hours:
         type: count
         description: 最後に取れてからの時間
+
+  - name: campaigns_loaded
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 端末が組を読み直した結果が前と違うときだけ1回（起動の最初は必ず・同じ version の 304 が続いても送らない）
+    parameters:
+      set_version:
+        type: count
+        description: 今持つ組のバージョン（組が無いときは 0）
+      result:
+        type: enum
+        type_name: CampaignsLoadResult
+        values: [fetched, not_modified, cached, none]
+        description: fetched は新しい組を取れた・not_modified は 304・cached は取れず手元の組を使う・none は取れず手元にも無い
+      age_seconds:
+        type: count
+        description: 今持つ組を最後に取れてからの秒（none は 0）
 
   - name: campaign_shown
     kind: impression

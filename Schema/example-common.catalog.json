@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 6
+      "version": 7
     }
   ],
   "events": [
@@ -1061,6 +1061,38 @@
         },
         {
           "key": "hours",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
+    },
+    {
+      "name": "campaigns_loaded",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "set_version",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "result",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "fetched",
+            "not_modified",
+            "cached",
+            "none"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "age_seconds",
           "origin": "common",
           "type": "count"
         }

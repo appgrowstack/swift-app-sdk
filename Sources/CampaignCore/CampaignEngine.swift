@@ -39,6 +39,12 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored private var launchFetch: Task<Void, Never>?
     @ObservationIgnored private var pendingUpdate: CampaignObservedEvent?
     @ObservationIgnored private var launchEvents: [CampaignObservedEvent] = []
+    @ObservationIgnored private var lastLoad: LoadReport?
+
+    private struct LoadReport: Equatable {
+        let version: Int
+        let result: CampaignsLoadResult
+    }
 
     private struct Waiting {
         let token: UUID
@@ -126,6 +132,7 @@ public final class CampaignEngine: CampaignEventObserving {
         do {
             result = try await fetcher.fetch(etag: set == nil ? nil : asked.etag)
         } catch {
+            reportLoad(set == nil ? .none : .cached)
             return
         }
         var read: CampaignSetLoader.Result?
@@ -138,10 +145,15 @@ public final class CampaignEngine: CampaignEventObserving {
         }
         guard var state = self.state else { return }
         var fresh: CampaignSet?
+        let load: CampaignsLoadResult
         switch (result, read) {
         case (.notModified, _):
-            guard set != nil else { return }
+            guard set != nil else {
+                reportLoad(.none)
+                return
+            }
             state.fetchedAt = clock.now
+            load = .notModified
         case (.fetched(_, let etag), .loaded(let loaded, let rejections)?):
             for rejection in rejections {
                 report(.rejected(rejection.campaign, version: loaded.version, reason: rejection.reason), into: &state)
@@ -151,14 +163,27 @@ public final class CampaignEngine: CampaignEventObserving {
             state.etag = etag
             state.fetchedAt = clock.now
             state.staleReportedVersion = nil
+            load = .fetched
         case (.fetched, .unusable(let version, let reason)?):
             report(.rejected("_set", version: version, reason: reason), into: &state)
+            load = set == nil ? .none : .cached
         case (.fetched, nil):
             return
         }
         self.state = state
         await storage.saveState(state)
+        reportLoad(load)
         if let fresh { await imageCache.prefetch(fresh) }
+    }
+
+    private func reportLoad(_ result: CampaignsLoadResult) {
+        let version = result == .none ? 0 : set?.version ?? 0
+        let report = LoadReport(version: version, result: result)
+        guard report != lastLoad else { return }
+        lastLoad = report
+        let fetchedAt = result == .none ? nil : state?.fetchedAt
+        let age = fetchedAt.map { max(0, Int(clock.now.timeIntervalSince($0))) } ?? 0
+        record(.loaded(version: version, result: result, ageSeconds: age))
     }
 
     private func prepare() async {

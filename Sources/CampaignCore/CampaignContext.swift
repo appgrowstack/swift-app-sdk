@@ -115,9 +115,22 @@ public struct CampaignEvent: Sendable, Equatable {
         .init(name: "campaigns_stale", parameters: ["set_version": .int(version), "hours": .int(hours)])
     }
 
+    static func loaded(version: Int, result: CampaignsLoadResult, ageSeconds: Int) -> Self {
+        .init(name: "campaigns_loaded", parameters: [
+            "set_version": .int(version), "result": .string(result.rawValue), "age_seconds": .int(ageSeconds),
+        ])
+    }
+
     static func appUpdated(from: String, to: String) -> Self {
         .init(name: "app_updated", parameters: ["from_version": .string(from), "to_version": .string(to)])
     }
+}
+
+enum CampaignsLoadResult: String, Sendable, Equatable {
+    case fetched
+    case notModified = "not_modified"
+    case cached
+    case none
 }
 
 public enum CampaignSkipReason: String, Sendable, Error, CaseIterable {

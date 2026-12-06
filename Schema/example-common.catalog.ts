@@ -2,7 +2,7 @@
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 6 }] as const;
+export const INCLUDES = [{ name: "common", version: 7 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -56,6 +56,8 @@ export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "
 export type CampaignSkipReason = (typeof CampaignSkipReason)[number];
 export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid", "unknown_placement", "unknown_action", "unknown_asset", "unknown_fact", "unknown_operator", "unknown_target", "missing_value", "unknown_value", "type_mismatch"] as const;
 export type CampaignRejectReason = (typeof CampaignRejectReason)[number];
+export const CampaignsLoadResult = ["fetched", "not_modified", "cached", "none"] as const;
+export type CampaignsLoadResult = (typeof CampaignsLoadResult)[number];
 export const CampaignTapTarget = ["action", "link"] as const;
 export type CampaignTapTarget = (typeof CampaignTapTarget)[number];
 export const CampaignDismissVia = ["secondary", "close_button", "swipe_down", "outside"] as const;
@@ -282,6 +284,14 @@ export const EVENTS = {
       hours: { type: "count", origin: "common" },
     },
   },
+  campaigns_loaded: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      set_version: { type: "count", origin: "common" },
+      result: { type: "enum", origin: "common", values: CampaignsLoadResult, extensible: false },
+      age_seconds: { type: "count", origin: "common" },
+    },
+  },
   campaign_shown: {
     kind: "impression", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -393,7 +403,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaign_shown", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 /** 出来事ごとの `props` の型。生成した Swift は引数を全部埋めて送る（`?` の付いた任意の引数は、値が無ければ載らない）。 */
@@ -425,6 +435,7 @@ export interface EventProps {
   campaign_skipped: { campaign: string; set_version: number; trigger: string; reason: CampaignSkipReason };
   campaign_rejected: { campaign: string; set_version: number; reason: CampaignRejectReason };
   campaigns_stale: { set_version: number; hours: number };
+  campaigns_loaded: { set_version: number; result: CampaignsLoadResult; age_seconds: number };
   campaign_shown: { campaign: string; set_version: number; trigger: string; placement: string };
   campaign_tapped: { campaign: string; set_version: number; trigger: string; target: CampaignTapTarget };
   campaign_dismissed: { campaign: string; set_version: number; trigger: string; via: CampaignDismissVia };
