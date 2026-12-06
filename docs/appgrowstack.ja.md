@@ -16,13 +16,13 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 - **答えの読み方は1つの表。** `AppGrowStackAnswer` がどのコネクタでも同じに読みます。2xxは終わり、401・403・408・429・5xxは後で再送し、ほかの4xxは捨てます
 
 - **群れ。** `stack.refreshSegments()` は、保存してある所属が1時間より古ければ、その人の群れを読み（`GET /v1/people/me/segments`）、`UserDefaults` に保存します。失敗したら保存してある所属を残します。設定とキャンペーンが読むのは `stack.segments` です。同じ答えにある値段の段階は `stack.priceTier` で、値段の実験は `stack.priceExperiment` で読めます。値段の段階を出したペイウォールを開くと、`ScreensAppGrowStack`が`stack.exposePriceTier()`を呼び、`experiment_exposed`（`key: pricing.tier`・`surface: price`）を起動ごとに1回記録します。要求には公開キーと `AppGrowStack-Install` を付けます。`assignment:` を渡すと `AppGrowStack-Assignment: <source>:<id>` を、`storefront:`（2文字かApp Storeの3文字）を渡すと2文字にして `AppGrowStack-Storefront` を付けます
-- **差し込み口。** `stack.register(placement:facts:completion:)` はリモート画面を出してよい所を示し、`purchased`・`closed`・`skipped` で答えます。`ScreensAppGrowStack` が無ければいつも `skipped` なので、アプリは自分の画面を出します
+- **差し込み口。** `stack.register(placement:source:facts:completion:)` はリモート画面を出してよい所を示し、`purchased`・`closed`・`skipped` で答えます。`ScreensAppGrowStack` が無ければいつも `skipped` なので、アプリは自分の画面を出します。`source` はペイウォールを開いたきっかけ（カタログの `PaywallSource`。`limit`・`settings` など）で、`paywall_*` の記録に全部入ります。渡さない時はプレースメントの名前を使います。1つのプレースメントを複数のきっかけで使えます
 
 ### コネクタ
 
 | プロダクト | 機能 | 足す物 |
 |---|---|---|
-| `AppGrowStackCore` | なし | `AppGrowStack`・`AppGrowStackApp`・`AppGrowStackEnvironment`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.register(placement:facts:completion:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
+| `AppGrowStackCore` | なし | `AppGrowStack`・`AppGrowStackApp`・`AppGrowStackEnvironment`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.register(placement:source:facts:completion:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
 | `LinksAppGrowStack` | リンク | `stack.attributionResolver()`: インストールの流入元をサーバーで決める（`POST /v1/links/attributions`） |
 | `NoticesAppGrowStack` | お知らせ | `stack.noticeSource()`: このインストールの言語・OS・アプリのバージョンに合うお知らせを取り（`GET /v1/notices`）、既読にする（`POST /v1/notices/read`） |
 | `SupportAppGrowStack` | 問い合わせ | `stack.supportTransport(uid:tokens:)`: スクリーンショット付きの問い合わせ・そのインストールの問い合わせと返事（オーナーのトークンはKeychain）・ヘルプの記事をサーバーで扱う。`stack.supportContext(isPremium:sessionID:)`: 直近の出来事と出したキャンペーンを含む情報 |
@@ -108,7 +108,7 @@ let assignment = await stack.configAssignment()
                                                 assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
 Task { await screens.refresh() }
 
-stack.register(placement: "locked_feature", facts: ["habit_name": .string(habit.name)]) { result in
+stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)]) { result in
     if result == .skipped { showBuiltInPaywall() }
 }
 ```
@@ -119,7 +119,7 @@ stack.register(placement: "locked_feature", facts: ["habit_name": .string(habit.
 
 | 型 | 役割 |
 |---|---|
-| `AppGrowStack` | どのコネクタも読む1つの値。公開キー・環境・install id・アプリ・端末のハッシュ・群れ・値段の段階・`activity`・`register(placement:facts:completion:)` |
+| `AppGrowStack` | どのコネクタも読む1つの値。公開キー・環境・install id・アプリ・端末のハッシュ・群れ・値段の段階・`activity`・`register(placement:source:facts:completion:)` |
 | `AppGrowStackEnvironment`・`AppGrowStackApp` | どのサーバーとやり取りするかと、コネクタが伝えるビルド |
 | `AppGrowStackStorage`・`AppGrowStackDeviceStore`・`AppGrowStackSegmentStore` | 起動をまたいで持つ物。`Memory…`はテストとプレビュー用 |
 | `AppGrowStackHTTP` | コネクタの要求を送る（既定は`URLSessionAppGrowStackHTTP`）。テストではフェイクを渡す |

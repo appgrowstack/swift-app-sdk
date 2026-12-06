@@ -202,17 +202,19 @@ public struct RemoteScreenPlan: Sendable, Hashable {
     public var sha256: String
     public var kind: RemoteScreenKind
     public var placement: String
+    public var source: String
     public var campaign: String
     public var priceTier: String?
     public var setVersion: Int
     public var inlineHeight: ClosedRange<Double>?
 
-    public init(screen: String, sha256: String, kind: RemoteScreenKind, placement: String, campaign: String,
+    public init(screen: String, sha256: String, kind: RemoteScreenKind, placement: String, source: String? = nil, campaign: String,
                 priceTier: String? = nil, setVersion: Int = 0, inlineHeight: ClosedRange<Double>? = nil) {
         self.screen = screen
         self.sha256 = sha256
         self.kind = kind
         self.placement = placement
+        self.source = source ?? placement
         self.campaign = campaign
         self.priceTier = priceTier
         self.setVersion = setVersion
@@ -221,7 +223,7 @@ public struct RemoteScreenPlan: Sendable, Hashable {
 
     public init(_ request: RemoteScreenRequest) {
         self.init(screen: request.screen.id, sha256: request.screen.sha256, kind: request.screen.kind, placement: request.placement,
-                  campaign: request.campaign ?? "", priceTier: request.priceTier, setVersion: request.setVersion,
+                  source: request.source, campaign: request.campaign ?? "", priceTier: request.priceTier, setVersion: request.setVersion,
                   inlineHeight: request.inlineHeight)
     }
 }

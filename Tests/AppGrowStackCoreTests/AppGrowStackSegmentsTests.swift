@@ -97,12 +97,14 @@ struct AppGrowStackSegmentsTests {
         }
         #expect(result == .skipped)
         await MainActor.run {
-            s.placementHandler = { placement, facts, completion in
-                completion(placement == "locked_feature" && facts["n"] == .int(3) ? .purchased : .closed)
+            s.placementHandler = { placement, source, facts, completion in
+                completion(placement == "locked_feature" && source == "limit" && facts["n"] == .int(3) ? .purchased : .closed)
             }
         }
         let handled = await withCheckedContinuation { continuation in
-            Task { @MainActor in s.register(placement: "locked_feature", facts: ["n": .int(3)]) { continuation.resume(returning: $0) } }
+            Task { @MainActor in
+                s.register(placement: "locked_feature", source: "limit", facts: ["n": .int(3)]) { continuation.resume(returning: $0) }
+            }
         }
         #expect(handled == .purchased)
     }

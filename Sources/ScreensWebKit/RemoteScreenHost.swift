@@ -18,7 +18,7 @@ public final class RemoteScreenHost {
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
                 region: String = Locale.current.region?.identifier ?? "US", clock: any RemoteScreenClock = SystemRemoteScreenClock(),
-                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                paywallCount: (@MainActor () -> Int)? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         let platform = RemoteScreenPlatform(
             openURL: { url in
                 #if canImport(UIKit)
@@ -27,7 +27,7 @@ public final class RemoteScreenHost {
             },
             haptic: { RemoteScreenHaptics.play($0) })
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, actions: actions, urlHosts: urlHosts, lang: lang, region: region,
-                                    platform: platform, clock: clock, record: record)
+                                    platform: platform, clock: clock, paywallCount: paywallCount, record: record)
     }
 
     public func warmUp() {

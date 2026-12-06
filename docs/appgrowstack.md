@@ -39,15 +39,17 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
   which records `experiment_exposed` (`key: pricing.tier`, `surface: price`) once per launch. The request carries the public key and
   `AppGrowStack-Install`; with `assignment:` also `AppGrowStack-Assignment: <source>:<id>`, and with
   `storefront:` (alpha-2 or the App Store's alpha-3) `AppGrowStack-Storefront` as alpha-2
-- **Placements.** `stack.register(placement:facts:completion:)` marks a place where a remote screen may be
+- **Placements.** `stack.register(placement:source:facts:completion:)` marks a place where a remote screen may be
   shown and answers `purchased`, `closed` or `skipped`. Without `ScreensAppGrowStack` it is always
-  `skipped`, so the app shows its own screen
+  `skipped`, so the app shows its own screen. `source` is what opened the paywall (the catalog's
+  `PaywallSource`, such as `limit` or `settings`) and goes into every `paywall_*` record; without it the
+  placement is used. Several sources may share one placement
 
 ### Connectors
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
+| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackEnvironment`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.register(placement:source:facts:completion:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
@@ -133,7 +135,7 @@ let assignment = await stack.configAssignment()
                                                 assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
 Task { await screens.refresh() }
 
-stack.register(placement: "locked_feature", facts: ["habit_name": .string(habit.name)]) { result in
+stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)]) { result in
     if result == .skipped { showBuiltInPaywall() }
 }
 ```
@@ -144,7 +146,7 @@ Main types.
 
 | Type | What it is |
 |---|---|
-| `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:facts:completion:)` |
+| `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:source:facts:completion:)` |
 | `AppGrowStackEnvironment`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
 | `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackSegmentStore` | What is kept between launches. `Memory…` versions are for tests and previews |
 | `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |

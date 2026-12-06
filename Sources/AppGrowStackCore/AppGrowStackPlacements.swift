@@ -15,7 +15,7 @@ public enum AppGrowStackFact: Sendable, Hashable {
 }
 
 public typealias AppGrowStackPlacementHandler = @MainActor @Sendable (
-    _ placement: String, _ facts: [String: AppGrowStackFact],
+    _ placement: String, _ source: String?, _ facts: [String: AppGrowStackFact],
     _ completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void
 ) -> Void
 
@@ -37,9 +37,9 @@ extension AppGrowStack {
         set { placementBox.handler = newValue }
     }
 
-    @MainActor public func register(placement: String, facts: [String: AppGrowStackFact] = [:],
+    @MainActor public func register(placement: String, source: String? = nil, facts: [String: AppGrowStackFact] = [:],
                                     completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void) {
         guard let handler = placementHandler else { return completion(.skipped) }
-        handler(placement, facts, completion)
+        handler(placement, source, facts, completion)
     }
 }

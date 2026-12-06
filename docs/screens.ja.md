@@ -10,6 +10,7 @@ HTMLのバンドルで組んだマーケティングの画面（ペイウォー�
 - **シートのペイウォール。** `presentation: "sheet"` のペイウォールと全画面は、pageSheetのlarge（上の角が丸く、グラバーが付き、後ろの画面が少し見える）にネイティブの×を付けて出す。下へのスワイプで閉じるかは `dismiss.swipe` に従う
 - **代わりの画面。** ホストが古い・バンドルが無い・sha256が合わない・1.5秒で `ready` が来ない時は画面の `fallback`、最後はアプリの画面（`skipped`）
 - **購入はネイティブ。** バンドルはパッケージの購入を頼むだけ。その人に割り当てたOfferingの物で、ストアの値段を読んだ後だけ通す。値段はストアの文字で、バンドルに書かない
+- **ペイウォールの記録。** ペイウォールは`paywall_shown`（`nth`付き）・`paywall_purchase_tapped`・`paywall_purchase_result`（`sheet_s`付き）・`paywall_closed`も記録する。欄はKotlinのSDKと同じ。`source`は要求の`source`（ペイウォールを開いたきっかけ）で、無い時はプレースメントの名前。`nth`は`paywallCount:`から取る。起動をまたいで数えるならインストールの回数を渡す
 - **その場に置く差し込み口。** `RemoteScreenSlot` はカードや帯が `ready` になるまで高さを取らない
 - **依存なし。** Foundation・CryptoKit・WebKit・UIKit・SwiftUIだけ
 
@@ -26,13 +27,14 @@ let host = RemoteScreenHost(
         openHabitNew(template: args["template"]?.string)
     }],
     urlHosts: ["example.com"],
+    paywallCount: { OccurrenceCount.next("paywall_shown") },
     record: { event in analytics.track(event.name, event.props) }
 )
 host.warmUp()
 await host.prefetch(screens)
 
 let result = await host.present(RemoteScreenRequest(
-    screen: screens[0], placement: "locked_feature", campaign: "paywall_locked_feature", offering: "default",
+    screen: screens[0], placement: "locked_feature", source: "limit", campaign: "paywall_locked_feature", offering: "default",
     facts: ["habit_name": .string("Run")]
 ))
 if result == .skipped { showBuiltInPaywall() }

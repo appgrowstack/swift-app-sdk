@@ -2,7 +2,7 @@ import Foundation
 
 public enum ScreensSDK {
     public static let name = "swift-app-screens"
-    public static let version = "0.12.7"
+    public static let version = "0.12.8"
     public static let platform = "ios"
 }
 
@@ -132,6 +132,7 @@ public struct RemoteScreenRequest: Sendable {
     public var screen: RemoteScreenSpec
     public var screens: [String: RemoteScreenSpec]
     public var placement: String
+    public var source: String?
     public var campaign: String?
     public var priceTier: String?
     public var offering: String?
@@ -140,12 +141,13 @@ public struct RemoteScreenRequest: Sendable {
     public var facts: [String: RemoteScreenFact]
     public var inlineHeight: ClosedRange<Double>?
 
-    public init(screen: RemoteScreenSpec, screens: [String: RemoteScreenSpec] = [:], placement: String, campaign: String? = nil,
+    public init(screen: RemoteScreenSpec, screens: [String: RemoteScreenSpec] = [:], placement: String, source: String? = nil, campaign: String? = nil,
                 priceTier: String? = nil, offering: String? = nil, setVersion: Int = 0,
                 assignmentSource: String? = nil, facts: [String: RemoteScreenFact] = [:], inlineHeight: ClosedRange<Double>? = nil) {
         self.screen = screen
         self.screens = screens
         self.placement = placement
+        self.source = source
         self.campaign = campaign
         self.priceTier = priceTier
         self.offering = offering

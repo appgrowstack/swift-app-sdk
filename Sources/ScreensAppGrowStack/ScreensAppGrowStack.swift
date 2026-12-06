@@ -73,13 +73,13 @@ public enum AppGrowStackScreenMapping {
         }
     }
 
-    public static func request(_ choice: CampaignScreenChoice, set: CampaignSet, facts: [String: RemoteScreenFact],
+    public static func request(_ choice: CampaignScreenChoice, set: CampaignSet, source: String? = nil, facts: [String: RemoteScreenFact],
                                personTier: String?, assignmentSource: String?, storefront: String?) -> RemoteScreenRequest? {
         guard let spec = spec(choice.screen) else { return nil }
         let tier = RemoteScreenPricing.tier(ladder(set.priceTiers), personTier: personTier, assignmentSource: assignmentSource,
                                             storefront: storefront)
-        return RemoteScreenRequest(screen: spec, screens: specs(set), placement: choice.placement, campaign: choice.campaign,
-                                   priceTier: tier?.id, offering: tier?.offering,
+        return RemoteScreenRequest(screen: spec, screens: specs(set), placement: choice.placement, source: source,
+                                   campaign: choice.campaign, priceTier: tier?.id, offering: tier?.offering,
                                    setVersion: choice.setVersion, assignmentSource: assignmentSource, facts: facts)
     }
 }
@@ -99,9 +99,11 @@ extension AppGrowStack {
     @MainActor
     public func remoteScreenHost(purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
                                  urlHosts: Set<String> = [], store: any RemoteScreenBundleStore = FileRemoteScreenBundleStore(),
+                                 paywallCount: (@MainActor () -> Int)? = nil,
                                  record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> RemoteScreenHost {
         record(startEvent)
-        return RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchasing, actions: actions, urlHosts: urlHosts, record: record)
+        return RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchasing, actions: actions, urlHosts: urlHosts,
+                                paywallCount: paywallCount, record: record)
     }
 }
 #endif
@@ -127,21 +129,22 @@ public final class AppGrowStackRemoteScreens {
 
     private static func key(_ placement: String, _ campaign: String?) -> String { "\(placement)\u{1F}\(campaign ?? "")" }
 
-    func resolve(_ placement: String, _ facts: [String: RemoteScreenFact]) async -> (CampaignScreenChoice, RemoteScreenRequest)? {
+    func resolve(_ placement: String, source: String? = nil, _ facts: [String: RemoteScreenFact]) async
+        -> (CampaignScreenChoice, RemoteScreenRequest)? {
         let decision = await campaigns.decideScreen(placement: placement, facts: facts.mapValues(AppGrowStackScreenMapping.campaignValue))
         guard case .show(let choice) = decision, let set = campaigns.set,
-              let request = AppGrowStackScreenMapping.request(choice, set: set, facts: facts, personTier: stack.priceTier,
+              let request = AppGrowStackScreenMapping.request(choice, set: set, source: source, facts: facts, personTier: stack.priceTier,
                                                               assignmentSource: assignment?.source, storefront: await storefront())
         else { return nil }
         choices[Self.key(placement, choice.campaign)] = choice
         return (choice, request)
     }
 
-    func handle(_ placement: String, _ facts: [String: AppGrowStackFact],
+    func handle(_ placement: String, source: String?, _ facts: [String: AppGrowStackFact],
                 _ completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void) {
         let registeredAtMs = host.opener.clock.nowMs()
         Task { @MainActor in
-            guard let (choice, request) = await resolve(placement, facts.mapValues(AppGrowStackScreenMapping.fact)),
+            guard let (choice, request) = await resolve(placement, source: source, facts.mapValues(AppGrowStackScreenMapping.fact)),
                   !request.screen.kind.isInline else { return completion(.skipped) }
             let result = await host.present(request, registeredAtMs: registeredAtMs)
             choices[Self.key(placement, choice.campaign)] = nil
@@ -178,9 +181,9 @@ extension AppGrowStack {
         -> AppGrowStackRemoteScreens {
         let screens = AppGrowStackRemoteScreens(stack: self, campaigns: campaigns, host: host, assignment: assignment,
                                                 storefront: storefront)
-        placementHandler = { [weak screens] placement, facts, completion in
+        placementHandler = { [weak screens] placement, source, facts, completion in
             guard let screens else { return completion(.skipped) }
-            screens.handle(placement, facts, completion)
+            screens.handle(placement, source: source, facts, completion)
         }
         host.onShown = { [weak screens] request in screens?.shown(request) }
         host.inlineResolver = { [weak screens] placement, facts in

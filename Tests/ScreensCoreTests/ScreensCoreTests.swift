@@ -229,32 +229,62 @@ struct PricingTests {
     }
 }
 
+private struct Recorded: Equatable {
+    let name: String
+    let props: [String: ScreenJSON]
+}
+
 struct PaywallRecordTests {
     private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "pro.annual", price: "¥6,000", period: .year)
 
-    @Test func aPaywallSendsThePaywallRecordsWithScreen() {
+    @Test func thePaywallRecordsMatchTheParityFixtureSharedWithKotlin() throws {
+        let data = try Data(contentsOf: casesDirectory.deletingLastPathComponent().appending(path: "Parity/paywall-events.json"))
+        let fixture = try #require(ScreenJSON.parse(data)?.object)
+        let planJSON = try #require(fixture["plan"]?.object)
+        let steps = try #require(fixture["steps"]?.object)
+        let screen = try #require(planJSON["screen"]?.string)
+        let placement = try #require(planJSON["placement"]?.string)
+        let plan = RemoteScreenPlan(screen: screen, sha256: shaA, kind: .paywall, placement: placement,
+                                    source: planJSON["source"]?.string, campaign: "c")
+        let nth = try #require(planJSON["nth"]?.int)
         let start = Date(timeIntervalSince1970: 1_000)
-        let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "locked_feature", campaign: "c")
+        func at(_ key: String) throws -> Date {
+            let seconds = try #require(steps[key]?.int)
+            return start.addingTimeInterval(Double(seconds))
+        }
+        let resultName = try #require(steps["result"]?.string)
+        let result = try #require(RemoteScreenPurchaseResult(rawValue: resultName))
         var recorder = RemoteScreenPaywallRecorder(plan: plan, paywallID: "0000abcd")
-        let shown = recorder.shown(at: start)
-        #expect(shown.map(\.name) == ["paywall_shown"])
-        #expect(shown[0].props["screen"] == .string("a"))
-        #expect(shown[0].props["source"] == .string("locked_feature"))
-        let tapped = recorder.purchaseTapped(annual, at: start.addingTimeInterval(4))
-        #expect(tapped[0].props["product"] == .string("yearly"))
-        #expect(tapped[0].props["open_s"] == .int(4))
-        #expect(recorder.purchaseResult(annual, .purchased, at: start.addingTimeInterval(7))[0].props["sheet_s"] == .int(3))
-        let closed = recorder.closed(.purchased, at: start.addingTimeInterval(9))
-        #expect(closed.map(\.name) == ["paywall_closed"])
-        #expect(closed[0].props["result"] == .string("purchased"))
-        #expect(closed[0].props["product"] == .string("yearly"))
-        #expect(closed[0].props["pw_id"] == .string("0000abcd"))
+        let events = recorder.shown(at: try at("shown_s"), nth: { nth })
+            + recorder.purchaseTapped(annual, at: try at("tapped_s"))
+            + recorder.purchaseResult(annual, result, at: try at("result_s"))
+            + recorder.closed(.purchased, at: try at("result_s"))
+        let expected = try #require(fixture["events"]?.array).map { event in
+            let props = event.object?["props"]?.object?.entries.map { entry in
+                (entry.key, entry.value == .string("<pw_id>") ? ScreenJSON.string("0000abcd") : entry.value)
+            } ?? []
+            return Recorded(name: event.object?["name"]?.string ?? "", props: Dictionary(uniqueKeysWithValues: props))
+        }
+        #expect(events.map { Recorded(name: $0.name, props: Dictionary(uniqueKeysWithValues: $0.props.entries.map { ($0.key, $0.value) })) }
+            == expected)
+    }
+
+    @Test func withoutASourceThePlacementIsTheSource() {
+        let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "locked_feature", campaign: "c")
+        var recorder = RemoteScreenPaywallRecorder(plan: plan)
+        #expect(recorder.shown(at: Date(), nth: { 1 })[0].props["source"] == .string("locked_feature"))
+    }
+
+    @Test func theSourceOfTheRequestReachesThePlan() {
+        let request = RemoteScreenRequest(screen: spec("a", sha: shaA), placement: "locked_feature", source: "limit")
+        #expect(RemoteScreenPlan(request).source == "limit")
+        #expect(RemoteScreenPlan(request).placement == "locked_feature")
     }
 
     @Test func otherKindsSendNoPaywallRecords() {
         let plan = RemoteScreenPlan(screen: "card", sha256: shaA, kind: .card, placement: "home_top", campaign: "c")
         var recorder = RemoteScreenPaywallRecorder(plan: plan)
-        #expect(recorder.shown(at: Date()).isEmpty)
+        #expect(recorder.shown(at: Date(), nth: { Issue.record("counted a card"); return 0 }).isEmpty)
         #expect(recorder.closed(.closeButton, at: Date()).isEmpty)
     }
 

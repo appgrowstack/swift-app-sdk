@@ -18,6 +18,10 @@ view that feels native: the close button, the presentation, the purchase sheet a
   screen's fallback, then to your own screen (`skipped`)
 - **Native purchases.** The bundle asks to buy a package; only packages of the Offering given to the person, once
   the store's prices are loaded. Prices are the store's strings, never written in the bundle
+- **Paywall records.** A paywall also records `paywall_shown` (with `nth`), `paywall_purchase_tapped`,
+  `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
+  `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from
+  `paywallCount:`; pass the install's count to keep it across launches
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
@@ -34,13 +38,14 @@ let host = RemoteScreenHost(
         openHabitNew(template: args["template"]?.string)
     }],
     urlHosts: ["example.com"],
+    paywallCount: { OccurrenceCount.next("paywall_shown") },
     record: { event in analytics.track(event.name, event.props) }
 )
 host.warmUp()
 await host.prefetch(screens)
 
 let result = await host.present(RemoteScreenRequest(
-    screen: screens[0], placement: "locked_feature", campaign: "paywall_locked_feature", offering: "default",
+    screen: screens[0], placement: "locked_feature", source: "limit", campaign: "paywall_locked_feature", offering: "default",
     facts: ["habit_name": .string("Run")]
 ))
 if result == .skipped { showBuiltInPaywall() }

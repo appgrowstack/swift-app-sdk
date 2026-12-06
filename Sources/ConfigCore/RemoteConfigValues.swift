@@ -2,7 +2,7 @@ import Foundation
 
 public enum ConfigSDK {
     public static let name = "swift-app-config"
-    public static let version = "0.12.7"
+    public static let version = "0.12.8"
 }
 
 public final class RemoteConfigValues: @unchecked Sendable {

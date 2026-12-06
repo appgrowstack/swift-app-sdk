@@ -105,14 +105,17 @@ public final class RemoteScreenRun {
     private let clock: any RemoteScreenClock
     private let startedAtMs: Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
+    private let paywallCount: @MainActor () -> Int
     private var outcome: LoadOutcome?
     private var waiting: CheckedContinuation<LoadOutcome, Never>?
     private var restored = false
 
     public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any RemoteScreenPurchasing)?,
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
-                timings: RemoteScreenTimings, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 },
+                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.request = request
+        self.paywallCount = paywallCount
         self.purchasing = purchasing
         self.actions = actions
         self.platform = platform
@@ -164,7 +167,7 @@ public final class RemoteScreenRun {
     }
 
     public func markShown() {
-        paywall.shown(at: Date()).forEach(record)
+        paywall.shown(at: Date(), nth: paywallCount).forEach(record)
     }
 
     public func tearDown() {
@@ -243,11 +246,15 @@ public final class RemoteScreenOpener {
     private let region: String
     private let platform: RemoteScreenPlatform
     public let clock: any RemoteScreenClock
+    private let paywallCount: @MainActor () -> Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
 
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String, region: String, platform: RemoteScreenPlatform = .init(),
-                clock: any RemoteScreenClock = SystemRemoteScreenClock(), record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                clock: any RemoteScreenClock = SystemRemoteScreenClock(), paywallCount: (@MainActor () -> Int)? = nil,
+                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+        let shownPaywalls = RemoteScreenShownPaywalls()
+        self.paywallCount = paywallCount ?? { shownPaywalls.next() }
         self.bundles = bundles
         self.purchasing = purchasing
         self.actions = Dictionary(actions.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
@@ -282,11 +289,21 @@ public final class RemoteScreenOpener {
                 plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
                 products: products, screenFacts: spec.facts, facts: request.facts)
             let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, actions: actions, platform: platform,
-                                      clock: clock, timings: timings, record: record)
+                                      clock: clock, timings: timings, paywallCount: paywallCount, record: record)
             let surface = makeSurface(shown, data)
             if case .ready = await run.load(on: surface, webViewAtMs: clock.nowMs()) { return run }
             run.tearDown()
         }
         return nil
+    }
+}
+
+@MainActor
+private final class RemoteScreenShownPaywalls {
+    private var count = 0
+
+    func next() -> Int {
+        count += 1
+        return count
     }
 }

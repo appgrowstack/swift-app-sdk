@@ -34,15 +34,16 @@ public struct RemoteScreenPaywallRecorder: Sendable {
 
     private func event(_ name: String, _ extra: [(String, ScreenJSON)]) -> [RemoteScreenEvent] {
         guard isPaywall else { return [] }
-        let base: [(String, ScreenJSON)] = [("source", .string(plan.placement)), ("pw_id", .string(paywallID)), ("screen", .string(plan.screen))]
+        let base: [(String, ScreenJSON)] = [("source", .string(plan.source)), ("pw_id", .string(paywallID)), ("screen", .string(plan.screen))]
         return [RemoteScreenEvent(name: name, props: ScreenObject(base + extra))]
     }
 
     private func seconds(since date: Date?, now: Date) -> Int { max(0, Int(now.timeIntervalSince(date ?? now))) }
 
-    public mutating func shown(at now: Date) -> [RemoteScreenEvent] {
+    public mutating func shown(at now: Date, nth: () -> Int) -> [RemoteScreenEvent] {
         shownAt = now
-        return event("paywall_shown", [])
+        guard isPaywall else { return [] }
+        return event("paywall_shown", [("nth", .int(nth()))])
     }
 
     public mutating func purchaseTapped(_ product: RemoteScreenProduct, at now: Date) -> [RemoteScreenEvent] {
