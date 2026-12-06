@@ -12,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.13.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.13.2")
 ```
 
 ```swift
