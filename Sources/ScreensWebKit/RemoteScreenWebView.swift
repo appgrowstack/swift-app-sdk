@@ -8,6 +8,7 @@ import UIKit
 public enum RemoteScreenScheme {
     public static let name = RemoteScreenOrigin.scheme
     public static let hostName = "agsScreenHost"
+    static let heightName = "agsScreenHeight"
 
     public static func contentSecurityPolicy(scriptSHA256: String?) -> String {
         let script = scriptSHA256.map { "'sha256-\($0)'" } ?? "'none'"
@@ -70,6 +71,31 @@ enum RemoteScreenWebViewFactory {
     })();
     """
 
+    static let contentHeightScript = """
+    (function () {
+      var handler = window.webkit.messageHandlers.\(RemoteScreenScheme.heightName);
+      var body = document.body;
+      if (!handler || !body || typeof ResizeObserver !== 'function') { return; }
+      var last = 0;
+      var measure = function () {
+        var bottom = 0;
+        for (var i = 0; i < body.children.length; i++) {
+          bottom = Math.max(bottom, body.children[i].getBoundingClientRect().bottom);
+        }
+        var height = Math.ceil(bottom + window.scrollY);
+        if (height > 0 && height !== last) { last = height; handler.postMessage(height); }
+      };
+      var observer = new ResizeObserver(measure);
+      for (var i = 0; i < body.children.length; i++) { observer.observe(body.children[i]); }
+      new MutationObserver(function (records) {
+        records.forEach(function (record) {
+          record.addedNodes.forEach(function (node) { if (node.nodeType === 1) { observer.observe(node); } });
+        });
+        measure();
+      }).observe(body, { childList: true });
+    })();
+    """
+
     static let deliverScript = "var h = window.\(RemoteScreenScheme.hostName); if (h && typeof h.onmessage === 'function') { h.onmessage({ data: data }); }"
 
     static func environmentScript(textScale: Double, dark: Bool, reduceMotion: Bool) -> String {
@@ -110,7 +136,9 @@ enum RemoteScreenWebViewFactory {
         controller.addUserScript(WKUserScript(source: hostScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: environmentScript(textScale: textScale, dark: dark, reduceMotion: reduceMotion),
                                               injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: contentHeightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         controller.add(handler, contentWorld: .page, name: RemoteScreenScheme.hostName)
+        controller.add(handler, contentWorld: .page, name: RemoteScreenScheme.heightName)
         configuration.userContentController = controller
 
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)

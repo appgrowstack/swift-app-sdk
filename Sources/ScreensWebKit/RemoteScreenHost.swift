@@ -63,7 +63,7 @@ public final class RemoteScreenHost {
               let surface = run.surface as? RemoteScreenWebSurface else {
             return .skipped
         }
-        guard let presenter = Self.topViewController() else {
+        guard presenting == nil, let presenter = await Self.settledPresenter() else {
             run.tearDown()
             return .skipped
         }
@@ -72,21 +72,24 @@ public final class RemoteScreenHost {
         let controller = RemoteScreenViewController(run: run, webView: surface.webView)
         return await withCheckedContinuation { continuation in
             var finished = false
-            run.onEnd = { [weak controller] how in
+            let finish = { (result: RemoteScreenResult) in
                 guard !finished else { return }
                 finished = true
+                run.tearDown()
+                continuation.resume(returning: result)
+            }
+            run.onEnd = { [weak controller] how in
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
-                if let controller, controller.presentingViewController != nil, !controller.isBeingDismissed {
-                    controller.dismiss(animated: true) { run.tearDown(); continuation.resume(returning: result) }
-                } else {
-                    run.tearDown()
-                    continuation.resume(returning: result)
+                guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
+                    return finish(result)
                 }
+                presenting.dismiss(animated: true) { finish(result) }
             }
             presenter.present(controller, animated: true) { [weak self] in
                 run.markShown()
                 self?.onShown?(run.request)
             }
+            if controller.presentingViewController == nil { finish(.skipped) }
         }
         #else
         return .skipped
@@ -96,6 +99,17 @@ public final class RemoteScreenHost {
     #if canImport(UIKit)
     static func presentedSize() -> CGSize {
         topViewController()?.view.window?.bounds.size ?? UIScreen.main.bounds.size
+    }
+
+    static func settledPresenter(attempts: Int = 40) async -> UIViewController? {
+        for _ in 0..<attempts {
+            guard let top = topViewController() else { return nil }
+            if top.presentedViewController == nil, top.transitionCoordinator == nil, !top.isBeingPresented, !top.isBeingDismissed {
+                return top
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
     }
 
     static func topViewController() -> UIViewController? {

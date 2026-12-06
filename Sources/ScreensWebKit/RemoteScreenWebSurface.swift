@@ -30,6 +30,8 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
     let isWarm: Bool
     private let sha256: String
     private weak var run: RemoteScreenRun?
+    private(set) var contentHeight: Double?
+    var onContentHeight: ((Double) -> Void)?
 
     var webView: WKWebView { parts.webView }
 
@@ -55,6 +57,7 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
     }
 
     func tearDown() {
+        onContentHeight = nil
         parts.guardDelegate.onFailure = nil
         parts.guardDelegate.onFinish = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -62,6 +65,12 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
     }
 
     func receive(_ message: WKScriptMessage) {
+        if message.name == RemoteScreenScheme.heightName {
+            guard message.frameInfo.isMainFrame, let height = (message.body as? NSNumber)?.doubleValue, height.isFinite, height > 0 else { return }
+            contentHeight = height
+            onContentHeight?(height)
+            return
+        }
         guard let text = message.body as? String else { return }
         let origin = message.frameInfo.securityOrigin
         run?.receive(text, from: RemoteScreenOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host))

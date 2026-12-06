@@ -18,7 +18,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         case .paywall, .fullscreen where spec.presentsAsSheet:
             modalPresentationStyle = .pageSheet
             sheetPresentationController?.detents = [.large()]
-            sheetPresentationController?.prefersGrabberVisible = true
+            sheetPresentationController?.prefersGrabberVisible = spec.swipeToClose
         case .paywall, .fullscreen:
             modalPresentationStyle = .fullScreen
         case .sheet:
@@ -56,7 +56,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         closeButton.configuration = configuration
         closeButton.accessibilityLabel = String(localized: "Close")
         closeButton.translatesAutoresizingMaskIntoConstraints = false
-        closeButton.addAction(UIAction { [weak self] _ in self?.run.nativeClose(.closeButton) }, for: .primaryActionTriggered)
+        closeButton.addAction(UIAction { [weak self] _ in self?.closeTapped() }, for: .primaryActionTriggered)
         view.addSubview(closeButton)
         NSLayoutConstraint.activate([
             closeButton.widthAnchor.constraint(equalToConstant: 44),
@@ -66,6 +66,11 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
                 ? closeButton.leftAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leftAnchor, constant: 4)
                 : closeButton.rightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.rightAnchor, constant: -4),
         ])
+    }
+
+    private func closeTapped() {
+        closeButton.isEnabled = false
+        run.nativeClose(.closeButton)
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

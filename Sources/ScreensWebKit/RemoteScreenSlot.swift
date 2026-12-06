@@ -72,7 +72,13 @@ extension RemoteScreenHost {
         guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound)),
               let surface = run.surface as? RemoteScreenWebSurface else { return nil }
         let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
-        let inline = RemoteScreenInline(run: run, webView: surface.webView, height: clamp(run.readyHeight))
+        surface.webView.fitsContent()
+        let inline = RemoteScreenInline(run: run, webView: surface.webView, height: clamp(surface.contentHeight ?? run.readyHeight))
+        surface.onContentHeight = { [weak inline] height in
+            let fitted = clamp(height)
+            guard let inline, inline.height != fitted else { return }
+            inline.height = fitted
+        }
         run.onEnd = { [weak inline, weak run] _ in
             inline?.onClose?()
             run?.tearDown()
@@ -80,6 +86,18 @@ extension RemoteScreenHost {
         run.markShown()
         onShown?(run.request)
         return inline
+    }
+}
+
+extension WKWebView {
+    func fitsContent() {
+        #if canImport(UIKit)
+        scrollView.isScrollEnabled = false
+        scrollView.bounces = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.setContentOffset(.zero, animated: false)
+        #endif
     }
 }
 
