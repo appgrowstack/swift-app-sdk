@@ -28,6 +28,7 @@ public struct RemoteScreenTimings: Sendable, Hashable {
     public var bridgeAtMs: Int?
     public var readyAtMs: Int?
     public var warm = false
+    public var prepared = false
 
     public init(registeredAtMs: Int) {
         self.registeredAtMs = registeredAtMs
@@ -39,7 +40,8 @@ public struct RemoteScreenTimings: Sendable, Hashable {
 
     public var props: [(String, ScreenJSON)] {
         [("prepare_ms", since(preparedAtMs)), ("webview_ms", since(webViewAtMs)), ("page_ms", since(pageAtMs)),
-         ("bridge_ms", since(bridgeAtMs)), ("ready_ms", since(readyAtMs)), ("warm", .bool(warm))]
+         ("bridge_ms", since(bridgeAtMs)), ("ready_ms", since(readyAtMs)), ("warm", .bool(warm)),
+         ("prepared", .bool(prepared))]
     }
 
     public func applied(to event: RemoteScreenEvent) -> RemoteScreenEvent {
@@ -96,6 +98,7 @@ public final class RemoteScreenRun {
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
     public var surface: (any RemoteScreenSurface)?
+    public private(set) var held: [RemoteScreenEvent]?
 
     private var machine: RemoteScreenHostMachine
     private var paywall: RemoteScreenPaywallRecorder
@@ -113,9 +116,10 @@ public final class RemoteScreenRun {
 
     public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any RemoteScreenPurchasing)?,
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
-                timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 },
+                timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 }, held: [RemoteScreenEvent]? = nil,
                 record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.request = request
+        self.held = held
         self.paywallCount = paywallCount
         self.purchasing = purchasing
         self.actions = actions
@@ -169,6 +173,17 @@ public final class RemoteScreenRun {
         handle(machine.step(.nativeClose(atMs: now, how: how)))
     }
 
+    public func reveal(registeredAtMs: Int) {
+        guard let events = held else { return }
+        held = nil
+        let at = clock.nowMs()
+        timings.registeredAtMs = registeredAtMs
+        timings.readyAtMs = at
+        timings.prepared = true
+        machine.reveal(atMs: max(0, at - startedAtMs))
+        for event in events { record(timings.applied(to: event)) }
+    }
+
     public func markShown() {
         paywall.shown(at: Date(), nth: paywallCount).forEach(record)
     }
@@ -190,9 +205,13 @@ public final class RemoteScreenRun {
         if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
             timings.readyAtMs = clock.nowMs()
         }
-        for event in step.events { record(timings.applied(to: event)) }
+        if held != nil {
+            held?.append(contentsOf: step.events)
+        } else {
+            for event in step.events { record(timings.applied(to: event)) }
+        }
         if let reply = step.reply { surface?.deliver(reply) }
-        for effect in step.effects { perform(effect) }
+        for effect in step.effects where held == nil || !effect.waitsForSight { perform(effect) }
         guard let call = step.waiting else { return }
         if case .purchase(let id, _) = call {
             if waitingForPurchase != nil { waitingForPurchase?.append(id); return }
@@ -281,9 +300,13 @@ public final class RemoteScreenOpener {
         self.record = record
     }
 
-    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil,
+    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false,
                      surface makeSurface: (RemoteScreenRequest, Data) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         let registered = registeredAtMs ?? clock.nowMs()
+        var held: [RemoteScreenEvent]? = holding ? [] : nil
+        let note = { (event: RemoteScreenEvent) in
+            if held != nil { held?.append(event) } else { self.record(event) }
+        }
         var screens = request.screens
         screens[request.screen.id] = request.screen
         let products = request.screen.kind.isInline ? [] : await purchasing?.products(offering: request.offering) ?? []
@@ -293,12 +316,12 @@ public final class RemoteScreenOpener {
             next = spec.fallback.text
             let stored = await bundles.stored(sha256: spec.sha256)
             if let reason = RemoteScreenSelection.failure(spec, stored: stored.hash) {
-                record(.failed(screen: spec.id, reason: reason))
+                note(.failed(screen: spec.id, reason: reason))
                 continue
             }
             guard case .ready(let data) = stored else { continue }
             if spec.kind == .paywall, products.isEmpty {
-                record(.failed(screen: spec.id, reason: .noProducts))
+                note(.failed(screen: spec.id, reason: .noProducts))
                 continue
             }
             var timings = RemoteScreenTimings(registeredAtMs: registered)
@@ -308,9 +331,10 @@ public final class RemoteScreenOpener {
                 plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
                 products: products, screenFacts: spec.facts, facts: request.facts)
             let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, actions: actions, platform: platform,
-                                      clock: clock, timings: timings, paywallCount: paywallCount, record: record)
+                                      clock: clock, timings: timings, paywallCount: paywallCount, held: held, record: record)
             let surface = makeSurface(shown, data)
             if case .ready = await run.load(on: surface, webViewAtMs: clock.nowMs()) { return run }
+            held = run.held
             run.tearDown()
         }
         return nil

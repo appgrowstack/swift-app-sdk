@@ -349,6 +349,13 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
     case haptic(RemoteScreenHaptic)
     case fallback(RemoteScreenFailure)
 
+    public var waitsForSight: Bool {
+        switch self {
+        case .action, .openURL, .haptic: true
+        case .show, .purchase, .restore, .close, .fallback: false
+        }
+    }
+
     public var json: ScreenJSON {
         switch self {
         case .show(let height): .object(ScreenObject([("do", .string("show")), ("height", height.map(ScreenJSON.double) ?? .null)]))
@@ -575,6 +582,11 @@ public struct RemoteScreenHostMachine: Sendable {
 
     public mutating func fail(_ reason: RemoteScreenFailure) -> RemoteScreenHostStep {
         apply(RemoteScreenHostRules.fail(setup, state, reason))
+    }
+
+    public mutating func reveal(atMs: Int) {
+        guard state.phase == .shown else { return }
+        state.shownAtMs = atMs
     }
 
     private mutating func apply(_ step: RemoteScreenHostStep) -> RemoteScreenHostStep {

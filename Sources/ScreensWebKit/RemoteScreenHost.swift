@@ -10,9 +10,13 @@ public final class RemoteScreenHost {
     public let opener: RemoteScreenOpener
     private var spares = RemoteScreenSpares<RemoteScreenWebParts>()
     private var presenting: RemoteScreenRun?
+    private var prepared = RemoteScreenPrepared<RemoteScreenRun>()
+    private var preparing: [String: Task<Void, Never>] = [:]
+    private var memoryWarnings: (any NSObjectProtocol)?
 
     public var bundles: RemoteScreenBundles { opener.bundles }
     public var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
+    public var prepareResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
 
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
@@ -28,6 +32,61 @@ public final class RemoteScreenHost {
             haptic: { RemoteScreenHaptics.play($0) })
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, actions: actions, urlHosts: urlHosts, lang: lang, region: region,
                                     platform: platform, clock: clock, paywallCount: paywallCount, record: record)
+        #if canImport(UIKit)
+        memoryWarnings = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropPrepared() }
+        }
+        #endif
+    }
+
+    public var preparedCount: Int { prepared.count }
+
+    public func dropPrepared() {
+        prepared.dropAll().forEach { $0.tearDown() }
+    }
+
+    public func dropPrepared(otherThan setVersion: Int) {
+        prepared.drop(otherThan: setVersion).forEach { $0.tearDown() }
+    }
+
+    public func prepare(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) async {
+        guard let resolver = prepareResolver, let request = await resolver(placement, source, facts) else { return }
+        await prepare(request)
+    }
+
+    public func prepare(_ request: RemoteScreenRequest) async {
+        guard presenting == nil, !request.screen.kind.isInline else { return }
+        let key = RemoteScreenPreparedKey(request)
+        if let running = preparing[request.placement] { return await running.value }
+        guard !prepared.has(key, atMs: opener.clock.nowMs()) else { return }
+        #if canImport(UIKit)
+        let size = Self.presentedSize()
+        #else
+        let size = CGSize(width: 390, height: 844)
+        #endif
+        let task = Task { @MainActor [weak self] in
+            guard let self, let run = await self.open(request, registeredAtMs: nil, size: size, holding: true) else { return }
+            self.prepared.keep(run, for: key, atMs: self.opener.clock.nowMs()).forEach { $0.tearDown() }
+        }
+        preparing[request.placement] = task
+        await task.value
+        preparing[request.placement] = nil
+    }
+
+    func takePrepared(_ request: RemoteScreenRequest, registeredAtMs: Int) async -> RemoteScreenRun? {
+        if let running = preparing[request.placement] { await running.value }
+        let taken = prepared.take(RemoteScreenPreparedKey(request), atMs: opener.clock.nowMs())
+        taken.dropped.forEach { $0.tearDown() }
+        guard let run = taken.item else { return nil }
+        guard run.phase == .shown, let surface = run.surface as? RemoteScreenWebSurface else {
+            run.tearDown()
+            return nil
+        }
+        run.reveal(registeredAtMs: registeredAtMs)
+        surface.resume()
+        return run
     }
 
     public func warmUp() {
@@ -46,10 +105,11 @@ public final class RemoteScreenHost {
         await bundles.prefetch(screens)
     }
 
-    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize) async -> RemoteScreenRun? {
+    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false) async -> RemoteScreenRun? {
         let slot = RemoteScreenSpareSlot(request.screen.kind)
-        return await opener.open(request, registeredAtMs: registeredAtMs) { [weak self] shown, data in
-            let surface = RemoteScreenWebSurface(request: shown, bundle: data, warm: self?.spares.take(slot), environment: .current)
+        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding) { [weak self] shown, data in
+            let surface = RemoteScreenWebSurface(request: shown, bundle: data, warm: self?.spares.take(slot), environment: .current,
+                                                 held: holding)
             surface.webView.frame = CGRect(origin: .zero, size: size)
             Task { @MainActor [weak self] in self?.warm(slot) }
             return surface
@@ -59,8 +119,14 @@ public final class RemoteScreenHost {
     public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil) async -> RemoteScreenResult {
         guard presenting == nil, !request.screen.kind.isInline else { return .skipped }
         #if canImport(UIKit)
-        guard let run = await open(request, registeredAtMs: registeredAtMs, size: Self.presentedSize()),
-              let surface = run.surface as? RemoteScreenWebSurface else {
+        let registered = registeredAtMs ?? opener.clock.nowMs()
+        let ready: RemoteScreenRun?
+        if let held = await takePrepared(request, registeredAtMs: registered) {
+            ready = held
+        } else {
+            ready = await open(request, registeredAtMs: registered, size: Self.presentedSize())
+        }
+        guard let run = ready, let surface = run.surface as? RemoteScreenWebSurface else {
             return .skipped
         }
         guard presenting == nil, let presenter = await Self.settledPresenter() else {

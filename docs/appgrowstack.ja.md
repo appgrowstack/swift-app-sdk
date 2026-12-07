@@ -113,6 +113,12 @@ stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name
 }
 ```
 
+開くボタンが画面に出た時に画面を用意する。キャンペーンは下見だけで、`register` で出すまで何も記録せず数えない。
+
+```swift
+await screens.prepare("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
+```
+
 ## API
 
 主な型。

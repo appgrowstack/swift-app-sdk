@@ -121,6 +121,37 @@ struct CampaignScreenTests {
         #expect(await paid.engine.decideScreen(placement: "locked_feature") == .none)
     }
 
+    @Test func aPeekDecidesTheSameScreenWithoutRecordingOrCounting() async throws {
+        let harness = Harness()
+        await harness.load(screenSet())
+        let before = harness.recorder.names
+        let peeked = await harness.engine.peekScreen(placement: "locked_feature", facts: ["habit_name": "Run"])
+        let again = await harness.engine.peekScreen(placement: "locked_feature", facts: ["habit_name": "Run"])
+        #expect(harness.recorder.names == before)
+        guard case .show(let peekedChoice) = peeked else {
+            Issue.record("no screen: \(peeked)")
+            return
+        }
+        #expect(again == peeked)
+        let decided = await harness.engine.decideScreen(placement: "locked_feature", facts: ["habit_name": "Run"])
+        #expect(decided == .show(peekedChoice))
+        #expect(harness.recorder.events(named: "campaign_eligible").count == 1)
+    }
+
+    @Test func aPeekAtAHoldoutCountsNothing() async {
+        let person = (0..<500).map { "user-\($0)" }.first {
+            ExperimentHoldout.side(project: "gamification-app", assignmentID: $0, layer: "paywall_locked_feature",
+                                   holdout: ExperimentHoldout.range(from: 0, to: 500), internalDevice: false).side == .holdout
+        }!
+        let harness = Harness(person: person)
+        await harness.load(screenSet([screenCampaign(["holdout": [0, 500]])]))
+        let before = harness.recorder.names
+        #expect(await harness.engine.peekScreen(placement: "locked_feature") == .holdout(campaign: "paywall_locked_feature"))
+        #expect(harness.recorder.names == before)
+        #expect(await harness.engine.decideScreen(placement: "locked_feature") == .holdout(campaign: "paywall_locked_feature"))
+        #expect(harness.recorder.events(named: "campaign_eligible").count == 1)
+    }
+
     @Test func aScreenParameterPicksTheScreenAndIsExposedWhenShown() async throws {
         let box = ParamBox(["paywall.screen": "paywall_current_v1"])
         let harness = Harness(params: box.params)

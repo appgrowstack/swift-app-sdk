@@ -288,6 +288,20 @@ public final class CampaignEngine: CampaignEventObserving {
         return ruling.decision
     }
 
+    public func peekScreen(placement: String, facts: [String: CampaignValue] = [:]) async -> CampaignScreenDecision {
+        await prepare()
+        if let launchFetch { await launchFetch.value }
+        guard let state, let set, state.fetchedAt != nil else { return .none }
+        let input = makeInput(set: set, state: state, now: clock.now, event: CampaignObservedEvent(name: placement, props: facts),
+                              internalDevice: isInternalDevice(), launchEvents: launchEvents)
+        let registered = self.facts
+        return await CampaignRules.decideScreen(input, placement: placement) { name in
+            if let value = facts[name] { return value }
+            guard let fact = registered[name] else { return nil }
+            return try? await fact.read()
+        }.decision
+    }
+
     public func screenShown(_ choice: CampaignScreenChoice) async {
         for key in choice.params { params.expose(key) }
         guard var state else { return }

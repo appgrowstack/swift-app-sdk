@@ -118,6 +118,7 @@ public final class AppGrowStackRemoteScreens {
     private let assignment: AppGrowStackAssignment?
     private let storefront: @Sendable () async -> String?
     private var choices: [String: CampaignScreenChoice] = [:]
+    private var country: String??
 
     init(stack: AppGrowStack, campaigns: CampaignEngine, host: RemoteScreenHost, assignment: AppGrowStackAssignment?,
          storefront: @escaping @Sendable () async -> String?) {
@@ -133,12 +134,34 @@ public final class AppGrowStackRemoteScreens {
     func resolve(_ placement: String, source: String? = nil, _ facts: [String: RemoteScreenFact]) async
         -> (CampaignScreenChoice, RemoteScreenRequest)? {
         let decision = await campaigns.decideScreen(placement: placement, facts: facts.mapValues(AppGrowStackScreenMapping.campaignValue))
-        guard case .show(let choice) = decision, let set = campaigns.set,
-              let request = AppGrowStackScreenMapping.request(choice, set: set, source: source, facts: facts, personTier: stack.priceTier,
-                                                              assignmentSource: assignment?.source, storefront: await storefront())
-        else { return nil }
+        guard case .show(let choice) = decision, let request = await request(choice, source: source, facts) else { return nil }
         choices[Self.key(placement, choice.campaign)] = choice
         return (choice, request)
+    }
+
+    func peek(_ placement: String, source: String? = nil, _ facts: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
+        let decision = await campaigns.peekScreen(placement: placement, facts: facts.mapValues(AppGrowStackScreenMapping.campaignValue))
+        guard case .show(let choice) = decision else { return nil }
+        return await request(choice, source: source, facts)
+    }
+
+    private func request(_ choice: CampaignScreenChoice, source: String?, _ facts: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
+        guard let set = campaigns.set else { return nil }
+        return AppGrowStackScreenMapping.request(choice, set: set, source: source, facts: facts, personTier: stack.priceTier,
+                                                 assignmentSource: assignment?.source, storefront: await storefrontCountry())
+    }
+
+    private func storefrontCountry() async -> String? {
+        if let country { return country }
+        let read = await storefront()
+        country = .some(read)
+        return read
+    }
+
+    public func prepare(_ placement: String, source: String? = nil, facts: [String: AppGrowStackFact] = [:]) async {
+        guard let request = await peek(placement, source: source, facts.mapValues(AppGrowStackScreenMapping.fact)),
+              !request.screen.kind.isInline else { return }
+        await host.prepare(request)
     }
 
     func handle(_ placement: String, source: String?, _ facts: [String: AppGrowStackFact],
@@ -173,9 +196,11 @@ public final class AppGrowStackRemoteScreens {
     }
 
     public func refresh() async {
-        await stack.refreshSegments(assignment: assignment, storefront: await storefront())
+        country = nil
+        await stack.refreshSegments(assignment: assignment, storefront: await storefrontCountry())
         await campaigns.refresh()
         guard let set = campaigns.set else { return }
+        host.dropPrepared(otherThan: set.version)
         await host.prefetch(Array(AppGrowStackScreenMapping.specs(set).values))
     }
 }
@@ -195,6 +220,10 @@ extension AppGrowStack {
         host.inlineResolver = { [weak screens] placement, facts in
             guard let resolved = await screens?.resolve(placement, facts), resolved.1.screen.kind.isInline else { return nil }
             return resolved.1
+        }
+        host.prepareResolver = { [weak screens] placement, source, facts in
+            guard let request = await screens?.peek(placement, source: source, facts), !request.screen.kind.isInline else { return nil }
+            return request
         }
         return screens
     }

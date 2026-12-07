@@ -140,6 +140,13 @@ stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name
 }
 ```
 
+Prepare the screen when the button that opens it appears. The campaign is only peeked: nothing is recorded or
+counted until `register` shows it.
+
+```swift
+await screens.prepare("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
+```
+
 ## API
 
 Main types.

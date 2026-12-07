@@ -31,6 +31,13 @@ view that feels native: the close button, the presentation, the purchase sheet a
   `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
   `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from
   `paywallCount:`; pass the install's count to keep it across launches
+- **Prepared before the tap.** `host.prepare(request)`, or `.preparesRemoteScreen("home_trial", facts:)` on the
+  button that opens it, loads the screen off screen up to `ready` while its CSS animations stay paused. A later
+  `present` with the same screen, Offering, price tier, facts, source and set version shows it at once and starts
+  the animations; anything else drops it and loads as before. One per placement, two in all, dropped after three
+  minutes, on a memory warning or on a new set. Nothing is recorded until it is shown: `screen_shown` then says
+  `prepared: true`, `ready_ms` counts from `present` to the prepared screen being taken, and the steps done before
+  are `0`. `screen_closed.seconds` counts from when it was shown
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
@@ -68,6 +75,13 @@ VStack {
     HabitList()
 }
 .environment(\.remoteScreenHost, host)
+```
+
+Prepared before the tap. The host's `prepareResolver` decides the screen (`useRemoteScreens` sets it).
+
+```swift
+TrialPanel(onTap: openPaywall)
+    .preparesRemoteScreen("home_trial", source: "home", facts: ["streak": .int(streak)])
 ```
 
 ## API

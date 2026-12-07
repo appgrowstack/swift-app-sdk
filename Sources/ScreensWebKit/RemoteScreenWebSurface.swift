@@ -35,10 +35,14 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
 
     var webView: WKWebView { parts.webView }
 
-    init(request: RemoteScreenRequest, bundle: Data, warm: RemoteScreenWebParts?, environment: RemoteScreenEnvironment) {
+    init(request: RemoteScreenRequest, bundle: Data, warm: RemoteScreenWebParts?, environment: RemoteScreenEnvironment, held: Bool = false) {
         sha256 = request.screen.sha256
         isWarm = warm != nil
         parts = warm ?? RemoteScreenWebParts(environment: environment)
+        if held {
+            parts.webView.configuration.userContentController.addUserScript(
+                WKUserScript(source: RemoteScreenHold.pauseScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         parts.scheme.serve(.init(sha256: request.screen.sha256, bundle: bundle, scriptSHA256: request.screen.scriptSHA256))
         parts.guardDelegate.sha256 = request.screen.sha256
         super.init()
@@ -50,6 +54,10 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
         parts.guardDelegate.onFailure = { [weak run] in run?.broken() }
         parts.guardDelegate.onFinish = { [weak run] in run?.pageLoaded() }
         webView.load(URLRequest(url: RemoteScreenScheme.url(sha256)))
+    }
+
+    func resume() {
+        webView.evaluateJavaScript(RemoteScreenHold.resumeScript, completionHandler: nil)
     }
 
     func deliver(_ reply: String) {
