@@ -68,9 +68,12 @@ public final class RemoteScreenHost {
         held.seen(key)
         if let running = building[key] { return await running.value }
         if let run = held.item(key) {
-            guard !held.isLent(key), !run.phase.isDone else { return }
-            run.update(facts: request.facts, products: await opener.products(for: request))
-            return
+            if held.isLent(key) { return }
+            if run.isUsable {
+                run.update(facts: request.facts, products: await opener.products(for: request))
+                return
+            }
+            held.remove(key, as: .failed)?.tearDown()
         }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -101,7 +104,7 @@ public final class RemoteScreenHost {
         let key = key(request)
         if let running = building[key] { await running.value }
         let lent = held.lend(key)
-        if let run = lent.item, !run.phase.isDone, run.surface != nil {
+        if let run = lent.item, run.isUsable {
             run.retarget(request)
             run.update(facts: request.facts, products: run.setup.products)
             return (run, .prepared, .none)
@@ -120,7 +123,7 @@ public final class RemoteScreenHost {
 
     func giveBack(_ run: RemoteScreenRun, key: RemoteScreenHeldKey) {
         if run.phase == .closed { run.reset() }
-        let failed = run.phase.isDone || run.surface == nil
+        let failed = !run.isUsable
         held.giveBack(key).forEach { $0.tearDown() }
         if failed, held.item(key) === run { held.remove(key, as: .failed)?.tearDown() }
     }

@@ -105,6 +105,7 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
     public private(set) var resumes = 0
     public private(set) var tornDown = false
     public var answersReset = true
+    public private(set) var isGone = false
     private var readies = 0
     public private(set) var run: RemoteScreenRun?
     private let clock: ManualRemoteScreenClock?
@@ -115,6 +116,11 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
         isWarm = warm
         self.clock = clock
         self.stepMs = stepMs
+    }
+
+    public func processEnded() {
+        isGone = true
+        run?.broken()
     }
 
     public static func readyMessage(height: Double?) -> String {

@@ -31,6 +31,7 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
     private let sha256: String
     private weak var run: RemoteScreenRun?
     private(set) var contentHeight: Double?
+    private(set) var isGone = false
     var onContentHeight: ((Double) -> Void)?
 
     var webView: WKWebView { parts.webView }
@@ -56,6 +57,10 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
         self.run = run
         parts.guardDelegate.onFailure = { [weak run] in run?.broken() }
         parts.guardDelegate.onFinish = { [weak run] in run?.pageLoaded() }
+        parts.guardDelegate.onGone = { [weak self, weak run] in
+            self?.isGone = true
+            run?.broken()
+        }
         webView.load(URLRequest(url: RemoteScreenScheme.url(sha256)))
     }
 
@@ -75,6 +80,7 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
         onContentHeight = nil
         parts.guardDelegate.onFailure = nil
         parts.guardDelegate.onFinish = nil
+        parts.guardDelegate.onGone = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.stopLoading()
     }

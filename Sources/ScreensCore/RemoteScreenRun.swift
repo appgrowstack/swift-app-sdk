@@ -78,6 +78,11 @@ public protocol RemoteScreenSurface: AnyObject {
     func pause()
     func resume()
     func tearDown()
+    var isGone: Bool { get }
+}
+
+extension RemoteScreenSurface {
+    public var isGone: Bool { false }
 }
 
 public struct RemoteScreenPlatform: Sendable {
@@ -100,6 +105,11 @@ public final class RemoteScreenRun {
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
     public var surface: (any RemoteScreenSurface)?
+
+    public var isUsable: Bool {
+        guard let surface, !phase.isDone else { return false }
+        return !surface.isGone
+    }
     public private(set) var held: [RemoteScreenEvent]?
 
     private var machine: RemoteScreenHostMachine

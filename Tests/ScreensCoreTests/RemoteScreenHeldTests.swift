@@ -318,3 +318,21 @@ struct RemoteScreenHeldTests {
         #expect(held.item(key("a")) == "a")
     }
 }
+
+@MainActor
+struct RemoteScreenHeldGoneTests {
+    @Test func aReadyScreenIsUsable() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.prepare(["a": .ready(height: nil)]))
+        #expect(run.isUsable)
+    }
+
+    @Test func aReadyScreenWhosePageProcessEndedIsNotUsable() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.prepare(["a": .ready(height: nil)]))
+        let surface = try #require(run.surface as? FakeRemoteScreenSurface)
+        surface.processEnded()
+        #expect(run.phase == .shown)
+        #expect(!run.isUsable)
+    }
+}

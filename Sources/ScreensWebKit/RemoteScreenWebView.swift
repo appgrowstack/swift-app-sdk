@@ -164,6 +164,7 @@ final class RemoteScreenWebGuard: NSObject, WKNavigationDelegate, WKUIDelegate {
     var sha256: String = ""
     var onFailure: (() -> Void)?
     var onFinish: (() -> Void)?
+    var onGone: (() -> Void)?
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         RemoteScreenScheme.isInside(action.request.url, sha256: sha256) && action.targetFrame?.isMainFrame != false ? .allow : .cancel
@@ -172,7 +173,7 @@ final class RemoteScreenWebGuard: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onFinish?() }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { onFailure?() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { onFailure?() }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onFailure?() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onGone?() }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
