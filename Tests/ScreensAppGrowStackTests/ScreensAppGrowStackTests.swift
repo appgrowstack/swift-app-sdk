@@ -64,6 +64,22 @@ struct ScreensAppGrowStackTests {
         #expect(AppGrowStackScreenMapping.campaignValue(.date(Date(timeIntervalSince1970: 2))) == .int(2000))
     }
 
+    @Test func aPresentationCountsEveryStepFromTheTap() {
+        let tap = AppGrowStackTap(sinceTapMs: 300, factsMs: 250)
+        let fallback = AppGrowStackScreenMapping.presented(RemoteScreenPresented(screen: "a", render: .fallback, miss: .keyMismatch),
+                                                           tap: tap, tappedAtMs: 1000, decidedAtMs: 1320)
+        #expect(fallback == CampaignScreenPresented(screen: "a", render: .fallback, miss: .keyMismatch, factsMs: 250, registerMs: 300,
+                                                    decideMs: 320))
+        let shown = AppGrowStackScreenMapping.presented(
+            RemoteScreenPresented(screen: "b", render: .opened, miss: .notPrepared, readyAtMs: 1400, presentAtMs: 1410, presentedAtMs: 1900),
+            tap: tap, tappedAtMs: 1000, decidedAtMs: 1320)
+        #expect(shown == CampaignScreenPresented(screen: "b", render: .opened, miss: .notPrepared, factsMs: 250, registerMs: 300,
+                                                 decideMs: 320, readyMs: 400, presentMs: 410, presentedMs: 900))
+        #expect(AppGrowStackTap(sinceTapMs: -5, factsMs: -1) == AppGrowStackTap(sinceTapMs: 0, factsMs: 0))
+        for render in RemoteScreenRender.allCases { #expect(CampaignScreenPresented.Render(rawValue: render.rawValue) != nil) }
+        for miss in RemoteScreenPreparedMiss.allCases { #expect(CampaignScreenPresented.Miss(rawValue: miss.rawValue) != nil) }
+    }
+
     @Test func theScreenKeepsItsCloseSide() throws {
         #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "start"))?.close == .start)
         #expect(AppGrowStackScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "end"))?.close == .end)

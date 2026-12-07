@@ -14,8 +14,23 @@ public enum AppGrowStackFact: Sendable, Hashable {
     case date(Date)
 }
 
+public struct AppGrowStackTap: Sendable, Hashable {
+    public let sinceTapMs: Int
+    public let factsMs: Int?
+
+    public init(sinceTapMs: Int = 0, factsMs: Int? = nil) {
+        self.sinceTapMs = max(0, sinceTapMs)
+        self.factsMs = factsMs.map { max(0, $0) }
+    }
+
+    public init(tappedAt: ContinuousClock.Instant?, factsMs: Int?, now: ContinuousClock.Instant = .now) {
+        let since = tappedAt.map { now - $0 } ?? .zero
+        self.init(sinceTapMs: Int(since.components.seconds * 1000 + since.components.attoseconds / 1_000_000_000_000_000), factsMs: factsMs)
+    }
+}
+
 public typealias AppGrowStackPlacementHandler = @MainActor @Sendable (
-    _ placement: String, _ source: String?, _ facts: [String: AppGrowStackFact],
+    _ placement: String, _ source: String?, _ facts: [String: AppGrowStackFact], _ tap: AppGrowStackTap,
     _ completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void
 ) -> Void
 
@@ -38,8 +53,9 @@ extension AppGrowStack {
     }
 
     @MainActor public func register(placement: String, source: String? = nil, facts: [String: AppGrowStackFact] = [:],
+                                    tappedAt: ContinuousClock.Instant? = nil, factsMs: Int? = nil,
                                     completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void) {
         guard let handler = placementHandler else { return completion(.skipped) }
-        handler(placement, source, facts, completion)
+        handler(placement, source, facts, AppGrowStackTap(tappedAt: tappedAt, factsMs: factsMs), completion)
     }
 }

@@ -73,6 +73,16 @@ public enum AppGrowStackScreenMapping {
         }
     }
 
+    public static func presented(_ presented: RemoteScreenPresented, tap: AppGrowStackTap, tappedAtMs: Int,
+                                 decidedAtMs: Int) -> CampaignScreenPresented {
+        let since = { (at: Int?) in at.map { max(0, $0 - tappedAtMs) } }
+        return CampaignScreenPresented(
+            screen: presented.screen, render: CampaignScreenPresented.Render(rawValue: presented.render.rawValue) ?? .fallback,
+            miss: CampaignScreenPresented.Miss(rawValue: presented.miss.rawValue) ?? .notPrepared, factsMs: tap.factsMs,
+            registerMs: tap.sinceTapMs, decideMs: max(0, decidedAtMs - tappedAtMs), readyMs: since(presented.readyAtMs),
+            presentMs: since(presented.presentAtMs), presentedMs: since(presented.presentedAtMs))
+    }
+
     public static func request(_ choice: CampaignScreenChoice, set: CampaignSet, source: String? = nil, facts: [String: RemoteScreenFact],
                                personTier: String?, assignmentSource: String?, storefront: String?) -> RemoteScreenRequest? {
         guard let spec = spec(choice.screen) else { return nil }
@@ -164,13 +174,19 @@ public final class AppGrowStackRemoteScreens {
         await host.prepare(request)
     }
 
-    func handle(_ placement: String, source: String?, _ facts: [String: AppGrowStackFact],
+    func handle(_ placement: String, source: String?, _ facts: [String: AppGrowStackFact], tap: AppGrowStackTap = AppGrowStackTap(),
                 _ completion: @escaping @MainActor @Sendable (AppGrowStackPlacementResult) -> Void) {
-        let registeredAtMs = host.opener.clock.nowMs()
+        let clock = host.opener.clock
+        let registeredAtMs = clock.nowMs()
+        let tappedAtMs = registeredAtMs - tap.sinceTapMs
         Task { @MainActor in
             guard let (choice, request) = await resolve(placement, source: source, facts.mapValues(AppGrowStackScreenMapping.fact)),
                   !request.screen.kind.isInline else { return completion(.skipped) }
-            let result = await host.present(request, registeredAtMs: registeredAtMs)
+            let decidedAtMs = clock.nowMs()
+            let result = await host.present(request, registeredAtMs: registeredAtMs) { [campaigns] presented in
+                campaigns.screenPresented(choice, AppGrowStackScreenMapping.presented(presented, tap: tap, tappedAtMs: tappedAtMs,
+                                                                                      decidedAtMs: decidedAtMs))
+            }
             choices[Self.key(placement, choice.campaign)] = nil
             switch result {
             case .purchased:
@@ -212,9 +228,9 @@ extension AppGrowStack {
         let screens = AppGrowStackRemoteScreens(stack: self, campaigns: campaigns, host: host, assignment: assignment,
                                                 storefront: storefront)
         screens.preview(launchPreview())
-        placementHandler = { [weak screens] placement, source, facts, completion in
+        placementHandler = { [weak screens] placement, source, facts, tap, completion in
             guard let screens else { return completion(.skipped) }
-            screens.handle(placement, source: source, facts, completion)
+            screens.handle(placement, source: source, facts, tap: tap, completion)
         }
         host.onShown = { [weak screens] request in screens?.shown(request) }
         host.inlineResolver = { [weak screens] placement, facts in

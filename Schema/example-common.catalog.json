@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 8
+      "version": 9
     }
   ],
   "events": [
@@ -1134,6 +1134,110 @@
       ]
     },
     {
+      "name": "campaign_presented",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "set_version",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "trigger",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "screen",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,60}",
+          "maxLength": 64
+        },
+        {
+          "key": "render",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "prepared",
+            "opened",
+            "fallback"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "miss",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "none",
+            "key_mismatch",
+            "expired",
+            "evicted",
+            "stale_set",
+            "failed",
+            "not_prepared"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "facts_ms",
+          "origin": "common",
+          "type": "count",
+          "optional": true
+        },
+        {
+          "key": "register_ms",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "decide_ms",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "ready_ms",
+          "origin": "common",
+          "type": "count",
+          "optional": true
+        },
+        {
+          "key": "present_ms",
+          "origin": "common",
+          "type": "count",
+          "optional": true
+        },
+        {
+          "key": "presented_ms",
+          "origin": "common",
+          "type": "count",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "campaign_tapped",
       "kind": "interaction",
       "dedup": "always",
@@ -1339,6 +1443,12 @@
         },
         {
           "key": "warm",
+          "origin": "common",
+          "type": "flag",
+          "optional": true
+        },
+        {
+          "key": "prepared",
           "origin": "common",
           "type": "flag",
           "optional": true

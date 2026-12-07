@@ -121,8 +121,63 @@ public struct CampaignEvent: Sendable, Equatable {
         ])
     }
 
+    static func presented(_ choice: CampaignScreenChoice, _ presented: CampaignScreenPresented) -> Self {
+        var parameters: [String: CampaignValue] = [
+            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
+            "placement": .string(choice.placement), "screen": .string(presented.screen), "render": .string(presented.render.rawValue),
+            "miss": .string(presented.miss.rawValue), "register_ms": .int(presented.registerMs), "decide_ms": .int(presented.decideMs),
+        ]
+        let optional: [(String, Int?)] = [
+            ("facts_ms", presented.factsMs), ("ready_ms", presented.readyMs), ("present_ms", presented.presentMs),
+            ("presented_ms", presented.presentedMs),
+        ]
+        for case let (key, value?) in optional { parameters[key] = .int(value) }
+        return .init(name: "campaign_presented", parameters: parameters)
+    }
+
     static func appUpdated(from: String, to: String) -> Self {
         .init(name: "app_updated", parameters: ["from_version": .string(from), "to_version": .string(to)])
+    }
+}
+
+public struct CampaignScreenPresented: Sendable, Hashable {
+    public enum Render: String, Sendable, Hashable, CaseIterable {
+        case prepared
+        case opened
+        case fallback
+    }
+
+    public enum Miss: String, Sendable, Hashable, CaseIterable {
+        case none
+        case keyMismatch = "key_mismatch"
+        case expired
+        case evicted
+        case staleSet = "stale_set"
+        case failed
+        case notPrepared = "not_prepared"
+    }
+
+    public var screen: String
+    public var render: Render
+    public var miss: Miss
+    public var factsMs: Int?
+    public var registerMs: Int
+    public var decideMs: Int
+    public var readyMs: Int?
+    public var presentMs: Int?
+    public var presentedMs: Int?
+
+    public init(screen: String, render: Render, miss: Miss, factsMs: Int? = nil, registerMs: Int, decideMs: Int, readyMs: Int? = nil,
+                presentMs: Int? = nil, presentedMs: Int? = nil) {
+        self.screen = screen
+        self.render = render
+        self.miss = miss
+        self.factsMs = factsMs
+        self.registerMs = registerMs
+        self.decideMs = decideMs
+        self.readyMs = readyMs
+        self.presentMs = presentMs
+        self.presentedMs = presentedMs
     }
 }
 

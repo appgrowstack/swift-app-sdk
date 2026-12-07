@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 8
+version: 9
 name: common
 dialect: envelope
 
@@ -517,6 +517,68 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         description: 出したプレースメント（review_ask・trial_offer など）
 
+  - name: campaign_presented
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 型 screen の件を register で出した1回ごとの時間の内訳。ms はどれもタップから（タップの時刻が無ければ register から）
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 当たった型 screen の件の id
+      set_version:
+        type: count
+        description: 配信の組のバージョン
+      trigger:
+        type: token
+        type_name: CampaignTrigger
+        pattern: "[a-z0-9_]{1,40}"
+        description: 当たったきっかけ（型 screen ではプレースメントと同じ）
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: アプリが register したプレースメント
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 出した画面の id（代わりの画面に移ったら移った先）
+      render:
+        type: enum
+        type_name: CampaignPresentedRender
+        values: [prepared, opened, fallback]
+        description: prepared は用意した画面を使った・opened はタップの後に開いた・fallback はリモートの画面を出せずアプリの画面に戻した
+      miss:
+        type: enum
+        type_name: CampaignPresentedMiss
+        values: [none, key_mismatch, expired, evicted, stale_set, failed, not_prepared]
+        description: 用意した画面を使えなかった理由。none は使えた・key_mismatch は画面か offering か facts が違った・expired は3分たった・evicted は数の上限かメモリーの警告で捨てた・stale_set は新しい組で捨てた・failed は用意に失敗した・not_prepared は用意していなかった
+      facts_ms:
+        type: count
+        optional: true
+        description: アプリが facts を読むのにかかったミリ秒（アプリが渡した時だけ）
+      register_ms:
+        type: count
+        description: タップから register を呼ぶまでのミリ秒
+      decide_ms:
+        type: count
+        description: タップから件の判定が終わるまでのミリ秒
+      ready_ms:
+        type: count
+        optional: true
+        description: タップから画面の用意ができる（用意した画面を取る・開いた画面が ready になる）までのミリ秒
+      present_ms:
+        type: count
+        optional: true
+        description: タップからシートが動き始めるまでのミリ秒
+      presented_ms:
+        type: count
+        optional: true
+        description: タップからシートが出きるまでのミリ秒
+
   - name: campaign_tapped
     kind: interaction
     dedup: always
@@ -654,6 +716,10 @@ events:
         type: flag
         optional: true
         description: 温めておいた WebView を使ったか
+      prepared:
+        type: flag
+        optional: true
+        description: タップの前に用意しておいた画面を出したか
 
   - name: screen_action
     kind: interaction

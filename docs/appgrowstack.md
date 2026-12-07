@@ -39,11 +39,13 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
   which records `experiment_exposed` (`key: pricing.tier`, `surface: price`) once per launch. The request carries the public key and
   `AppGrowStack-Install`; with `assignment:` also `AppGrowStack-Assignment: <source>:<id>`, and with
   `storefront:` (alpha-2 or the App Store's alpha-3) `AppGrowStack-Storefront` as alpha-2
-- **Placements.** `stack.register(placement:source:facts:completion:)` marks a place where a remote screen may be
+- **Placements.** `stack.register(placement:source:facts:tappedAt:factsMs:completion:)` marks a place where a remote screen may be
   shown and answers `purchased`, `closed` or `skipped`. Without `ScreensAppGrowStack` it is always
   `skipped`, so the app shows its own screen. `source` is what opened the paywall (the catalog's
   `PaywallSource`, such as `limit` or `settings`) and goes into every `paywall_*` record; without it the
-  placement is used. Several sources may share one placement
+  placement is used. Several sources may share one placement. `tappedAt` is `ContinuousClock.now` taken when the
+  person tapped, and `factsMs` the milliseconds the app spent reading the facts; both go into `campaign_presented`.
+  Without `tappedAt` the time is counted from `register`
 
 ### Connectors
 
@@ -135,7 +137,9 @@ let assignment = await stack.configAssignment()
                                                 assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
 Task { await screens.refresh() }
 
-stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)]) { result in
+let tappedAt = ContinuousClock.now
+stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)], tappedAt: tappedAt,
+               factsMs: factsMs) { result in
     if result == .skipped { showBuiltInPaywall() }
 }
 ```
@@ -153,12 +157,12 @@ Main types.
 
 | Type | What it is |
 |---|---|
-| `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:source:facts:completion:)` |
+| `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier, `activity` and `register(placement:source:facts:tappedAt:factsMs:completion:)` |
 | `AppGrowStackServer`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
 | `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackSegmentStore` | What is kept between launches. `Memory…` versions are for tests and previews |
 | `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |
 | `AppGrowStackAnswer` | How every connector reads a response status |
 | `AppGrowStackAssignment`, `AppGrowStackStorefront` | The id variants are assigned by, and the storefront sent with segment requests |
 | `AppGrowStackPriceExperiment` | The person's price experiment (`experiment`, `variant`, `layer`, `propensity`) |
-| `AppGrowStackPlacementResult`, `AppGrowStackFact` | What `register` answers, and the facts a placement passes to a remote screen |
+| `AppGrowStackPlacementResult`, `AppGrowStackFact`, `AppGrowStackTap` | What `register` answers, the facts a placement passes to a remote screen, and the time since the tap a placement handler gets |
 | Connector types | `AppGrowStackCampaignSetFetcher`, `AppGrowStackConfigSetSource`, `AppGrowStackAttributionResolver`, `AppGrowStackNotificationOpenReporter`, `AppGrowStackSessionSink`, `AppGrowStackReplaySink`, `AppGrowStackLiveConnector`, `AppGrowStackSupportTransport` and `AppGrowStackRemoteScreens`, each made by the `stack.…` call in the table above |

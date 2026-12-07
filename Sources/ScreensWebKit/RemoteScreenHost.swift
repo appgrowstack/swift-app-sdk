@@ -67,7 +67,10 @@ public final class RemoteScreenHost {
         let size = CGSize(width: 390, height: 844)
         #endif
         let task = Task { @MainActor [weak self] in
-            guard let self, let run = await self.open(request, registeredAtMs: nil, size: size, holding: true) else { return }
+            guard let self else { return }
+            guard let run = await self.open(request, registeredAtMs: nil, size: size, holding: true) else {
+                return self.prepared.failed(request.placement)
+            }
             self.prepared.keep(run, for: key, atMs: self.opener.clock.nowMs()).forEach { $0.tearDown() }
         }
         preparing[request.placement] = task
@@ -75,18 +78,18 @@ public final class RemoteScreenHost {
         preparing[request.placement] = nil
     }
 
-    func takePrepared(_ request: RemoteScreenRequest, registeredAtMs: Int) async -> RemoteScreenRun? {
+    func takePrepared(_ request: RemoteScreenRequest, registeredAtMs: Int) async -> (run: RemoteScreenRun?, miss: RemoteScreenPreparedMiss) {
         if let running = preparing[request.placement] { await running.value }
         let taken = prepared.take(RemoteScreenPreparedKey(request), atMs: opener.clock.nowMs())
         taken.dropped.forEach { $0.tearDown() }
-        guard let run = taken.item else { return nil }
+        guard let run = taken.item else { return (nil, taken.miss) }
         guard run.phase == .shown, let surface = run.surface as? RemoteScreenWebSurface else {
             run.tearDown()
-            return nil
+            return (nil, .failed)
         }
         run.reveal(registeredAtMs: registeredAtMs)
         surface.resume()
-        return run
+        return (run, .none)
     }
 
     public func warmUp() {
@@ -116,21 +119,24 @@ public final class RemoteScreenHost {
         }
     }
 
-    public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil) async -> RemoteScreenResult {
+    public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil,
+                        presented: @escaping @MainActor (RemoteScreenPresented) -> Void = { _ in }) async -> RemoteScreenResult {
         guard presenting == nil, !request.screen.kind.isInline else { return .skipped }
         #if canImport(UIKit)
-        let registered = registeredAtMs ?? opener.clock.nowMs()
-        let ready: RemoteScreenRun?
-        if let held = await takePrepared(request, registeredAtMs: registered) {
-            ready = held
-        } else {
-            ready = await open(request, registeredAtMs: registered, size: Self.presentedSize())
-        }
-        guard let run = ready, let surface = run.surface as? RemoteScreenWebSurface else {
+        let clock = opener.clock
+        let registered = registeredAtMs ?? clock.nowMs()
+        let taken = await takePrepared(request, registeredAtMs: registered)
+        let render: RemoteScreenRender = taken.run == nil ? .opened : .prepared
+        let opened = taken.run == nil ? await open(request, registeredAtMs: registered, size: Self.presentedSize()) : taken.run
+        guard let run = opened, let surface = run.surface as? RemoteScreenWebSurface else {
+            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: taken.miss))
             return .skipped
         }
+        let readyAtMs = clock.nowMs()
+        let fallback = { presented(RemoteScreenPresented(screen: run.request.screen.id, render: .fallback, miss: taken.miss, readyAtMs: readyAtMs)) }
         guard presenting == nil, let presenter = await Self.settledPresenter() else {
             run.tearDown()
+            fallback()
             return .skipped
         }
         presenting = run
@@ -151,11 +157,17 @@ public final class RemoteScreenHost {
                 }
                 presenting.dismiss(animated: true) { finish(result) }
             }
-            presenter.present(controller, animated: true) { [weak self] in
-                run.markShown()
-                self?.onShown?(run.request)
+            let presentAtMs = clock.nowMs()
+            presenter.present(controller, animated: true) {
+                presented(RemoteScreenPresented(screen: run.request.screen.id, render: render, miss: taken.miss, readyAtMs: readyAtMs,
+                                                presentAtMs: presentAtMs, presentedAtMs: clock.nowMs()))
             }
-            if controller.presentingViewController == nil { finish(.skipped) }
+            guard controller.presentingViewController != nil else {
+                fallback()
+                return finish(.skipped)
+            }
+            run.markShown()
+            onShown?(run.request)
         }
         #else
         return .skipped

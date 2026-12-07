@@ -317,6 +317,10 @@ public final class CampaignEngine: CampaignEventObserving {
         await storage.saveState(state)
     }
 
+    public func screenPresented(_ choice: CampaignScreenChoice, _ presented: CampaignScreenPresented) {
+        record(.presented(choice, presented))
+    }
+
     public func screenFinished(_ choice: CampaignScreenChoice, purchased: Bool) async {
         guard var state else { return }
         let base: [String: CampaignValue] = [

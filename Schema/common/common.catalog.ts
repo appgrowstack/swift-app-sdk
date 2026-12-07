@@ -1,7 +1,7 @@
 // このファイルは analytics-gen.py が書き出しています。手で編集しないでください。
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
-export const CATALOG_VERSION = 8 as const;
+export const CATALOG_VERSION = 9 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -56,6 +56,10 @@ export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid",
 export type CampaignRejectReason = (typeof CampaignRejectReason)[number];
 export const CampaignsLoadResult = ["fetched", "not_modified", "cached", "none"] as const;
 export type CampaignsLoadResult = (typeof CampaignsLoadResult)[number];
+export const CampaignPresentedRender = ["prepared", "opened", "fallback"] as const;
+export type CampaignPresentedRender = (typeof CampaignPresentedRender)[number];
+export const CampaignPresentedMiss = ["none", "key_mismatch", "expired", "evicted", "stale_set", "failed", "not_prepared"] as const;
+export type CampaignPresentedMiss = (typeof CampaignPresentedMiss)[number];
 export const CampaignTapTarget = ["action", "link"] as const;
 export type CampaignTapTarget = (typeof CampaignTapTarget)[number];
 export const CampaignDismissVia = ["secondary", "close_button", "swipe_down", "outside"] as const;
@@ -298,6 +302,24 @@ export const EVENTS = {
       placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
+  campaign_presented: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      campaign: { type: "token", origin: "common", pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      set_version: { type: "count", origin: "common" },
+      trigger: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      screen: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
+      render: { type: "enum", origin: "common", values: CampaignPresentedRender, extensible: false },
+      miss: { type: "enum", origin: "common", values: CampaignPresentedMiss, extensible: false },
+      facts_ms: { type: "count", origin: "common", optional: true },
+      register_ms: { type: "count", origin: "common" },
+      decide_ms: { type: "count", origin: "common" },
+      ready_ms: { type: "count", origin: "common", optional: true },
+      present_ms: { type: "count", origin: "common", optional: true },
+      presented_ms: { type: "count", origin: "common", optional: true },
+    },
+  },
   campaign_tapped: {
     kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -341,6 +363,7 @@ export const EVENTS = {
       page_ms: { type: "count", origin: "common", optional: true },
       bridge_ms: { type: "count", origin: "common", optional: true },
       warm: { type: "flag", origin: "common", optional: true },
+      prepared: { type: "flag", origin: "common", optional: true },
     },
   },
   screen_action: {
@@ -392,7 +415,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 /** 出来事ごとの `props` の型。生成した Swift は引数を全部埋めて送る（`?` の付いた任意の引数は、値が無ければ載らない）。 */
@@ -426,10 +449,11 @@ export interface EventProps {
   campaigns_stale: { set_version: number; hours: number };
   campaigns_loaded: { set_version: number; result: CampaignsLoadResult; age_seconds: number };
   campaign_shown: { campaign: string; set_version: number; trigger: string; placement: string };
+  campaign_presented: { campaign: string; set_version: number; trigger: string; placement: string; screen: string; render: CampaignPresentedRender; miss: CampaignPresentedMiss; facts_ms?: number; register_ms: number; decide_ms: number; ready_ms?: number; present_ms?: number; presented_ms?: number };
   campaign_tapped: { campaign: string; set_version: number; trigger: string; target: CampaignTapTarget };
   campaign_dismissed: { campaign: string; set_version: number; trigger: string; via: CampaignDismissVia };
   campaign_action_completed: { campaign: string; set_version: number; trigger: string; action: string; result: CampaignActionResult };
-  screen_shown: { screen: string; sha256: string; placement: string; campaign: string; price_tier?: string; ready_ms: number; set_version: number; prepare_ms?: number; webview_ms?: number; page_ms?: number; bridge_ms?: number; warm?: boolean };
+  screen_shown: { screen: string; sha256: string; placement: string; campaign: string; price_tier?: string; ready_ms: number; set_version: number; prepare_ms?: number; webview_ms?: number; page_ms?: number; bridge_ms?: number; warm?: boolean; prepared?: boolean };
   screen_action: { screen: string; action: string };
   screen_closed: { screen: string; seconds: number; how: RemoteScreenCloseHow };
   screen_failed: { screen: string; reason: RemoteScreenFailure };

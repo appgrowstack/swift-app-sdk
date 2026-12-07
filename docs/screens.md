@@ -27,7 +27,7 @@ view that feels native: the close button, the presentation, the purchase sheet a
 - **Plan prices.** `RemoteScreenProduct` carries `pricePerDay` (`price_per_day`) and, for a pass that does not
   renew, `period: .pass` with `passLength` (`pass_length`). `RemoteScreenProduct.storeKit(_:packageID:passLength:)`
   fills both from StoreKit; a non-renewing product needs `passLength`
-- **Paywall records.** A paywall also records `paywall_shown` (with `nth`), `paywall_purchase_tapped`,
+- **Paywall records.** A paywall also records `paywall_shown` (with `nth`, when the sheet starts to come up), `paywall_purchase_tapped`,
   `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
   `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from
   `paywallCount:`; pass the install's count to keep it across launches
@@ -37,7 +37,11 @@ view that feels native: the close button, the presentation, the purchase sheet a
   the animations; anything else drops it and loads as before. One per placement, two in all, dropped after three
   minutes, on a memory warning or on a new set. Nothing is recorded until it is shown: `screen_shown` then says
   `prepared: true`, `ready_ms` counts from `present` to the prepared screen being taken, and the steps done before
-  are `0`. `screen_closed.seconds` counts from when it was shown
+  are `0`. `screen_closed.seconds` counts from when it was shown. `present(_:registeredAtMs:presented:)` calls
+  `presented` once with a `RemoteScreenPresented`: the screen, `render` (`prepared`, `opened` or `fallback`), why
+  nothing prepared was used (`RemoteScreenPreparedMiss`: `none`, `key_mismatch`, `expired`, `evicted`, `stale_set`,
+  `failed` or `not_prepared`) and when the screen was ready, the sheet started and the sheet was up. With
+  `useRemoteScreens` it becomes `campaign_presented`
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 

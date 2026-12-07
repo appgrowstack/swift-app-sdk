@@ -135,8 +135,9 @@ struct RemoteScreenPreparedTests {
         #expect(prepared.keep("home", for: key("home"), atMs: 0).isEmpty)
         let taken = prepared.take(key("home"), atMs: 10)
         #expect(taken.item == "home")
+        #expect(taken.miss == .none)
         #expect(taken.dropped.isEmpty)
-        #expect(prepared.take(key("home"), atMs: 20).item == nil)
+        #expect(prepared.take(key("home"), atMs: 20).miss == .notPrepared)
     }
 
     @Test func aDifferentScreenOfferingOrFactsDropsWhatWasPrepared() {
@@ -146,6 +147,7 @@ struct RemoteScreenPreparedTests {
             _ = prepared.keep("home", for: key("home"), atMs: 0)
             let taken = prepared.take(asked, atMs: 10)
             #expect(taken.item == nil)
+            #expect(taken.miss == .keyMismatch)
             #expect(taken.dropped == ["home"])
             #expect(prepared.count == 0)
         }
@@ -157,6 +159,7 @@ struct RemoteScreenPreparedTests {
         #expect(!prepared.has(key("home"), atMs: RemoteScreenPrepared<String>.maxAgeMs))
         let taken = prepared.take(key("home"), atMs: RemoteScreenPrepared<String>.maxAgeMs)
         #expect(taken.item == nil)
+        #expect(taken.miss == .expired)
         #expect(taken.dropped == ["home"])
     }
 
@@ -177,5 +180,24 @@ struct RemoteScreenPreparedTests {
         _ = prepared.keep("new", for: key("settings", setVersion: 8), atMs: 0)
         #expect(prepared.drop(otherThan: 8) == ["old"])
         #expect(prepared.dropAll() == ["new"])
+    }
+
+    @Test func whatDroppedAPreparationIsTheMissOfTheNextTap() {
+        var prepared = RemoteScreenPrepared<String>()
+        _ = prepared.keep("home", for: key("home"), atMs: 0)
+        _ = prepared.keep("settings", for: key("settings"), atMs: 1)
+        _ = prepared.keep("locked", for: key("locked"), atMs: 2)
+        _ = prepared.keep("old", for: key("paused", setVersion: 6), atMs: 3)
+        _ = prepared.drop(otherThan: 7)
+        _ = prepared.keep("stale", for: key("streak"), atMs: 4)
+        _ = prepared.keep("later", for: key("later"), atMs: RemoteScreenPrepared<String>.maxAgeMs + 10)
+        prepared.failed("broken")
+        #expect(prepared.take(key("home"), atMs: 5).miss == .evicted)
+        #expect(prepared.take(key("paused", setVersion: 6), atMs: 5).miss == .staleSet)
+        #expect(prepared.take(key("streak"), atMs: RemoteScreenPrepared<String>.maxAgeMs + 20).miss == .expired)
+        #expect(prepared.take(key("broken"), atMs: 5).miss == .failed)
+        #expect(prepared.take(key("never"), atMs: 5).miss == .notPrepared)
+        _ = prepared.dropAll()
+        #expect(prepared.take(key("later"), atMs: 5).miss == .evicted)
     }
 }
