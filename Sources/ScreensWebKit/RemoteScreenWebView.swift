@@ -125,6 +125,7 @@ enum RemoteScreenWebViewFactory {
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(scheme, forURLScheme: RemoteScreenScheme.name)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         #if canImport(UIKit)
         configuration.allowsInlineMediaPlayback = true

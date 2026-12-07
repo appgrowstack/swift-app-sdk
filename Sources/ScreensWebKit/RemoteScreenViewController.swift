@@ -8,10 +8,12 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
     let run: RemoteScreenRun
     private let webView: WKWebView
     private let closeButton = UIButton(type: .system)
+    private var contentReady: Bool
 
-    init(run: RemoteScreenRun, webView: WKWebView) {
+    init(run: RemoteScreenRun, webView: WKWebView, contentReady: Bool) {
         self.run = run
         self.webView = webView
+        self.contentReady = contentReady
         super.init(nibName: nil, bundle: nil)
         let spec = run.request.screen
         switch spec.kind {
@@ -42,6 +44,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.alpha = contentReady ? 1 : 0
         view.addSubview(webView)
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -66,6 +69,13 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
                 ? closeButton.leftAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leftAnchor, constant: 4)
                 : closeButton.rightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.rightAnchor, constant: -4),
         ])
+    }
+
+    func showContent() {
+        guard !contentReady else { return }
+        contentReady = true
+        guard isViewLoaded else { return }
+        UIView.animate(withDuration: 0.15) { self.webView.alpha = 1 }
     }
 
     private func closeTapped() {

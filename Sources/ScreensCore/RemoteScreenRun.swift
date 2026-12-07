@@ -75,6 +75,8 @@ public protocol RemoteScreenSurface: AnyObject {
     var isWarm: Bool { get }
     func start(_ run: RemoteScreenRun)
     func deliver(_ reply: String)
+    func pause()
+    func resume()
     func tearDown()
 }
 
@@ -93,7 +95,7 @@ public struct RemoteScreenPlatform: Sendable {
 public final class RemoteScreenRun {
     public enum LoadOutcome: Sendable, Hashable { case ready(height: Double?), failed }
 
-    public let request: RemoteScreenRequest
+    public private(set) var request: RemoteScreenRequest
     public private(set) var timings: RemoteScreenTimings
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
@@ -111,6 +113,9 @@ public final class RemoteScreenRun {
     private let paywallCount: @MainActor () -> Int
     private var outcome: LoadOutcome?
     private var waiting: CheckedContinuation<LoadOutcome, Never>?
+    private var readyWaiters: [Int: CheckedContinuation<Bool, Never>] = [:]
+    private var nextWaiter = 0
+    private var timeout: Task<Void, Never>?
     private var restored = false
     private var waitingForPurchase: [Int]?
 
@@ -134,25 +139,80 @@ public final class RemoteScreenRun {
 
     public var phase: RemoteScreenHostPhase { machine.state.phase }
 
+    public var isReady: Bool { phase == .shown }
+
+    public var setup: RemoteScreenHostSetup { machine.setup }
+
     public var closeCorner: RemoteScreenClose.Corner { RemoteScreenClose.corner(request.screen.close, lang: machine.setup.lang) }
 
     private var now: Int { max(0, clock.nowMs() - startedAtMs) }
 
     public func load(on surface: any RemoteScreenSurface, webViewAtMs: Int) async -> LoadOutcome {
+        start(on: surface, webViewAtMs: webViewAtMs)
+        return await loaded()
+    }
+
+    public func start(on surface: any RemoteScreenSurface, webViewAtMs: Int) {
         self.surface = surface
         timings.webViewAtMs = webViewAtMs
         timings.warm = surface.isWarm
         surface.start(self)
-        let timer = Task { @MainActor [weak self, clock, startedAtMs] in
-            await clock.sleep(ms: RemoteScreenHostRules.readyTimeoutMs - max(0, clock.nowMs() - startedAtMs))
-            guard let self, !Task.isCancelled else { return }
-            self.handle(self.machine.step(.tick(atMs: max(self.now, RemoteScreenHostRules.readyTimeoutMs))))
-        }
-        let result = await withCheckedContinuation { (continuation: CheckedContinuation<LoadOutcome, Never>) in
+        armTimeout()
+    }
+
+    public func loaded() async -> LoadOutcome {
+        await withCheckedContinuation { (continuation: CheckedContinuation<LoadOutcome, Never>) in
             if let outcome { continuation.resume(returning: outcome) } else { waiting = continuation }
         }
+    }
+
+    public func waitReady(untilMs deadline: Int) async -> Bool {
+        if isReady { return true }
+        if phase.isDone { return false }
+        nextWaiter += 1
+        let id = nextWaiter
+        let timer = Task { @MainActor [weak self, clock] in
+            await clock.sleep(ms: deadline - clock.nowMs())
+            guard !Task.isCancelled else { return }
+            self?.readyWaiters.removeValue(forKey: id)?.resume(returning: false)
+        }
+        let ready = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in readyWaiters[id] = continuation }
         timer.cancel()
-        return result
+        return ready
+    }
+
+    public func update(facts: [String: RemoteScreenFact], products: [RemoteScreenProduct]) {
+        var next = machine.setup
+        next.facts = facts
+        next.products = products
+        guard next.context != machine.setup.context || next.products != machine.setup.products else { return }
+        handle(machine.step(.update(atMs: now, facts: facts, products: products)))
+    }
+
+    public func retarget(_ request: RemoteScreenRequest) {
+        self.request = request
+        machine.retarget(RemoteScreenPlan(request))
+        paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
+    }
+
+    public func reset() {
+        guard phase == .closed else { return }
+        surface?.pause()
+        held = []
+        restored = false
+        timings = RemoteScreenTimings(registeredAtMs: clock.nowMs())
+        handle(machine.step(.reset(atMs: now)))
+        armTimeout()
+    }
+
+    private func armTimeout() {
+        timeout?.cancel()
+        let started = machine.state.startedAtMs
+        timeout = Task { @MainActor [weak self, clock, startedAtMs] in
+            await clock.sleep(ms: RemoteScreenHostRules.readyTimeoutMs - max(0, clock.nowMs() - startedAtMs - started))
+            guard let self, !Task.isCancelled else { return }
+            self.handle(self.machine.step(.tick(atMs: max(self.now, started + RemoteScreenHostRules.readyTimeoutMs))))
+        }
     }
 
     public func receive(_ text: String, from origin: RemoteScreenOrigin) {
@@ -181,7 +241,19 @@ public final class RemoteScreenRun {
         timings.readyAtMs = at
         timings.prepared = true
         machine.reveal(atMs: max(0, at - startedAtMs))
-        for event in events { record(timings.applied(to: event)) }
+        for event in events { record(timings.applied(to: retargeted(event))) }
+        surface?.resume()
+    }
+
+    private func retargeted(_ event: RemoteScreenEvent) -> RemoteScreenEvent {
+        guard event.name == "screen_shown" else { return event }
+        let plan = machine.setup.plan
+        var props = event.props
+        props["placement"] = .string(plan.placement)
+        props["campaign"] = .string(plan.campaign)
+        props["price_tier"] = plan.priceTier.map(ScreenJSON.string) ?? .null
+        props["set_version"] = .int(plan.setVersion)
+        return RemoteScreenEvent(name: event.name, props: props)
     }
 
     public func markShown() {
@@ -189,9 +261,11 @@ public final class RemoteScreenRun {
     }
 
     public func tearDown() {
+        timeout?.cancel()
         surface?.tearDown()
         surface = nil
         resolve(.failed)
+        settleWaiters(false)
     }
 
     private func resolve(_ value: LoadOutcome) {
@@ -201,7 +275,14 @@ public final class RemoteScreenRun {
         waiting = nil
     }
 
+    private func settleWaiters(_ ready: Bool) {
+        let waiters = readyWaiters
+        readyWaiters = [:]
+        for waiter in waiters.values { waiter.resume(returning: ready) }
+    }
+
     private func handle(_ step: RemoteScreenHostStep) {
+        if let push = step.push { surface?.deliver(push.json.text) }
         if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
             timings.readyAtMs = clock.nowMs()
         }
@@ -212,6 +293,8 @@ public final class RemoteScreenRun {
         }
         if let reply = step.reply { surface?.deliver(reply) }
         for effect in step.effects where held == nil || !effect.waitsForSight { perform(effect) }
+        if step.state.phase == .shown { timeout?.cancel(); settleWaiters(true) }
+        if step.state.phase == .failed { timeout?.cancel(); settleWaiters(false) }
         guard let call = step.waiting else { return }
         if case .purchase(let id, _) = call {
             if waitingForPurchase != nil { waitingForPurchase?.append(id); return }
@@ -276,7 +359,7 @@ public final class RemoteScreenOpener {
     private let purchasing: (any RemoteScreenPurchasing)?
     private let actions: [String: RemoteScreenAppAction]
     private let urlHosts: Set<String>
-    private let lang: String
+    public let lang: String
     private let region: String
     private let platform: RemoteScreenPlatform
     public let clock: any RemoteScreenClock
@@ -300,8 +383,12 @@ public final class RemoteScreenOpener {
         self.record = record
     }
 
-    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false,
-                     surface makeSurface: (RemoteScreenRequest, Data) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
+    public func products(for request: RemoteScreenRequest) async -> [RemoteScreenProduct] {
+        request.screen.kind.isInline ? [] : await purchasing?.products(offering: request.offering) ?? []
+    }
+
+    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
+                     surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         let registered = registeredAtMs ?? clock.nowMs()
         var held: [RemoteScreenEvent]? = holding ? [] : nil
         let note = { (event: RemoteScreenEvent) in
@@ -309,7 +396,7 @@ public final class RemoteScreenOpener {
         }
         var screens = request.screens
         screens[request.screen.id] = request.screen
-        let products = request.screen.kind.isInline ? [] : await purchasing?.products(offering: request.offering) ?? []
+        let products = await products(for: request)
         var tried: Set<String> = []
         var next = request.screen.id
         while next != "app", tried.insert(next).inserted, let spec = screens[next] {
@@ -332,7 +419,11 @@ public final class RemoteScreenOpener {
                 products: products, screenFacts: spec.facts, facts: request.facts)
             let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, actions: actions, platform: platform,
                                       clock: clock, timings: timings, paywallCount: paywallCount, held: held, record: record)
-            let surface = makeSurface(shown, data)
+            let surface = makeSurface(shown, data, setup.context)
+            guard waits else {
+                run.start(on: surface, webViewAtMs: clock.nowMs())
+                return run
+            }
             if case .ready = await run.load(on: surface, webViewAtMs: clock.nowMs()) { return run }
             held = run.held
             run.tearDown()

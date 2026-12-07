@@ -144,11 +144,11 @@ stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name
 }
 ```
 
-Prepare the screen when the button that opens it appears. The campaign is only peeked: nothing is recorded or
-counted until `register` shows it.
+Hold the screen while the button that opens it is visible. The campaign is only peeked: nothing is recorded or
+counted until `register` shows it. The page stays held after it is closed, so the next tap shows it at once.
 
 ```swift
-await screens.prepare("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
+await screens.visible("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
 ```
 
 ## API

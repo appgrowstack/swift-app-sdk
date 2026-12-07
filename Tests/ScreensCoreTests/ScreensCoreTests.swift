@@ -72,6 +72,11 @@ private func input(_ json: ScreenObject) throws -> RemoteScreenHostInput {
     switch json["kind"]?.string {
     case "message": return .message(atMs: at, try #require(json["message"]?.string))
     case "tick": return .tick(atMs: at)
+    case "reset": return .reset(atMs: at)
+    case "update":
+        var facts: [String: RemoteScreenFact] = [:]
+        for (name, value) in json["facts"]?.object?.entries ?? [] { facts[name] = fact(value) }
+        return .update(atMs: at, facts: facts, products: json["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [])
     default: return .nativeClose(atMs: at, how: try #require(json["how"]?.string.flatMap(RemoteScreenCloseHow.init(rawValue:))))
     }
 }
@@ -87,6 +92,9 @@ struct BridgeCaseTests {
         let setup = try setup(try #require(json["setup"]?.object))
         let store = try #require(json["setup"]?.object?["store"]?.object)
         var machine = RemoteScreenHostMachine(setup: setup)
+        if let context = json["context"] {
+            #expect(setup.context.sameValue(as: context), "\(name): context \(setup.context.text)")
+        }
         for (index, step) in (json["steps"]?.array ?? []).enumerated() {
             let given = try #require(step.object?["input"]?.object)
             let expect = try #require(step.object?["expect"]?.object)
@@ -104,6 +112,7 @@ struct BridgeCaseTests {
             let reply = try out.reply.map { try ScreenJSON(string: $0) } ?? .null
             let where_ = "\(name) step \(index + 1)"
             #expect(reply.sameValue(as: expect["reply"] ?? .null), "\(where_): reply \(reply.text)")
+            #expect((out.push?.json ?? .null).sameValue(as: expect["push"] ?? .null), "\(where_): push")
             #expect(ScreenJSON.array(out.effects.map(\.json)).sameValue(as: expect["effects"] ?? .null), "\(where_): effects")
             #expect(ScreenJSON.array(out.events.map(eventJSON)).sameValue(as: expect["events"] ?? .null), "\(where_): events")
             #expect(machine.state.phase.rawValue == expect["phase"]?.string, "\(where_): phase")

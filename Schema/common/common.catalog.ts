@@ -1,7 +1,7 @@
 // このファイルは analytics-gen.py が書き出しています。手で編集しないでください。
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
-export const CATALOG_VERSION = 9 as const;
+export const CATALOG_VERSION = 10 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -58,8 +58,10 @@ export const CampaignsLoadResult = ["fetched", "not_modified", "cached", "none"]
 export type CampaignsLoadResult = (typeof CampaignsLoadResult)[number];
 export const CampaignPresentedRender = ["prepared", "opened", "fallback"] as const;
 export type CampaignPresentedRender = (typeof CampaignPresentedRender)[number];
-export const CampaignPresentedMiss = ["none", "key_mismatch", "expired", "evicted", "stale_set", "failed", "not_prepared"] as const;
+export const CampaignPresentedMiss = ["none", "key_mismatch", "evicted", "stale_set", "failed", "not_prepared"] as const;
 export type CampaignPresentedMiss = (typeof CampaignPresentedMiss)[number];
+export const CampaignPresentedFallback = ["not_ready", "failed", "no_presenter"] as const;
+export type CampaignPresentedFallback = (typeof CampaignPresentedFallback)[number];
 export const CampaignTapTarget = ["action", "link"] as const;
 export type CampaignTapTarget = (typeof CampaignTapTarget)[number];
 export const CampaignDismissVia = ["secondary", "close_button", "swipe_down", "outside"] as const;
@@ -312,6 +314,7 @@ export const EVENTS = {
       screen: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
       render: { type: "enum", origin: "common", values: CampaignPresentedRender, extensible: false },
       miss: { type: "enum", origin: "common", values: CampaignPresentedMiss, extensible: false },
+      fallback_reason: { type: "enum", origin: "common", optional: true, values: CampaignPresentedFallback, extensible: false },
       facts_ms: { type: "count", origin: "common", optional: true },
       register_ms: { type: "count", origin: "common" },
       decide_ms: { type: "count", origin: "common" },
@@ -449,7 +452,7 @@ export interface EventProps {
   campaigns_stale: { set_version: number; hours: number };
   campaigns_loaded: { set_version: number; result: CampaignsLoadResult; age_seconds: number };
   campaign_shown: { campaign: string; set_version: number; trigger: string; placement: string };
-  campaign_presented: { campaign: string; set_version: number; trigger: string; placement: string; screen: string; render: CampaignPresentedRender; miss: CampaignPresentedMiss; facts_ms?: number; register_ms: number; decide_ms: number; ready_ms?: number; present_ms?: number; presented_ms?: number };
+  campaign_presented: { campaign: string; set_version: number; trigger: string; placement: string; screen: string; render: CampaignPresentedRender; miss: CampaignPresentedMiss; fallback_reason?: CampaignPresentedFallback; facts_ms?: number; register_ms: number; decide_ms: number; ready_ms?: number; present_ms?: number; presented_ms?: number };
   campaign_tapped: { campaign: string; set_version: number; trigger: string; target: CampaignTapTarget };
   campaign_dismissed: { campaign: string; set_version: number; trigger: string; via: CampaignDismissVia };
   campaign_action_completed: { campaign: string; set_version: number; trigger: string; action: string; result: CampaignActionResult };

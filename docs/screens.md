@@ -31,17 +31,23 @@ view that feels native: the close button, the presentation, the purchase sheet a
   `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
   `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from
   `paywallCount:`; pass the install's count to keep it across launches
-- **Prepared before the tap.** `host.prepare(request)`, or `.preparesRemoteScreen("home_trial", facts:)` on the
-  button that opens it, loads the screen off screen up to `ready` while its CSS animations stay paused. A later
-  `present` with the same screen, Offering, price tier, facts, source and set version shows it at once and starts
-  the animations; anything else drops it and loads as before. One per placement, two in all, dropped after three
-  minutes, on a memory warning or on a new set. Nothing is recorded until it is shown: `screen_shown` then says
-  `prepared: true`, `ready_ms` counts from `present` to the prepared screen being taken, and the steps done before
-  are `0`. `screen_closed.seconds` counts from when it was shown. `present(_:registeredAtMs:presented:)` calls
-  `presented` once with a `RemoteScreenPresented`: the screen, `render` (`prepared`, `opened` or `fallback`), why
-  nothing prepared was used (`RemoteScreenPreparedMiss`: `none`, `key_mismatch`, `expired`, `evicted`, `stale_set`,
-  `failed` or `not_prepared`) and when the screen was ready, the sheet started and the sheet was up. With
-  `useRemoteScreens` it becomes `campaign_presented`
+- **Held per screen.** `host.visible(_:source:facts:)`, or `.remoteScreenVisible("home_trial", facts:)` on the
+  button that opens it, loads the screen off screen while its CSS animations stay paused. The page's values
+  (`lang`, `region`, the screen's facts, the products, the placement and the screen) are in
+  `window.agsScreenContext` before its script runs. The web view is kept per screen content, language and
+  Offering, up to three, and stays after it is shown: closing it pauses the page and sends `{push: "reset"}`, so
+  the next tap shows it again without loading. Another placement with the same screen uses the same page. New
+  facts or prices are pushed with `{push: "update", context}` instead of loading again. The visible ones and then
+  the most shown are kept; screens are dropped on a memory warning and when a new set changes their content.
+  Nothing is recorded until it is shown: `screen_shown` then says `prepared: true` and `ready_ms` counts from
+  `present` to the screen being shown. `screen_closed.seconds` counts from when it was shown
+- **No wait after the tap.** `present` opens the sheet at once. A page that is not `ready` within 300 ms after the
+  sheet starts is closed and your own paywall is shown instead (`skipped`); the page stays held for the next tap.
+  `present(_:registeredAtMs:presented:)` calls `presented` once with a `RemoteScreenPresented`: the screen,
+  `render` (`prepared`, `opened` or `fallback`), why no held screen was used (`RemoteScreenHeldMiss`: `none`,
+  `key_mismatch`, `evicted`, `stale_set`, `failed` or `not_prepared`), for a fallback why
+  (`RemoteScreenFallbackReason`: `not_ready`, `failed` or `no_presenter`) and when the screen was ready, the sheet
+  started and the sheet was up. With `useRemoteScreens` it becomes `campaign_presented`
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
@@ -81,11 +87,11 @@ VStack {
 .environment(\.remoteScreenHost, host)
 ```
 
-Prepared before the tap. The host's `prepareResolver` decides the screen (`useRemoteScreens` sets it).
+Held while the button is on screen. The host's `visibleResolver` decides the screen (`useRemoteScreens` sets it).
 
 ```swift
 TrialPanel(onTap: openPaywall)
-    .preparesRemoteScreen("home_trial", source: "home", facts: ["streak": .int(streak)])
+    .remoteScreenVisible("home_trial", source: "home", facts: ["streak": .int(streak)])
 ```
 
 ## API

@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 9
+version: 10
 name: common
 dialect: envelope
 
@@ -550,12 +550,18 @@ events:
         type: enum
         type_name: CampaignPresentedRender
         values: [prepared, opened, fallback]
-        description: prepared は用意した画面を使った・opened はタップの後に開いた・fallback はリモートの画面を出せずアプリの画面に戻した
+        description: prepared は持っていた画面を出した・opened はタップの後に作った画面を出した・fallback はリモートの画面を出せずアプリの画面に戻した
       miss:
         type: enum
         type_name: CampaignPresentedMiss
-        values: [none, key_mismatch, expired, evicted, stale_set, failed, not_prepared]
-        description: 用意した画面を使えなかった理由。none は使えた・key_mismatch は画面か offering か facts が違った・expired は3分たった・evicted は数の上限かメモリーの警告で捨てた・stale_set は新しい組で捨てた・failed は用意に失敗した・not_prepared は用意していなかった
+        values: [none, key_mismatch, evicted, stale_set, failed, not_prepared]
+        description: 持っている画面を使えなかった理由。none は使えた・key_mismatch は同じ画面を違う言語か offering で持っていた・evicted は3つの上限かメモリーの警告で捨てた・stale_set は中身の sha256 が変わって捨てた・failed は読み込みに失敗した・not_prepared は見えている合図が無く持っていなかった
+      fallback_reason:
+        type: enum
+        type_name: CampaignPresentedFallback
+        values: [not_ready, failed, no_presenter]
+        optional: true
+        description: render が fallback の時だけ。not_ready はシートを出して 300ms 待っても作り終えなかった・failed は画面を開けなかった（バンドル・商品・読み込み）・no_presenter は出す先の画面が無かった
       facts_ms:
         type: count
         optional: true
@@ -569,7 +575,7 @@ events:
       ready_ms:
         type: count
         optional: true
-        description: タップから画面の用意ができる（用意した画面を取る・開いた画面が ready になる）までのミリ秒
+        description: タップから画面を作り終える（持っていた画面を取る・作った画面が ready になる）までのミリ秒
       present_ms:
         type: count
         optional: true

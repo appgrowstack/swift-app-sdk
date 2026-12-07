@@ -78,7 +78,8 @@ public enum AppGrowStackScreenMapping {
         let since = { (at: Int?) in at.map { max(0, $0 - tappedAtMs) } }
         return CampaignScreenPresented(
             screen: presented.screen, render: CampaignScreenPresented.Render(rawValue: presented.render.rawValue) ?? .fallback,
-            miss: CampaignScreenPresented.Miss(rawValue: presented.miss.rawValue) ?? .notPrepared, factsMs: tap.factsMs,
+            miss: CampaignScreenPresented.Miss(rawValue: presented.miss.rawValue) ?? .notPrepared,
+            fallbackReason: presented.fallbackReason.flatMap { CampaignScreenPresented.FallbackReason(rawValue: $0.rawValue) }, factsMs: tap.factsMs,
             registerMs: tap.sinceTapMs, decideMs: max(0, decidedAtMs - tappedAtMs), readyMs: since(presented.readyAtMs),
             presentMs: since(presented.presentAtMs), presentedMs: since(presented.presentedAtMs))
     }
@@ -168,10 +169,10 @@ public final class AppGrowStackRemoteScreens {
         return read
     }
 
-    public func prepare(_ placement: String, source: String? = nil, facts: [String: AppGrowStackFact] = [:]) async {
+    public func visible(_ placement: String, source: String? = nil, facts: [String: AppGrowStackFact] = [:]) async {
         guard let request = await peek(placement, source: source, facts.mapValues(AppGrowStackScreenMapping.fact)),
               !request.screen.kind.isInline else { return }
-        await host.prepare(request)
+        await host.hold(request)
     }
 
     func handle(_ placement: String, source: String?, _ facts: [String: AppGrowStackFact], tap: AppGrowStackTap = AppGrowStackTap(),
@@ -216,7 +217,7 @@ public final class AppGrowStackRemoteScreens {
         await stack.refreshSegments(assignment: assignment, storefront: await storefrontCountry())
         await campaigns.refresh()
         guard let set = campaigns.set else { return }
-        host.dropPrepared(otherThan: set.version)
+        host.dropStale(keeping: Set(AppGrowStackScreenMapping.specs(set).values.map(\.sha256)))
         await host.prefetch(Array(AppGrowStackScreenMapping.specs(set).values))
     }
 }
@@ -237,7 +238,7 @@ extension AppGrowStack {
             guard let resolved = await screens?.resolve(placement, facts), resolved.1.screen.kind.isInline else { return nil }
             return resolved.1
         }
-        host.prepareResolver = { [weak screens] placement, source, facts in
+        host.visibleResolver = { [weak screens] placement, source, facts in
             guard let request = await screens?.peek(placement, source: source, facts), !request.screen.kind.isInline else { return nil }
             return request
         }

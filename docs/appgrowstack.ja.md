@@ -115,10 +115,10 @@ stack.register(placement: "locked_feature", source: "limit", facts: ["habit_name
 }
 ```
 
-開くボタンが画面に出た時に画面を用意する。キャンペーンは下見だけで、`register` で出すまで何も記録せず数えない。
+開くボタンが見えている間、画面を持つ。キャンペーンは下見だけで、`register` で出すまで何も記録せず数えない。閉じた後も持ち続けるので、次のタップではすぐに出る。
 
 ```swift
-await screens.prepare("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
+await screens.visible("locked_feature", source: "limit", facts: ["habit_name": .string(habit.name)])
 ```
 
 ## API

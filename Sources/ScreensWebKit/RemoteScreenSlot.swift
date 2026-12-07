@@ -45,25 +45,25 @@ public struct RemoteScreenSlot: View {
 }
 
 extension View {
-    public func preparesRemoteScreen(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) -> some View {
-        modifier(RemoteScreenPreparing(asked: PrepareAsk(placement: placement, source: source, facts: facts)))
+    public func remoteScreenVisible(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) -> some View {
+        modifier(RemoteScreenVisible(asked: VisibleAsk(placement: placement, source: source, facts: facts)))
     }
 }
 
-private struct PrepareAsk: Hashable {
+private struct VisibleAsk: Hashable {
     let placement: String
     let source: String?
     let facts: [String: RemoteScreenFact]
 }
 
-private struct RemoteScreenPreparing: ViewModifier {
-    let asked: PrepareAsk
+private struct RemoteScreenVisible: ViewModifier {
+    let asked: VisibleAsk
     @Environment(\.remoteScreenHost) private var host
 
     func body(content: Content) -> some View {
-        content.task(id: asked) {
-            await host?.prepare(asked.placement, source: asked.source, facts: asked.facts)
-        }
+        content
+            .task(id: asked) { await host?.visible(asked.placement, source: asked.source, facts: asked.facts) }
+            .onAppear { Task { await host?.visible(asked.placement, source: asked.source, facts: asked.facts) } }
     }
 }
 

@@ -13,7 +13,8 @@ HTMLのバンドルで組んだマーケティングの画面（ペイウォー�
 - **購入はネイティブ。** バンドルはパッケージの購入を頼むだけ。その人に割り当てたOfferingの物で、ストアの値段を読んだ後だけ通す。値段はストアの文字で、バンドルに書かない。組の`placement_offerings`にあるプレースメントは、その人の値段の段階の代わりにそのOfferingを売る。`products(offering:)`と`purchase(packageID:offering:)`にそのidが来る。購入の途中に来た2回目の`purchase`は同じ答えを返し、何も記録しない。2回タップしても買うのは1回で、`paywall_purchase_result`も1つだけ
 - **プランの値段。** `RemoteScreenProduct`は`pricePerDay`（`price_per_day`）と、自動で更新しないパスの`period: .pass`と`passLength`（`pass_length`）を持つ。`RemoteScreenProduct.storeKit(_:packageID:passLength:)`がStoreKitから両方を埋める。自動で更新しない商品は`passLength`を渡す
 - **ペイウォールの記録。** ペイウォールは`paywall_shown`（`nth`付き・シートが動き始めた時）・`paywall_purchase_tapped`・`paywall_purchase_result`（`sheet_s`付き）・`paywall_closed`も記録する。欄はKotlinのSDKと同じ。`source`は要求の`source`（ペイウォールを開いたきっかけ）で、無い時はプレースメントの名前。`nth`は`paywallCount:`から取る。起動をまたいで数えるならインストールの回数を渡す
-- **タップの前に用意する。** `host.prepare(request)` か、開くボタンに付けた `.preparesRemoteScreen("home_trial", facts:)` が、画面の外で `ready` まで読み込み、CSSのアニメーションを止めて持つ。後の `present` が同じ画面・Offering・値段の段階・facts・source・組のversionなら、すぐに出してアニメーションを始める。違えば捨てて今まで通り読む。持つのはプレースメントごとに1つ、全体で2つまで。3分たった時・メモリーの警告・新しい組で捨てる。出すまで何も記録しない。出した時の `screen_shown` は `prepared: true` を持ち、`ready_ms` は `present` から用意した画面を取るまで、前に済んだ段階は `0` になる。`screen_closed.seconds` は出した時から数える。`present(_:registeredAtMs:presented:)` は `presented` を1回だけ `RemoteScreenPresented` で呼ぶ。中身は画面・`render`（`prepared`・`opened`・`fallback`）・用意した画面を使えなかった理由（`RemoteScreenPreparedMiss`。`none`・`key_mismatch`・`expired`・`evicted`・`stale_set`・`failed`・`not_prepared`）と、画面の用意ができた時・シートが動き始めた時・出しきった時。`useRemoteScreens` ではこれが `campaign_presented` になる
+- **画面ごとに持ち続ける。** `host.visible(_:source:facts:)` か、開くボタンに付けた `.remoteScreenVisible("home_trial", facts:)` が、画面の外で読み込み、CSSのアニメーションを止めて持つ。ページの値（`lang`・`region`・画面のfacts・商品・プレースメント・画面）は、ページのJSより前に `window.agsScreenContext` に置く。WebViewは画面の中身・言語・Offeringごとに3つまで持ち、出した後も捨てない。閉じるとページを止めて `{push: "reset"}` を送るので、次のタップでは読み直さずに出す。同じ画面を使う別のプレースメントも同じページを使う。factsや値段が変わったら、読み直さずに `{push: "update", context}` で送る。見えている物、次に多く出した物を残す。メモリーの警告と、新しい組で中身が変わった時に捨てる。出すまで何も記録しない。出した時の `screen_shown` は `prepared: true` を持ち、`ready_ms` は `present` から出すまでを数える。`screen_closed.seconds` は出した時から数える
+- **タップの後に待たない。** `present` はすぐにシートを出す。シートが動き始めてから300msで `ready` にならないページは閉じて、アプリのペイウォールを出す（`skipped`）。そのページは次のタップのために持ち続ける。`present(_:registeredAtMs:presented:)` は `presented` を1回だけ `RemoteScreenPresented` で呼ぶ。中身は画面・`render`（`prepared`・`opened`・`fallback`）・持っている画面を使えなかった理由（`RemoteScreenHeldMiss`。`none`・`key_mismatch`・`evicted`・`stale_set`・`failed`・`not_prepared`）・fallbackの理由（`RemoteScreenFallbackReason`。`not_ready`・`failed`・`no_presenter`）と、画面ができた時・シートが動き始めた時・出しきった時。`useRemoteScreens` ではこれが `campaign_presented` になる
 - **その場に置く差し込み口。** `RemoteScreenSlot` はカードや帯が `ready` になるまで高さを取らない
 - **依存なし。** Foundation・CryptoKit・WebKit・UIKit・SwiftUIだけ
 
@@ -53,11 +54,11 @@ VStack {
 .environment(\.remoteScreenHost, host)
 ```
 
-タップの前に用意する形。画面はホストの `prepareResolver` が決める（`useRemoteScreens` が入れる）。
+ボタンが見えている間、画面を持つ形。画面はホストの `visibleResolver` が決める（`useRemoteScreens` が入れる）。
 
 ```swift
 TrialPanel(onTap: openPaywall)
-    .preparesRemoteScreen("home_trial", source: "home", facts: ["streak": .int(streak)])
+    .remoteScreenVisible("home_trial", source: "home", facts: ["streak": .int(streak)])
 ```
 
 ## API

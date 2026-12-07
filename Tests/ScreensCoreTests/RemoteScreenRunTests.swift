@@ -64,7 +64,7 @@ private struct Harness {
 
     func open(_ behaviors: [String: FakeRemoteScreenSurface.Behavior], bKind: RemoteScreenKind = .paywall, registeredAtMs: Int? = nil,
               made: ((FakeRemoteScreenSurface) -> Void)? = nil) async -> RemoteScreenRun? {
-        await opener.open(request(bKind: bKind), registeredAtMs: registeredAtMs) { shown, _ in
+        await opener.open(request(bKind: bKind), registeredAtMs: registeredAtMs) { shown, _, _ in
             let surface = FakeRemoteScreenSurface(behaviors[shown.screen.id] ?? .silent, warm: shown.screen.id == "a", clock: clock, stepMs: 10)
             made?(surface)
             return surface
@@ -171,7 +171,7 @@ struct RemoteScreenRunTests {
         let opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
                                         record: RecordingRemoteScreenSink().record)
         let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("app")!)
-        _ = try #require(await opener.open(RemoteScreenRequest(screen: card, placement: "home_top")) { _, _ in FakeRemoteScreenSurface(.ready(height: 80)) })
+        _ = try #require(await opener.open(RemoteScreenRequest(screen: card, placement: "home_top")) { _, _, _ in FakeRemoteScreenSurface(.ready(height: 80)) })
         #expect(purchasing.offeringsAsked.isEmpty)
     }
 
@@ -181,7 +181,7 @@ struct RemoteScreenRunTests {
         let opener = RemoteScreenOpener(bundles: bundles, purchasing: nil, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
                                         record: sink.record)
         let a = screen("a", hashA, minHost: "99.0.0")
-        let run = await opener.open(RemoteScreenRequest(screen: a, placement: "p")) { _, _ in FakeRemoteScreenSurface(.ready(height: nil)) }
+        let run = await opener.open(RemoteScreenRequest(screen: a, placement: "p")) { _, _, _ in FakeRemoteScreenSurface(.ready(height: nil)) }
         #expect(run == nil)
         #expect(sink.events.map { $0.props["reason"]?.string } == ["host_too_old"])
     }
@@ -197,7 +197,7 @@ struct RemoteScreenRunTests {
     @Test func aSilentPageGetsNoRepliesAndTimesOut() async throws {
         let harness = Harness()
         var surface: FakeRemoteScreenSurface?
-        _ = await harness.opener.open(harness.request()) { shown, _ in
+        _ = await harness.opener.open(harness.request()) { shown, _, _ in
             let made = FakeRemoteScreenSurface(.silent)
             surface = made
             return made

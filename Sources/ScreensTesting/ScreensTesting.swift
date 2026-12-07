@@ -101,7 +101,11 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
     public let behavior: Behavior
     public let isWarm: Bool
     public private(set) var delivered: [String] = []
+    public private(set) var pauses = 0
+    public private(set) var resumes = 0
     public private(set) var tornDown = false
+    public var answersReset = true
+    private var readies = 0
     public private(set) var run: RemoteScreenRun?
     private let clock: ManualRemoteScreenClock?
     private let stepMs: Int
@@ -117,15 +121,32 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
         height.map { #"{"id":1,"method":"ready","args":{"height":\#($0)}}"# } ?? #"{"id":1,"method":"ready"}"#
     }
 
+    public var pushes: [ScreenJSON] {
+        delivered.compactMap { text in
+            guard let value = try? ScreenJSON(string: text), value.object?["push"] != nil else { return nil }
+            return value
+        }
+    }
+
+    private var origin: RemoteScreenOrigin? {
+        run.map { RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: $0.request.screen.sha256) }
+    }
+
+    private func sendReady(height: Double?) {
+        guard let run, let origin else { return }
+        readies += 1
+        let message = height.map { #"{"id":\#(readies),"method":"ready","args":{"height":\#($0)}}"# } ?? #"{"id":\#(readies),"method":"ready"}"#
+        run.receive(message, from: origin)
+    }
+
     public func start(_ run: RemoteScreenRun) {
         self.run = run
-        let origin = RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: run.request.screen.sha256)
         switch behavior {
         case .ready(let height):
             clock?.advance(ms: stepMs)
             run.pageLoaded()
             clock?.advance(ms: stepMs)
-            run.receive(Self.readyMessage(height: height), from: origin)
+            sendReady(height: height)
         case .silent:
             break
         case .broken:
@@ -135,7 +156,16 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
         }
     }
 
-    public func deliver(_ reply: String) { delivered.append(reply) }
+    public func deliver(_ reply: String) {
+        delivered.append(reply)
+        guard answersReset, case .ready(let height) = behavior,
+              (try? ScreenJSON(string: reply))?.object?["push"]?.string == "reset" else { return }
+        sendReady(height: height)
+    }
+
+    public func pause() { pauses += 1 }
+
+    public func resume() { resumes += 1 }
 
     public func tearDown() { tornDown = true }
 }

@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 9
+      "version": 10
     }
   ],
   "events": [
@@ -1192,7 +1192,6 @@
           "values": [
             "none",
             "key_mismatch",
-            "expired",
             "evicted",
             "stale_set",
             "failed",
@@ -1200,6 +1199,19 @@
           ],
           "extensible": false,
           "appValues": []
+        },
+        {
+          "key": "fallback_reason",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "not_ready",
+            "failed",
+            "no_presenter"
+          ],
+          "extensible": false,
+          "appValues": [],
+          "optional": true
         },
         {
           "key": "facts_ms",

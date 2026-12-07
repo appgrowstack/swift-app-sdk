@@ -7,16 +7,18 @@ import UIKit
 
 @MainActor
 public final class RemoteScreenHost {
+    public static let notReadyWaitMs = 300
+
     public let opener: RemoteScreenOpener
     private var spares = RemoteScreenSpares<RemoteScreenWebParts>()
     private var presenting: RemoteScreenRun?
-    private var prepared = RemoteScreenPrepared<RemoteScreenRun>()
-    private var preparing: [String: Task<Void, Never>] = [:]
+    private var held = RemoteScreenHeld<RemoteScreenRun>()
+    private var building: [RemoteScreenHeldKey: Task<Void, Never>] = [:]
     private var memoryWarnings: (any NSObjectProtocol)?
 
     public var bundles: RemoteScreenBundles { opener.bundles }
     public var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
-    public var prepareResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
+    public var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
 
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
@@ -36,60 +38,91 @@ public final class RemoteScreenHost {
         memoryWarnings = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dropPrepared() }
+            MainActor.assumeIsolated { self?.dropHeld() }
         }
         #endif
     }
 
-    public var preparedCount: Int { prepared.count }
+    public var heldKeys: [RemoteScreenHeldKey] { held.keys }
 
-    public func dropPrepared() {
-        prepared.dropAll().forEach { $0.tearDown() }
+    public func key(_ request: RemoteScreenRequest) -> RemoteScreenHeldKey {
+        RemoteScreenHeldKey(request, lang: opener.lang)
     }
 
-    public func dropPrepared(otherThan setVersion: Int) {
-        prepared.drop(otherThan: setVersion).forEach { $0.tearDown() }
+    public func dropHeld() {
+        held.dropAll().forEach { $0.tearDown() }
     }
 
-    public func prepare(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) async {
-        guard let resolver = prepareResolver, let request = await resolver(placement, source, facts) else { return }
-        await prepare(request)
+    public func dropStale(keeping sha256s: Set<String>) {
+        held.keepOnly(sha256s: sha256s).forEach { $0.tearDown() }
     }
 
-    public func prepare(_ request: RemoteScreenRequest) async {
-        guard presenting == nil, !request.screen.kind.isInline else { return }
-        let key = RemoteScreenPreparedKey(request)
-        if let running = preparing[request.placement] { return await running.value }
-        guard !prepared.has(key, atMs: opener.clock.nowMs()) else { return }
+    public func visible(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) async {
+        guard let resolver = visibleResolver, let request = await resolver(placement, source, facts) else { return }
+        await hold(request)
+    }
+
+    public func hold(_ request: RemoteScreenRequest) async {
+        guard !request.screen.kind.isInline else { return }
+        let key = key(request)
+        held.seen(key)
+        if let running = building[key] { return await running.value }
+        if let run = held.item(key) {
+            guard !held.isLent(key), !run.phase.isDone else { return }
+            run.update(facts: request.facts, products: await opener.products(for: request))
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.build(request, key: key)
+        }
+        building[key] = task
+        await task.value
+        building[key] = nil
+    }
+
+    private func build(_ request: RemoteScreenRequest, key: RemoteScreenHeldKey) async {
         #if canImport(UIKit)
         let size = Self.presentedSize()
         #else
         let size = CGSize(width: 390, height: 844)
         #endif
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard let run = await self.open(request, registeredAtMs: nil, size: size, holding: true) else {
-                return self.prepared.failed(request.placement)
-            }
-            self.prepared.keep(run, for: key, atMs: self.opener.clock.nowMs()).forEach { $0.tearDown() }
+        guard let run = await open(request, registeredAtMs: nil, size: size, holding: true, waits: false) else {
+            _ = held.remove(key, as: .failed)
+            return
         }
-        preparing[request.placement] = task
-        await task.value
-        preparing[request.placement] = nil
+        held.keep(run, for: key).forEach { $0.tearDown() }
+        guard case .failed = await run.loaded(), held.item(key) === run, !held.isLent(key) else { return }
+        held.remove(key, as: .failed)?.tearDown()
     }
 
-    func takePrepared(_ request: RemoteScreenRequest, registeredAtMs: Int) async -> (run: RemoteScreenRun?, miss: RemoteScreenPreparedMiss) {
-        if let running = preparing[request.placement] { await running.value }
-        let taken = prepared.take(RemoteScreenPreparedKey(request), atMs: opener.clock.nowMs())
-        taken.dropped.forEach { $0.tearDown() }
-        guard let run = taken.item else { return (nil, taken.miss) }
-        guard run.phase == .shown, let surface = run.surface as? RemoteScreenWebSurface else {
-            run.tearDown()
-            return (nil, .failed)
+    func lend(_ request: RemoteScreenRequest, registeredAtMs: Int, size: CGSize)
+        async -> (run: RemoteScreenRun?, render: RemoteScreenRender, miss: RemoteScreenHeldMiss) {
+        let key = key(request)
+        if let running = building[key] { await running.value }
+        let lent = held.lend(key)
+        if let run = lent.item, !run.phase.isDone, run.surface != nil {
+            run.retarget(request)
+            run.update(facts: request.facts, products: run.setup.products)
+            return (run, .prepared, .none)
         }
-        run.reveal(registeredAtMs: registeredAtMs)
-        surface.resume()
-        return (run, .none)
+        if lent.item != nil {
+            held.giveBack(key).forEach { $0.tearDown() }
+            held.remove(key, as: .failed)?.tearDown()
+        }
+        let miss: RemoteScreenHeldMiss = lent.item == nil ? lent.miss : .failed
+        guard let run = await open(request, registeredAtMs: registeredAtMs, size: size, holding: true, waits: false) else {
+            return (nil, .fallback, miss)
+        }
+        held.lendNew(run, for: key).forEach { $0.tearDown() }
+        return (run, .opened, miss)
+    }
+
+    func giveBack(_ run: RemoteScreenRun, key: RemoteScreenHeldKey) {
+        if run.phase == .closed { run.reset() }
+        let failed = run.phase.isDone || run.surface == nil
+        held.giveBack(key).forEach { $0.tearDown() }
+        if failed, held.item(key) === run { held.remove(key, as: .failed)?.tearDown() }
     }
 
     public func warmUp() {
@@ -108,11 +141,12 @@ public final class RemoteScreenHost {
         await bundles.prefetch(screens)
     }
 
-    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false) async -> RemoteScreenRun? {
+    func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false,
+              waits: Bool = true) async -> RemoteScreenRun? {
         let slot = RemoteScreenSpareSlot(request.screen.kind)
-        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding) { [weak self] shown, data in
-            let surface = RemoteScreenWebSurface(request: shown, bundle: data, warm: self?.spares.take(slot), environment: .current,
-                                                 held: holding)
+        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits) { [weak self] shown, data, context in
+            let surface = RemoteScreenWebSurface(request: shown, bundle: data, context: context, warm: self?.spares.take(slot),
+                                                 environment: .current, held: holding)
             surface.webView.frame = CGRect(origin: .zero, size: size)
             Task { @MainActor [weak self] in self?.warm(slot) }
             return surface
@@ -125,50 +159,64 @@ public final class RemoteScreenHost {
         #if canImport(UIKit)
         let clock = opener.clock
         let registered = registeredAtMs ?? clock.nowMs()
-        let taken = await takePrepared(request, registeredAtMs: registered)
-        let render: RemoteScreenRender = taken.run == nil ? .opened : .prepared
-        let opened = taken.run == nil ? await open(request, registeredAtMs: registered, size: Self.presentedSize()) : taken.run
-        guard let run = opened, let surface = run.surface as? RemoteScreenWebSurface else {
-            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: taken.miss))
+        let key = key(request)
+        let lent = await lend(request, registeredAtMs: registered, size: Self.presentedSize())
+        guard let run = lent.run, let surface = run.surface as? RemoteScreenWebSurface else {
+            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss, fallbackReason: .failed))
             return .skipped
         }
-        let readyAtMs = clock.nowMs()
-        let fallback = { presented(RemoteScreenPresented(screen: run.request.screen.id, render: .fallback, miss: taken.miss, readyAtMs: readyAtMs)) }
+        let screen = run.request.screen.id
         guard presenting == nil, let presenter = await Self.settledPresenter() else {
-            run.tearDown()
-            fallback()
+            giveBack(run, key: key)
+            presented(RemoteScreenPresented(screen: screen, render: .fallback, miss: lent.miss, fallbackReason: .noPresenter))
             return .skipped
         }
         presenting = run
         defer { presenting = nil }
-        let controller = RemoteScreenViewController(run: run, webView: surface.webView)
-        return await withCheckedContinuation { continuation in
-            var finished = false
-            let finish = { (result: RemoteScreenResult) in
-                guard !finished else { return }
-                finished = true
-                run.tearDown()
-                continuation.resume(returning: result)
-            }
+        let controller = RemoteScreenViewController(run: run, webView: surface.webView, contentReady: run.isReady)
+        let showing = RemoteScreenShowing(screen: screen, render: lent.render, miss: lent.miss, report: presented)
+        let readyAtStart = run.isReady ? clock.nowMs() : nil
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<RemoteScreenResult, Never>) in
+            showing.continuation = continuation
             run.onEnd = { [weak controller] how in
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
                 guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
-                    return finish(result)
+                    return showing.finish(result)
                 }
-                presenting.dismiss(animated: true) { finish(result) }
+                presenting.dismiss(animated: true) { showing.finish(result) }
             }
-            let presentAtMs = clock.nowMs()
+            showing.presentAtMs = clock.nowMs()
             presenter.present(controller, animated: true) {
-                presented(RemoteScreenPresented(screen: run.request.screen.id, render: render, miss: taken.miss, readyAtMs: readyAtMs,
-                                                presentAtMs: presentAtMs, presentedAtMs: clock.nowMs()))
+                showing.presented(atMs: clock.nowMs())
             }
             guard controller.presentingViewController != nil else {
-                fallback()
-                return finish(.skipped)
+                showing.fallBack(.noPresenter)
+                return showing.finish(.skipped)
             }
-            run.markShown()
-            onShown?(run.request)
+            let reveal = { (readyAtMs: Int) in
+                run.reveal(registeredAtMs: registered)
+                controller.showContent()
+                run.markShown()
+                self.onShown?(run.request)
+                showing.ready(atMs: readyAtMs)
+            }
+            if let readyAtStart { return reveal(readyAtStart) }
+            Task { @MainActor in
+                let ready = await run.waitReady(untilMs: showing.presentAtMs + Self.notReadyWaitMs)
+                guard !showing.finished else { return }
+                guard ready else {
+                    showing.fallBack(.notReady)
+                    run.onEnd = nil
+                    guard let presenting = controller.presentingViewController else { return showing.finish(.skipped) }
+                    presenting.dismiss(animated: false) { showing.finish(.skipped) }
+                    return
+                }
+                reveal(clock.nowMs())
+            }
         }
+        run.onEnd = nil
+        giveBack(run, key: key)
+        return result
         #else
         return .skipped
         #endif
@@ -198,4 +246,55 @@ public final class RemoteScreenHost {
         return top
     }
     #endif
+}
+
+@MainActor
+final class RemoteScreenShowing {
+    let screen: String
+    let render: RemoteScreenRender
+    let miss: RemoteScreenHeldMiss
+    let report: @MainActor (RemoteScreenPresented) -> Void
+    var continuation: CheckedContinuation<RemoteScreenResult, Never>?
+    var presentAtMs = 0
+    private(set) var finished = false
+    private var readyAtMs: Int?
+    private var presentedAtMs: Int?
+    private var reported = false
+
+    init(screen: String, render: RemoteScreenRender, miss: RemoteScreenHeldMiss, report: @escaping @MainActor (RemoteScreenPresented) -> Void) {
+        self.screen = screen
+        self.render = render
+        self.miss = miss
+        self.report = report
+    }
+
+    func ready(atMs: Int) {
+        readyAtMs = atMs
+        send()
+    }
+
+    func presented(atMs: Int) {
+        presentedAtMs = atMs
+        send()
+    }
+
+    func fallBack(_ reason: RemoteScreenFallbackReason) {
+        guard !reported else { return }
+        reported = true
+        report(RemoteScreenPresented(screen: screen, render: .fallback, miss: miss, fallbackReason: reason, presentAtMs: presentAtMs))
+    }
+
+    func finish(_ result: RemoteScreenResult) {
+        guard !finished else { return }
+        finished = true
+        continuation?.resume(returning: result)
+        continuation = nil
+    }
+
+    private func send() {
+        guard !reported, let readyAtMs, let presentedAtMs else { return }
+        reported = true
+        report(RemoteScreenPresented(screen: screen, render: render, miss: miss, readyAtMs: readyAtMs, presentAtMs: presentAtMs,
+                                     presentedAtMs: presentedAtMs))
+    }
 }

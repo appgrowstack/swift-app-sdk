@@ -120,6 +120,11 @@ struct CampaignScreenTests {
             "placement": "locked_feature", "screen": "paywall_dark_gold_v1", "render": "prepared", "miss": "none", "register_ms": .int(30),
             "decide_ms": .int(42), "ready_ms": .int(44), "present_ms": .int(45), "presented_ms": .int(520),
         ])
+        harness.engine.screenPresented(choice, CampaignScreenPresented(screen: "paywall_dark_gold_v1", render: .fallback, miss: .notPrepared,
+                                                                       fallbackReason: .notReady, registerMs: 30, decideMs: 42, presentMs: 45))
+        let fellBack = try #require(harness.recorder.events(named: "campaign_presented").last)
+        #expect(fellBack.parameters["fallback_reason"] == .string("not_ready"))
+        #expect(fellBack.parameters["render"] == .string("fallback"))
         await harness.engine.screenFinished(choice, purchased: true)
         #expect(harness.recorder.events(named: "campaign_action_completed").first?.parameters["action"] == .string("purchase"))
 

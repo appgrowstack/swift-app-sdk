@@ -132,6 +132,7 @@ public struct CampaignEvent: Sendable, Equatable {
             ("presented_ms", presented.presentedMs),
         ]
         for case let (key, value?) in optional { parameters[key] = .int(value) }
+        if let reason = presented.fallbackReason { parameters["fallback_reason"] = .string(reason.rawValue) }
         return .init(name: "campaign_presented", parameters: parameters)
     }
 
@@ -150,16 +151,22 @@ public struct CampaignScreenPresented: Sendable, Hashable {
     public enum Miss: String, Sendable, Hashable, CaseIterable {
         case none
         case keyMismatch = "key_mismatch"
-        case expired
         case evicted
         case staleSet = "stale_set"
         case failed
         case notPrepared = "not_prepared"
     }
 
+    public enum FallbackReason: String, Sendable, Hashable, CaseIterable {
+        case notReady = "not_ready"
+        case failed
+        case noPresenter = "no_presenter"
+    }
+
     public var screen: String
     public var render: Render
     public var miss: Miss
+    public var fallbackReason: FallbackReason?
     public var factsMs: Int?
     public var registerMs: Int
     public var decideMs: Int
@@ -167,11 +174,12 @@ public struct CampaignScreenPresented: Sendable, Hashable {
     public var presentMs: Int?
     public var presentedMs: Int?
 
-    public init(screen: String, render: Render, miss: Miss, factsMs: Int? = nil, registerMs: Int, decideMs: Int, readyMs: Int? = nil,
-                presentMs: Int? = nil, presentedMs: Int? = nil) {
+    public init(screen: String, render: Render, miss: Miss, fallbackReason: FallbackReason? = nil, factsMs: Int? = nil, registerMs: Int,
+                decideMs: Int, readyMs: Int? = nil, presentMs: Int? = nil, presentedMs: Int? = nil) {
         self.screen = screen
         self.render = render
         self.miss = miss
+        self.fallbackReason = render == .fallback ? fallbackReason : nil
         self.factsMs = factsMs
         self.registerMs = registerMs
         self.decideMs = decideMs

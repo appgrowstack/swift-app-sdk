@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 9,
+  "catalogVersion": 10,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -1140,7 +1140,6 @@
           "values": [
             "none",
             "key_mismatch",
-            "expired",
             "evicted",
             "stale_set",
             "failed",
@@ -1148,6 +1147,19 @@
           ],
           "extensible": false,
           "appValues": []
+        },
+        {
+          "key": "fallback_reason",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "not_ready",
+            "failed",
+            "no_presenter"
+          ],
+          "extensible": false,
+          "appValues": [],
+          "optional": true
         },
         {
           "key": "facts_ms",
