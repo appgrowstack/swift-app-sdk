@@ -16,21 +16,21 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         self.contentReady = contentReady
         super.init(nibName: nil, bundle: nil)
         let spec = run.request.screen
-        switch spec.kind {
-        case .paywall, .fullscreen where spec.presentsAsSheet:
+        switch RemoteScreenModalStyle(spec) {
+        case .largeSheet:
             modalPresentationStyle = .pageSheet
             sheetPresentationController?.detents = [.large()]
             sheetPresentationController?.prefersGrabberVisible = spec.swipeToClose
-        case .paywall, .fullscreen:
+        case .fullScreen:
             modalPresentationStyle = .fullScreen
-        case .sheet:
+        case .resizableSheet:
             modalPresentationStyle = .pageSheet
             sheetPresentationController?.detents = [.medium(), .large()]
             sheetPresentationController?.prefersGrabberVisible = spec.swipeToClose
-        case .modal:
+        case .mediumFormSheet:
             modalPresentationStyle = .formSheet
             sheetPresentationController?.detents = [.medium()]
-        case .card, .banner:
+        case .pageSheet:
             modalPresentationStyle = .pageSheet
         }
         isModalInPresentation = !spec.swipeToClose

@@ -125,6 +125,7 @@ let package = Package(
         .testTarget(name: "ReviewCoreTests", dependencies: ["ReviewCore"]),
         .testTarget(name: "ReviewSwiftUITests", dependencies: ["ReviewSwiftUI"]),
         .testTarget(name: "ScreensCoreTests", dependencies: ["ScreensCore", "ScreensTesting"]),
+        .testTarget(name: "ScreensWebKitTests", dependencies: ["ScreensWebKit", "ScreensCore"]),
         .testTarget(name: "SessionsCoreTests", dependencies: ["SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SessionsSwiftUITests", dependencies: ["SessionsCapture", "SessionsSwiftUI"]),
         .testTarget(name: "SupportCoreTests", dependencies: ["AppEnvironment", "SupportCore"]),
