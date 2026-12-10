@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.18.4")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.18.5")
 ```
 
 ```swift
@@ -27,6 +27,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | キャンペーン | `CampaignCore`・`CampaignSwiftUI`・`CampaignTesting` | [docs/campaign.ja.md](docs/campaign.ja.md) |
 | リモートの設定と実験 | `ConfigCore`・`ConfigSwiftUI`・`ExperimentCore`・`ConfigTesting` | [docs/config.ja.md](docs/config.ja.md) |
 | リモートの画面 | `ScreensCore`・`ScreensWebKit`・`ScreensTesting` | [docs/screens.ja.md](docs/screens.ja.md) |
+| プレビュー | `PreviewCore`・`PreviewAppGrowStack` | [docs/preview.ja.md](docs/preview.ja.md) |
 | 行動の記録 | `SessionsCore`・`SessionsCapture`・`SessionsSwiftUI`・`SessionsTesting` | [docs/sessions.ja.md](docs/sessions.ja.md) |
 | 問い合わせ | `SupportCore`・`SupportSwiftUI` | [docs/support.ja.md](docs/support.ja.md) |
 | リンク | `AppLinks` | [docs/links.ja.md](docs/links.ja.md) |

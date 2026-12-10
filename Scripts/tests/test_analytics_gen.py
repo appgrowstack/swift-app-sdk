@@ -416,7 +416,7 @@ class IncludeCommon(unittest.TestCase):
                 kind: outcome
                 dedup: always
         """)
-        self.assertEqual(schema.includes, [("common", 10)])
+        self.assertEqual(schema.includes, [("common", 11)])
         self.assertEqual(schema.events[0].name, "first_open")
         self.assertEqual(schema.events[-1].name, "entry_saved")
         self.assertEqual(schema.events[-1].origin, "app")
@@ -648,7 +648,7 @@ class IncludeCommon(unittest.TestCase):
                     values: [home]
         """)
         document = json.loads(gen.render_json(schema))
-        self.assertEqual(document["includes"], [{"name": "common", "version": 10}])
+        self.assertEqual(document["includes"], [{"name": "common", "version": 11}])
         viewed = next(e for e in document["events"] if e["name"] == "screen_viewed")
         self.assertEqual((viewed["origin"], viewed["sentBy"]), ("common", "app"))
         screen = viewed["parameters"][0]
@@ -672,7 +672,7 @@ class TypeScriptOutput(unittest.TestCase):
         """)
         ts = gen.render_ts(schema)
         self.assertIn("export const CATALOG_VERSION = 2 as const;", ts)
-        self.assertIn('export const INCLUDES = [{ name: "common", version: 10 }] as const;', ts)
+        self.assertIn('export const INCLUDES = [{ name: "common", version: 11 }] as const;', ts)
         self.assertIn('export const PaywallSource = ["onboarding", "settings", "limit"] as const;', ts)
         self.assertIn("export type PaywallSource = (typeof PaywallSource)[number];", ts)
         self.assertIn('entry_saved: { words: "0" | "1_49" | "50_plus"; pinned: boolean };', ts)
@@ -1044,8 +1044,11 @@ class BucketLabels(unittest.TestCase):
 class ExtensibleCommonEnums(unittest.TestCase):
 
     def test_every_common_enum_is_extensible(self):
-        """アプリが撃つ共通の出来事の enum はどれも足せる。SDK が作る出来事（sent_by: sdk）の値は SDK が決めるので閉じる。"""
+        """アプリが撃つ共通の出来事の enum はどれも足せる。SDK が作る出来事（sent_by: sdk）の値は SDK が決めるので閉じる。アプリの出来事と同じ型（PlanPeriod）はアプリが値を足すので開く。"""
         events = gen.load(COMMON).events
+        app_enums = {
+            p.swift_type_name for e in events if e.sent_by != "sdk" for p in e.parameters if p.type == "enum"
+        }
         closed = {
             p.swift_type_name for e in events if e.sent_by != "sdk" for p in e.parameters
             if p.type == "enum" and not p.extensible
@@ -1053,7 +1056,7 @@ class ExtensibleCommonEnums(unittest.TestCase):
         self.assertEqual(closed, set())
         opened = {
             p.swift_type_name for e in events if e.sent_by == "sdk" for p in e.parameters
-            if p.type == "enum" and p.extensible
+            if p.type == "enum" and p.extensible and p.swift_type_name not in app_enums
         }
         self.assertEqual(opened, set())
 

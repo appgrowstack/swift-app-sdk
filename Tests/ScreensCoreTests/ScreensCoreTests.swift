@@ -131,6 +131,36 @@ struct BridgeCaseTests {
     }
 }
 
+struct FixtureSetupCaseTests {
+    @Test(arguments: Cases.names("preview/host"))
+    func host(_ name: String) throws {
+        let json = try Cases.load("preview/host", name)
+        let fixtureName = try #require(json["fixture"]?.string)
+        let fixture = try #require(RemoteScreenFixture(json: .object(try Cases.load("screens/fixtures", fixtureName))))
+        let kind = try #require(json["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:)))
+        let got = RemoteScreenFixtureSetup.setup(screen: try #require(json["screen"]?.string), sha256: try #require(json["sha256"]?.string),
+                                                 kind: kind, fixture: fixture, lang: try #require(json["lang"]?.string))
+        let expectJSON = try #require(json["expect"]?.object)
+        let want = try setup(expectJSON)
+        #expect(got.plan == want.plan, "\(name): plan")
+        #expect(got.lang == want.lang && got.region == want.region, "\(name): lang と region")
+        #expect(got.products == want.products, "\(name): products")
+        #expect(Set(got.screenFacts) == Set(want.screenFacts) && got.screenFacts.count == want.screenFacts.count, "\(name): screen_facts")
+        #expect(got.facts == want.facts, "\(name): facts")
+        #expect(got.actions.isEmpty && got.urlHosts.isEmpty, "\(name): manifest")
+        let store = try #require(expectJSON["store"]?.object)
+        #expect(store["purchase"]?.string == "cancelled" && store["restore"]?.string == "nothing", "\(name): store")
+    }
+
+    @MainActor @Test func purchasingAlwaysCancelsAndRestoresNothing() async throws {
+        let fixture = try #require(RemoteScreenFixture(json: .object(try Cases.load("screens/fixtures", "gohobi"))))
+        let purchasing = RemoteScreenFixturePurchasing(fixture: fixture)
+        #expect(await purchasing.products(offering: nil) == fixture.products)
+        #expect(await purchasing.purchase(packageID: "$rc_annual", offering: nil) == .cancelled)
+        #expect(await purchasing.restore() == .nothing)
+    }
+}
+
 struct SelectCaseTests {
     @Test(arguments: Cases.names("screens/select"))
     func select(_ name: String) throws {

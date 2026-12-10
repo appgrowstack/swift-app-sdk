@@ -2,7 +2,7 @@
 // 元は analytics.yaml。**先にそちらを直してから生成する。**
 
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 10 }] as const;
+export const INCLUDES = [{ name: "common", version: 11 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -394,6 +394,34 @@ export const EVENTS = {
       reason: { type: "enum", origin: "common", values: RemoteScreenFailure, extensible: false },
     },
   },
+  paywall_declined: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      campaign: { type: "token", origin: "common", optional: true, pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      screen: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
+      plan_selected: { type: "flag", origin: "common" },
+      seconds: { type: "number", origin: "common" },
+    },
+  },
+  paywall_purchase_abandoned: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      campaign: { type: "token", origin: "common", optional: true, pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      screen: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
+      product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
+    },
+  },
+  paywall_purchase_failed: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      campaign: { type: "token", origin: "common", optional: true, pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      screen: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
+      product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
+    },
+  },
   sdk_start: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -429,7 +457,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 /** 出来事ごとの `props` の型。生成した Swift は引数を全部埋めて送る（`?` の付いた任意の引数は、値が無ければ載らない）。 */
@@ -471,6 +499,9 @@ export interface EventProps {
   screen_action: { screen: string; action: string };
   screen_closed: { screen: string; seconds: number; how: RemoteScreenCloseHow };
   screen_failed: { screen: string; reason: RemoteScreenFailure };
+  paywall_declined: { placement: string; campaign?: string; screen?: string; plan_selected: boolean; seconds: number };
+  paywall_purchase_abandoned: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
+  paywall_purchase_failed: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   sdk_start: { sdk: string; ms: number };
   app_updated: { from_version: string; to_version: string };
   link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string };

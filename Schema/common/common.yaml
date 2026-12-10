@@ -15,7 +15,7 @@
 #   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
 # - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
 
-version: 10
+version: 11
 name: common
 dialect: envelope
 
@@ -778,6 +778,96 @@ events:
         type: enum
         type_name: RemoteScreenFailure
         values: [host_too_old, bundle_missing, hash_mismatch, timeout, bridge_error, no_products]
+
+  - name: paywall_declined
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: ペイウォールを買わずに閉じた（断った合図）。リモート画面と、アプリが渡したアプリの組み込みのペイウォールの両方。送った直後に SDK がプレースメント after_decline を開く
+    parameters:
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 断ったペイウォールを出したプレースメント
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        optional: true
+        description: 断ったペイウォールを出した型 screen の件。アプリの組み込みのペイウォール（holdout・当たる件が無い・予備）は無い
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        optional: true
+        description: 断ったリモート画面の id。アプリの組み込みのペイウォールは無い
+      plan_selected:
+        type: flag
+        description: 閉じる前にプランを選び替えたか
+      seconds:
+        type: number
+        description: 出してから閉じるまでの秒
+
+  - name: paywall_purchase_abandoned
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 購入のシートを開いて取り消した（断った合図）。送った直後に SDK がプレースメント after_abandon を開く
+    parameters:
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 断ったペイウォールを出したプレースメント
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        optional: true
+        description: 断ったペイウォールを出した型 screen の件。アプリの組み込みのペイウォール（holdout・当たる件が無い・予備）は無い
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        optional: true
+        description: 断ったリモート画面の id。アプリの組み込みのペイウォールは無い
+      product:
+        type: enum
+        type_name: PlanPeriod
+        extensible: true
+        values: [yearly, monthly, weekly, lifetime]
+        description: 買おうとしたプラン
+
+  - name: paywall_purchase_failed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 購入が失敗した（断った合図）。送った直後に SDK がプレースメント after_fail を開く
+    parameters:
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 断ったペイウォールを出したプレースメント
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        optional: true
+        description: 断ったペイウォールを出した型 screen の件。アプリの組み込みのペイウォール（holdout・当たる件が無い・予備）は無い
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        optional: true
+        description: 断ったリモート画面の id。アプリの組み込みのペイウォールは無い
+      product:
+        type: enum
+        type_name: PlanPeriod
+        extensible: true
+        values: [yearly, monthly, weekly, lifetime]
+        description: 買おうとしたプラン
 
 
   - name: sdk_start

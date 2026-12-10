@@ -12,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.18.4")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.18.5")
 ```
 
 ```swift
@@ -27,6 +27,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 | Campaigns | `CampaignCore`, `CampaignSwiftUI`, `CampaignTesting` | [docs/campaign.md](docs/campaign.md) |
 | Remote config and experiments | `ConfigCore`, `ConfigSwiftUI`, `ExperimentCore`, `ConfigTesting` | [docs/config.md](docs/config.md) |
 | Remote screens | `ScreensCore`, `ScreensWebKit`, `ScreensTesting` | [docs/screens.md](docs/screens.md) |
+| Preview | `PreviewCore`, `PreviewAppGrowStack` | [docs/preview.md](docs/preview.md) |
 | Session records | `SessionsCore`, `SessionsCapture`, `SessionsSwiftUI`, `SessionsTesting` | [docs/sessions.md](docs/sessions.md) |
 | Support | `SupportCore`, `SupportSwiftUI` | [docs/support.md](docs/support.md) |
 | Links | `AppLinks` | [docs/links.md](docs/links.md) |

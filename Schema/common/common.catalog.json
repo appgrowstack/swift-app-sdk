@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 10,
+  "catalogVersion": 11,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -1499,6 +1499,138 @@
             "no_products"
           ],
           "extensible": false,
+          "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "paywall_declined",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "screen",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,60}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "plan_selected",
+          "origin": "common",
+          "type": "flag"
+        },
+        {
+          "key": "seconds",
+          "origin": "common",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "name": "paywall_purchase_abandoned",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "screen",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,60}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "product",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "yearly",
+            "monthly",
+            "weekly",
+            "lifetime"
+          ],
+          "extensible": true,
+          "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "paywall_purchase_failed",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "screen",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,60}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "product",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "yearly",
+            "monthly",
+            "weekly",
+            "lifetime"
+          ],
+          "extensible": true,
           "appValues": []
         }
       ]

@@ -35,6 +35,7 @@ let package = Package(
         .library(name: "ScreensCore", targets: ["ScreensCore"]),
         .library(name: "ScreensWebKit", targets: ["ScreensWebKit"]),
         .library(name: "ScreensTesting", targets: ["ScreensTesting"]),
+        .library(name: "PreviewCore", targets: ["PreviewCore"]),
         .library(name: "SessionsCore", targets: ["SessionsCore"]),
         .library(name: "SessionsCapture", targets: ["SessionsCapture"]),
         .library(name: "SessionsSwiftUI", targets: ["SessionsSwiftUI"]),
@@ -54,6 +55,7 @@ let package = Package(
         .library(name: "NotificationsAppGrowStack", targets: ["NotificationsAppGrowStack"]),
         .library(name: "NoticesAppGrowStack", targets: ["NoticesAppGrowStack"]),
         .library(name: "ScreensAppGrowStack", targets: ["ScreensAppGrowStack"]),
+        .library(name: "PreviewAppGrowStack", targets: ["PreviewAppGrowStack"]),
         .library(name: "SessionsAppGrowStack", targets: ["SessionsAppGrowStack"]),
         .library(name: "SupportAppGrowStack", targets: ["SupportAppGrowStack"])
     ],
@@ -83,6 +85,7 @@ let package = Package(
         .target(name: "ScreensCore"),
         .target(name: "ScreensWebKit", dependencies: ["ScreensCore"]),
         .target(name: "ScreensTesting", dependencies: ["ScreensCore"]),
+        .target(name: "PreviewCore"),
         .target(name: "SessionsCore", dependencies: ["AppEnvironment", "ExperimentCore"]),
         .target(name: "SessionsCapture", dependencies: ["AppEnvironment", "SessionsCore"]),
         .target(name: "SessionsSwiftUI", dependencies: ["SessionsCore", "SessionsCapture"]),
@@ -102,6 +105,7 @@ let package = Package(
         .target(name: "NotificationsAppGrowStack", dependencies: ["AppGrowStackCore", "RemoteNotifications"]),
         .target(name: "NoticesAppGrowStack", dependencies: ["AppGrowStackCore", "NoticesCore"]),
         .target(name: "ScreensAppGrowStack", dependencies: ["AppGrowStackCore", "ScreensCore", "ScreensWebKit", "CampaignCore", "ConfigCore"]),
+        .target(name: "PreviewAppGrowStack", dependencies: ["AppEnvironment", "AppGrowStackCore", "PreviewCore", "ScreensCore"]),
         .target(name: "SessionsAppGrowStack", dependencies: ["AppGrowStackCore", "SessionsCore"]),
         .target(name: "SupportAppGrowStack", dependencies: ["AppGrowStackCore", "SupportCore"]),
         .executableTarget(name: "SDKFlow", dependencies: [
@@ -126,6 +130,7 @@ let package = Package(
         .testTarget(name: "ReviewSwiftUITests", dependencies: ["ReviewSwiftUI"]),
         .testTarget(name: "ScreensCoreTests", dependencies: ["ScreensCore", "ScreensTesting"]),
         .testTarget(name: "ScreensWebKitTests", dependencies: ["ScreensWebKit", "ScreensCore"]),
+        .testTarget(name: "PreviewCoreTests", dependencies: ["PreviewCore"]),
         .testTarget(name: "SessionsCoreTests", dependencies: ["SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SessionsSwiftUITests", dependencies: ["SessionsCapture", "SessionsSwiftUI"]),
         .testTarget(name: "SupportCoreTests", dependencies: ["AppEnvironment", "SupportCore"]),
@@ -141,6 +146,7 @@ let package = Package(
         .testTarget(name: "NotificationsAppGrowStackTests", dependencies: ["AppEnvironment", "NotificationsAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "NoticesAppGrowStackTests", dependencies: ["AppEnvironment", "NoticesAppGrowStack", "NoticesCore", "AppGrowStackCore"]),
         .testTarget(name: "ScreensAppGrowStackTests", dependencies: ["AppEnvironment", "ScreensAppGrowStack", "AppGrowStackCore", "ScreensCore", "CampaignCore"]),
+        .testTarget(name: "PreviewAppGrowStackTests", dependencies: ["AppEnvironment", "PreviewAppGrowStack", "PreviewCore", "AppGrowStackCore", "ScreensCore", "ScreensTesting"]),
         .testTarget(name: "SessionsAppGrowStackTests", dependencies: ["AppEnvironment", "SessionsAppGrowStack", "AppGrowStackCore", "SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SupportAppGrowStackTests", dependencies: ["AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"])
     ]
