@@ -104,6 +104,7 @@ public final class RemoteScreenRun {
     public private(set) var timings: RemoteScreenTimings
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
+    public var onGone: (() -> Void)?
     public var surface: (any RemoteScreenSurface)?
 
     public var isUsable: Bool {
@@ -237,6 +238,11 @@ public final class RemoteScreenRun {
 
     public func broken() {
         handle(machine.fail(.bridgeError))
+    }
+
+    public func gone() {
+        guard phase == .shown else { return broken() }
+        onGone?()
     }
 
     public func nativeClose(_ how: RemoteScreenCloseHow) {

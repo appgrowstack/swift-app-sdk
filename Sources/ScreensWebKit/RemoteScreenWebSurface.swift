@@ -59,7 +59,7 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
         parts.guardDelegate.onFinish = { [weak run] in run?.pageLoaded() }
         parts.guardDelegate.onGone = { [weak self, weak run] in
             self?.isGone = true
-            run?.broken()
+            run?.gone()
         }
         webView.load(URLRequest(url: RemoteScreenScheme.url(sha256)))
     }

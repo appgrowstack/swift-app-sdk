@@ -254,4 +254,32 @@ struct RemoteScreenRunTests {
         #expect(run.phase == .closed)
         #expect(harness.sink.names.contains("screen_closed"))
     }
+
+    @Test func aShownScreenWhosePageDiesAsksItsHolderToTakeItDownWithoutFailing() async throws {
+        let harness = Harness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        var goneCount = 0
+        var ends: [RemoteScreenCloseHow] = []
+        run.onGone = { goneCount += 1 }
+        run.onEnd = { ends.append($0) }
+        (run.surface as? FakeRemoteScreenSurface)?.processEnded()
+        #expect(goneCount == 1)
+        #expect(ends.isEmpty)
+        #expect(run.phase == .shown)
+        #expect(harness.failures().isEmpty)
+    }
+
+    @Test func aPageThatDiesWhileLoadingFallsBack() async {
+        let harness = Harness()
+        var first: FakeRemoteScreenSurface?
+        var goneCount = 0
+        let opening = Task { await harness.open(["a": .silent, "b": .ready(height: nil)]) { if first == nil { first = $0 } } }
+        await waitUntil { first?.run != nil }
+        first?.run?.onGone = { goneCount += 1 }
+        first?.processEnded()
+        let run = await opening.value
+        #expect(run?.request.screen.id == "b")
+        #expect(harness.failures() == ["a:bridge_error"])
+        #expect(goneCount == 0)
+    }
 }

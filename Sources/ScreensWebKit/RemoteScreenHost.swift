@@ -188,6 +188,13 @@ public final class RemoteScreenHost {
                 }
                 presenting.dismiss(animated: true) { showing.finish(result) }
             }
+            run.onGone = { [weak controller] in
+                run.onEnd = nil
+                guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
+                    return showing.finish(.skipped)
+                }
+                presenting.dismiss(animated: false) { showing.finish(.skipped) }
+            }
             showing.presentAtMs = clock.nowMs()
             presenter.present(controller, animated: true) {
                 showing.presented(atMs: clock.nowMs())
@@ -218,6 +225,7 @@ public final class RemoteScreenHost {
             }
         }
         run.onEnd = nil
+        run.onGone = nil
         giveBack(run, key: key)
         return result
         #else

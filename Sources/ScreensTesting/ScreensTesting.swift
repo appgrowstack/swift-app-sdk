@@ -120,7 +120,7 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
 
     public func processEnded() {
         isGone = true
-        run?.broken()
+        run?.gone()
     }
 
     public static func readyMessage(height: Double?) -> String {

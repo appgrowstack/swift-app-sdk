@@ -106,6 +106,10 @@ extension RemoteScreenHost {
             inline?.onClose?()
             run?.tearDown()
         }
+        run.onGone = { [weak inline, weak run] in
+            inline?.onClose?()
+            run?.tearDown()
+        }
         run.markShown()
         onShown?(run.request)
         return inline
