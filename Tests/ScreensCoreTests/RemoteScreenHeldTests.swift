@@ -33,11 +33,11 @@ private struct Harness {
                                     record: sink.record)
     }
 
-    func request(facts: [String: RemoteScreenFact] = [:]) -> RemoteScreenRequest {
+    func request(facts: [String: RemoteScreenFact] = [:], offering: String = "default") -> RemoteScreenRequest {
         let a = screen("a", hashA, fallback: "b")
         let b = screen("b", hashB)
         return RemoteScreenRequest(screen: a, screens: ["a": a, "b": b], placement: "home_trial", source: "home", campaign: "c1",
-                                   offering: "default", setVersion: 7, facts: facts)
+                                   offering: offering, setVersion: 7, facts: facts)
     }
 
     func prepare(_ behaviors: [String: FakeRemoteScreenSurface.Behavior]) async -> RemoteScreenRun? {
@@ -66,6 +66,25 @@ struct RemoteScreenHeldRunTests {
         #expect(shown.props["prepared"] == .bool(true))
         #expect(shown.props["ready_ms"] == .int(40))
         #expect(shown.props["bridge_ms"] == .int(0))
+    }
+
+    @Test func aHeldScreenThatCannotOpenKeepsItsFailuresToItself() async {
+        let harness = Harness()
+        let run = await harness.opener.open(harness.request(offering: "none"), holding: true) { _, _, _ in
+            FakeRemoteScreenSurface(.ready(height: nil))
+        }
+        #expect(run == nil)
+        #expect(harness.sink.events.isEmpty)
+    }
+
+    @Test func aTappedScreenThatCannotOpenRecordsWhyEachScreenFailed() async {
+        let harness = Harness()
+        let run = await harness.opener.open(harness.request(offering: "none"), holding: true, waits: false, recordsFailures: true) { _, _, _ in
+            FakeRemoteScreenSurface(.ready(height: nil))
+        }
+        #expect(run == nil)
+        #expect(harness.sink.names == ["screen_failed", "screen_failed"])
+        #expect(harness.sink.events.map { $0.props["reason"] } == [.string("no_products"), .string("no_products")])
     }
 
     @Test func aScreenOpenedOnTapSaysItWasNotPrepared() async throws {

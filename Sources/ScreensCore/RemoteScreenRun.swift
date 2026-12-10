@@ -405,6 +405,13 @@ public final class RemoteScreenOpener {
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
                      surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
+        await open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits, recordsFailures: false,
+                   surface: makeSurface)
+    }
+
+    public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
+                     recordsFailures: Bool,
+                     surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         let registered = registeredAtMs ?? clock.nowMs()
         var held: [RemoteScreenEvent]? = holding ? [] : nil
         let note = { (event: RemoteScreenEvent) in
@@ -444,6 +451,7 @@ public final class RemoteScreenOpener {
             held = run.held
             run.tearDown()
         }
+        if recordsFailures { held?.forEach { self.record($0) } }
         return nil
     }
 }

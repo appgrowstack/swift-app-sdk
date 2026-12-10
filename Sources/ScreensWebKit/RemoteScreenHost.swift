@@ -114,7 +114,8 @@ public final class RemoteScreenHost {
             held.remove(key, as: .failed)?.tearDown()
         }
         let miss: RemoteScreenHeldMiss = lent.item == nil ? lent.miss : .failed
-        guard let run = await open(request, registeredAtMs: registeredAtMs, size: size, holding: true, waits: false) else {
+        guard let run = await open(request, registeredAtMs: registeredAtMs, size: size, holding: true, waits: false,
+                                   recordsFailures: true) else {
             return (nil, .fallback, miss)
         }
         held.lendNew(run, for: key).forEach { $0.tearDown() }
@@ -145,9 +146,10 @@ public final class RemoteScreenHost {
     }
 
     func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false,
-              waits: Bool = true) async -> RemoteScreenRun? {
+              waits: Bool = true, recordsFailures: Bool = false) async -> RemoteScreenRun? {
         let slot = RemoteScreenSpareSlot(request.screen.kind)
-        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits) { [weak self] shown, data, context in
+        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits,
+                                 recordsFailures: recordsFailures) { [weak self] shown, data, context in
             let surface = RemoteScreenWebSurface(request: shown, bundle: data, context: context, warm: self?.spares.take(slot),
                                                  environment: .current, held: holding)
             surface.webView.frame = CGRect(origin: .zero, size: size)
