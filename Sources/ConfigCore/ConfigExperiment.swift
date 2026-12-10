@@ -17,6 +17,7 @@ struct ConfigExperiment: Sendable {
     let startsAt: Date
     let endsAt: Date?
     let priceTest: Bool
+    let rotation: ExperimentRotation?
 
     var weights: [Int] { variants.map(\.weight) }
 
@@ -29,7 +30,7 @@ struct ConfigExperiment: Sendable {
             && (when?.evaluate(facts, segments: segments) ?? true)
     }
 
-    private static let keys: Set<String> = ["id", "layer", "buckets", "when", "app_version", "variants", "starts_at", "ends_at", "price_test"]
+    private static let keys: Set<String> = ["id", "layer", "buckets", "when", "app_version", "variants", "starts_at", "ends_at", "price_test", "rotation"]
     private static let variantKeys: Set<String> = ["name", "weight", "values"]
     private static var name: Regex<Substring> { /^[a-z0-9_]{1,40}$/ }
     private static var experimentID: Regex<Substring> { /^[a-z0-9-]{3,40}$/ }
@@ -70,6 +71,11 @@ struct ConfigExperiment: Sendable {
         case .bool(let flag): priceTest = flag
         default: throw ConfigFlag.Invalid()
         }
+        var rotation: ExperimentRotation?
+        if let raw = object["rotation"] {
+            guard let period = raw.string.flatMap(ExperimentRotation.Period.init(rawValue:)) else { throw ConfigFlag.Invalid() }
+            rotation = ExperimentRotation(period: period, startsAt: startsAt)
+        }
         let when: ConfigCondition?
         do {
             when = try object["when"].map { try ConfigCondition.parse($0) }
@@ -85,6 +91,7 @@ struct ConfigExperiment: Sendable {
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.priceTest = priceTest
+        self.rotation = rotation
     }
 }
 

@@ -86,18 +86,6 @@ struct AppGrowStackTests {
         #expect(s.clientHeader(sdk: "swift-app-sessions", version: "0.1.0").wholeMatch(of: /(ios|android)\/\d+\.\d+(\.\d+)?\/[a-z][a-z0-9-]{1,40}\/\d+\.\d+\.\d+/) != nil)
     }
 
-    @Test func onlyASandboxBuildReadsThePreviewFromTheLaunchArguments() throws {
-        let defaults = try #require(UserDefaults(suiteName: "preview-test"))
-        defaults.setVolatileDomain([AppGrowStack.previewArgument: "remote-home-reward-card"], forName: UserDefaults.argumentDomain)
-        defer { defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
-        #expect(stack().launchPreview(defaults: defaults) == nil)
-        let sandbox = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1",
-                                   app: AppGrowStackApp(version: "3.3.0", build: "1", environment: AppEnvironment(reason: .simulator), lang: "ja"),
-                                   storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"))
-        #expect(sandbox.launchPreview(defaults: defaults) == "remote-home-reward-card")
-        #expect(sandbox.app.channel == "debug")
-    }
-
     @Test func deviceHashIsTheKeyAndTheDeviceIDHashed() {
         #expect(AppGrowStack.deviceHash(publicKey: "pk_test", deviceID: "abc") == "019c2453551530342433732c677ebdc4884cb460f82c50210db34be67c48bf49")
         let s = stack()

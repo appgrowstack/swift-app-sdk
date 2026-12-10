@@ -39,3 +39,9 @@ extension AppGrowStack {
         await ConfigAssignment.resolve(installID: installID, timeout: timeout)
     }
 }
+
+extension AppGrowStack {
+    public func usePreview(_ config: RemoteConfigValues) {
+        onPreview { [weak config] link in config?.preview = ConfigPreview(link.variants) }
+    }
+}

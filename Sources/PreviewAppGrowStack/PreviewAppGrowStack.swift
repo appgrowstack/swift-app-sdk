@@ -1,14 +1,14 @@
 import AppEnvironment
 import AppGrowStackCore
+import CampaignCore
 import CryptoKit
 import Foundation
 import PreviewCore
-import ScreensCore
 import Security
 
 public enum PreviewSDK {
     public static let name = "swift-app-preview"
-    public static let version = "0.18.5"
+    public static let version = "0.19.0"
 }
 
 public enum PreviewFailure: Error, Sendable, Hashable {
@@ -250,7 +250,7 @@ public enum PreviewScreenMapping {
 
     public static func spec(_ pattern: PreviewPattern) -> RemoteScreenSpec? {
         guard let kind = RemoteScreenKind(rawValue: pattern.kind) else { return nil }
-        return RemoteScreenSpec(id: pattern.pattern, sha256: pattern.sha256, kind: kind, minHost: [ScreensSDK.platform: ScreensSDK.version], bytes: pattern.bytes,
+        return RemoteScreenSpec(id: pattern.pattern, sha256: pattern.sha256, kind: kind, minHost: [CampaignSDK.platform: CampaignSDK.version], bytes: pattern.bytes,
                                 scriptSHA256: pattern.scriptSHA256)
     }
 

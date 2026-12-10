@@ -11,7 +11,7 @@
 - **起動中は変えない。** 起動では前に保存した組か同梱の組を使う。新しい組は取って次の起動のために保存するので、画面の途中で値が変わらない
 - **端末の値の規則。** 条件（`eq`・`ne`・`in`・`not_in`・`gte`・`lte`・`exists`と`all`・`any`）が最初に当たった規則の値。使える値は`platform`・`app_version`・`build`・`channel`・`lang`・`region`・`days_since_first_seen`と自分の値。規則は実験より先に当てる
 - **バージョンはビルドの中身から決まる。** 規則と実験には、サーバーが要る機能から出した`app_version`を付けられる。中身はOSごとの一番小さいバージョン`min`と除くバージョン`exclude`。端末は自分の`platform`と`app_version`がその範囲に入るかだけを見る。範囲の無いOSには当たらない。規則には`when`か`app_version`の少なくとも片方が要る。`requires`と`exclude_app_versions`はサーバーが使う物で、端末は読まない
-- **レイヤーに分けた実験。** 組の`experiments`に、重みの付いた2〜4つの案と、案ごとに変える値を書く。人は実験の`layer`の1000の区画のどれかに入り（`hash32("<project>:<id>:<layer>:layer")`）、`buckets`の中の人だけが実験に入る。同じレイヤーの実験は同じ人を取り合わない。案は`hash32("<project>:<id>:<experiment>:variant")`で決まり、自分の端末は最初の案。`price_test`の実験では、変わらないidの無い人（`install_id`）は最初の案のまま。組の`global_holdout`があると、5%の人はいつも最初の案で、数えない
+- **レイヤーに分けた実験。** 組の`experiments`に、重みの付いた2〜4つの案と、案ごとに変える値を書く。人は実験の`layer`の1000の区画のどれかに入り（`hash32("<project>:<id>:<layer>:layer")`）、`buckets`の中の人だけが実験に入る。同じレイヤーの実験は同じ人を取り合わない。案は`hash32("<project>:<id>:<experiment>:variant")`で決まり、自分の端末は最初の案。`price_test`の実験では、変わらないidの無い人（`install_id`）は最初の案のまま。組の`global_holdout`があると、5%の人はいつも最初の案で、数えない。`"rotation": "weekly"`の実験では、`buckets`の中の人全員に同じ案を出し、`starts_at`から週ごとに案を替える（`ExperimentRotation`）
 - **見せた時だけ記録する。** 値を読んだだけでは何も記録しない。keyが変える物を画面に出した時に`expose(_:)`を呼ぶと、実験ごと・起動ごとに1回`experiment_exposed`を記録する。中身は`experiment`・`variant`・`layer`・`key`・`propensity`・`assignment_source`・`surface`
 - **SwiftUI。** `ConfigSwiftUI`に`Text(param:default:)`・`Color(param:default:)`・`.exposesParam(_:)`がある。`RemoteConfigValues.current`を読み、Viewを作る時にkeyを見せたと記録する。設定が無ければアプリの既定の値を出す
 - **群れ。** 条件に`{ "segment": "<id>" }`（その群れにいる）と`{ "segment": "<id>", "not": true }`（いない）を書ける。アプリは起動の前に保存した所属を渡す

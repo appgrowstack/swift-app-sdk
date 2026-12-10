@@ -67,3 +67,17 @@ struct ConfigAppGrowStackTests {
         #expect(context.facts(now: context.firstSeenAt)["region"] == .string("JP"))
     }
 }
+
+struct ConfigAppGrowStackPreviewTests {
+    @Test func aPreviewLinkForcesTheVariantOnTheConfig() throws {
+        let s = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1",
+                             app: AppGrowStackApp(version: "2.4.0", build: "240", environment: AppEnvironment(reason: .simulator), lang: "ja"),
+                             storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP([]))
+        let config = RemoteConfigValues(source: s.configSource(), context: ConfigContext(platform: "ios", appVersion: "2.4.0", build: "240", channel: "debug", lang: "ja", region: nil, firstSeenAt: Date()),
+                                        assignment: .install("a1"), record: { _ in })
+        s.usePreview(config)
+        #expect(config.preview.isEmpty)
+        #expect(s.handlePreview(url: try #require(URL(string: "https://gohobishukan.com/app/preview/experiment=exp-title:bold"))))
+        #expect(config.preview == ConfigPreview(["exp-title": "bold"]))
+    }
+}

@@ -14,15 +14,15 @@ HTMLのバンドルで組んだマーケティングの画面（ペイウォー�
 - **プランの値段。** `RemoteScreenProduct`は`pricePerDay`（`price_per_day`）と、自動で更新しないパスの`period: .pass`と`passLength`（`pass_length`）を持つ。`RemoteScreenProduct.storeKit(_:packageID:passLength:)`がStoreKitから両方を埋める。自動で更新しない商品は`passLength`を渡す
 - **ペイウォールの記録。** ペイウォールは`paywall_shown`（`nth`付き・シートが動き始めた時）・`paywall_purchase_tapped`・`paywall_purchase_result`（`sheet_s`付き）・`paywall_closed`も記録する。欄はKotlinのSDKと同じ。`source`は要求の`source`（ペイウォールを開いたきっかけ）で、無い時はプレースメントの名前。`nth`は`paywallCount:`から取る。起動をまたいで数えるならインストールの回数を渡す
 - **画面ごとに持ち続ける。** `host.visible(_:source:facts:)` か、開くボタンに付けた `.remoteScreenVisible("home_trial", facts:)` が、画面の外で読み込み、CSSのアニメーションを止めて持つ。ページの値（`lang`・`region`・画面のfacts・商品・プレースメント・画面）は、ページのJSより前に `window.agsScreenContext` に置く。WebViewは画面の中身・言語・Offeringごとに3つまで持ち、出した後も捨てない。閉じるとページを止めて `{push: "reset"}` を送るので、次のタップでは読み直さずに出す。同じ画面を使う別のプレースメントも同じページを使う。factsや値段が変わったら、読み直さずに `{push: "update", context}` で送る。見えている物、次に多く出した物を残す。メモリーの警告と、新しい組で中身が変わった時に捨てる。出すまで何も記録しない。出した時の `screen_shown` は `prepared: true` を持ち、`ready_ms` は `present` から出すまでを数える。`screen_closed.seconds` は出した時から数える
-- **タップの後に待たない。** `present` はすぐにシートを出す。シートが動き始めてから300msで `ready` にならないページは閉じて、アプリのペイウォールを出す（`skipped`）。そのページは次のタップのために持ち続ける。`present(_:registeredAtMs:presented:)` は `presented` を1回だけ `RemoteScreenPresented` で呼ぶ。中身は画面・`render`（`prepared`・`opened`・`fallback`）・持っている画面を使えなかった理由（`RemoteScreenHeldMiss`。`none`・`key_mismatch`・`evicted`・`stale_set`・`failed`・`not_prepared`）・fallbackの理由（`RemoteScreenFallbackReason`。`not_ready`・`failed`・`no_presenter`）と、画面ができた時・シートが動き始めた時・出しきった時。`useRemoteScreens` ではこれが `campaign_presented` になる
+- **タップの後に待たない。** `present` はすぐにシートを出す。シートが動き始めてから300msで `ready` にならないページは閉じて、アプリのペイウォールを出す（`skipped`）。そのページは次のタップのために持ち続ける。`present(_:registeredAtMs:presented:)` は `presented` を1回だけ `RemoteScreenPresented` で呼ぶ。中身は画面・`render`（`prepared`・`opened`・`fallback`）・持っている画面を使えなかった理由（`RemoteScreenHeldMiss`。`none`・`key_mismatch`・`evicted`・`stale_set`・`failed`・`not_prepared`）・fallbackの理由（`RemoteScreenFallbackReason`。`not_ready`・`failed`・`no_presenter`）と、画面ができた時・シートが動き始めた時・出しきった時。`CampaignRuntime` ではこれが `campaign_presented` になる
 - **その場に置く差し込み口。** `RemoteScreenSlot` はカードや帯が `ready` になるまで高さを取らない
 - **依存なし。** Foundation・CryptoKit・WebKit・UIKit・SwiftUIだけ
 
 ## Quick Start
 
 ```swift
-import ScreensCore
-import ScreensWebKit
+import CampaignCore
+import CampaignWebKit
 
 let host = RemoteScreenHost(
     bundles: RemoteScreenBundles(fetcher: MyBundleFetcher()),
@@ -54,11 +54,42 @@ VStack {
 .environment(\.remoteScreenHost, host)
 ```
 
-ボタンが見えている間、画面を持つ形。画面はホストの `visibleResolver` が決める（`useRemoteScreens` が入れる）。
+ボタンが見えている間、画面を持つ形。画面はホストの `visibleResolver` が決める（`CampaignRuntime` が入れる）。
 
 ```swift
 TrialPanel(onTap: openPaywall)
     .remoteScreenVisible("home_trial", source: "home", facts: ["streak": .int(streak)])
+```
+
+## Campaign Runtime
+
+`CampaignRuntime` は、型 `screen` のキャンペーンをタップから記録まで1つで動かす。アプリが渡すのはプレースメントの名前・名前ごとのfacts・ホストだけ。factsを読み、端末の中で決め、Offeringを選び、ホストで画面を持って出し、`campaign_shown`・`campaign_presented`・画面の終わり方を記録する。
+
+- **名前ごとのfacts。** `facts.provide(_:_:)` は端末のfactsを決めるたびに読む。`facts.provide(_:cached:)` は通信の要るfacts用で、`refresh()` と `facts.invalidate(_:)` の時に読み、タップの時は持っている値を読むだけ。`invalidate` は、見えているプレースメントの持っている画面にも新しい値を送る
+- **差し込み口。** `register(_:source:tappedAt:)` は `purchased`・`closed`・`skipped` で答える（キャンペーンが無い・holdout・その場に置く型・ページを開けない。アプリの画面を出す）。`source` はペイウォールを開いたきっかけ（カタログの `PaywallSource`）で、`paywall_*` の記録に全部入る。`tappedAt` はタップした時の `ContinuousClock.now` で、`campaign_presented` はここから各段階を数える
+- **見えている間に持つ。** `visible(_:source:)` は記録せずに下見して画面を持つ。`hidden(_:)` で、factsが変わった時に新しい値を送るのをやめる。`.remoteScreenVisible` と `RemoteScreenSlot` も同じ実行を通る
+- **値段。** `CampaignPricing` は、その人の値段の段階・割り当ての元・ストアの国・それらの読み直し方・その人の段階のペイウォールを出した時の処理を渡す。組の `placement_offerings` にあるプレースメントはそのOfferingを売る。`priceTier()` はアプリのペイウォールに使う段階
+- **読み直し。** `refresh()` は値段・通信の要るfacts・組を読み直し、組から消えた画面を捨て、新しいバンドルを取る
+- **試し出し。** `preview(_:)` は `CampaignEngine.preview` を入れる。コネクタが試し出しのリンクのキャンペーンを渡す（[ビルドの環境](environment.ja.md)）
+
+```swift
+import CampaignCore
+import CampaignWebKit
+
+let runtime = CampaignRuntime(engine: campaigns, screens: host, pricing: CampaignPricing(
+    personTier: { savedTier }, assignmentSource: "app_transaction", storefront: { await Storefront.current?.countryCode }
+))
+runtime.facts.provide("habit_count") { .int(habits.count) }
+runtime.facts.provide("trial_eligible", cached: { .bool(await purchases.isTrialEligible()) })
+await runtime.refresh()
+
+habits.onChange { Task { await runtime.facts.invalidate(["habit_count"]) } }
+
+TrialPanel(onTap: { tappedAt in
+    Task { if await runtime.register("home_trial", source: "home", tappedAt: tappedAt) == .skipped { showBuiltInPaywall() } }
+})
+.task { await runtime.visible("home_trial", source: "home") }
+.onDisappear { runtime.hidden("home_trial") }
 ```
 
 ## API
@@ -67,9 +98,11 @@ TrialPanel(onTap: openPaywall)
 
 | 型 | 役割 |
 |---|---|
-| `RemoteScreenHost`（`ScreensWebKit`） | リモート画面をWebViewに出し、`RemoteScreenResult`で答える |
+| `CampaignRuntime`・`CampaignFacts`・`CampaignPricing`・`CampaignPlacementResult` | 型 `screen` のキャンペーンをタップから動かす・名前ごとのfacts・その人の値段・`register`の答え |
+| `CampaignScreenPresenting` | 実行が画面を出すのに使うprotocol。`RemoteScreenHost` が実装する |
+| `RemoteScreenHost`（`CampaignWebKit`） | リモート画面をWebViewに出し、`RemoteScreenResult`で答える |
 | `RemoteScreenRequest`・`RemoteScreenResult`・`RemoteScreenSpec` | 何を出すか・どう終わったか・組が書く画面 |
 | `RemoteScreenBundles`・`RemoteScreenBundleFetching`・`RemoteScreenBundleStore` | sha256で取って端末に持つバンドル（`FileRemoteScreenBundleStore`） |
 | `RemoteScreenPurchasing` | ホストが買う・戻すのに使うprotocol。アプリの課金のコードが実装する |
 | `RemoteScreenEvent` | ホストがアプリの計測に渡す記録 |
-| `ScreensTesting` | `MemoryRemoteScreenBundleStore`・`FakeRemoteScreenBundleFetcher`・`FakeRemoteScreenPurchasing`・`RecordingRemoteScreenSink` |
+| `CampaignTesting` | `MemoryRemoteScreenBundleStore`・`FakeRemoteScreenBundleFetcher`・`FakeRemoteScreenPurchasing`・`RecordingRemoteScreenSink` |

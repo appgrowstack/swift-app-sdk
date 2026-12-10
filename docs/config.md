@@ -28,7 +28,9 @@ values, and compare variants in experiments, all decided on the device.
   experiments of one layer never share a person. The variant comes from
   `hash32("<project>:<id>:<experiment>:variant")`; your own devices get the first. A `price_test`
   experiment keeps people without a stable id (`install_id`) on the first variant. With the set's
-  `global_holdout`, 5% of people always get the first variant and are not counted
+  `global_holdout`, 5% of people always get the first variant and are not counted. With
+  `"rotation": "weekly"`, everyone inside `buckets` gets the same variant, which changes each week from
+  `starts_at` (`ExperimentRotation`)
 - **Exposure only when shown.** Reading a value records nothing. Call `expose(_:)` when what the key
   changes is on screen: `experiment_exposed` is recorded once per experiment and launch, with
   `experiment`, `variant`, `layer`, `key`, `propensity`, `assignment_source` and `surface`

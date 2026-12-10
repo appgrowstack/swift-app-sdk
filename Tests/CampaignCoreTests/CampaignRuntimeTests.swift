@@ -1,0 +1,241 @@
+import CampaignCore
+import CampaignTesting
+import Foundation
+import Testing
+
+private let sha = String(repeating: "c", count: 64)
+private let shaA = String(repeating: "a", count: 64)
+
+nonisolated(unsafe) private let runtimeSet = Fixture.set([], extra: [
+    "screen_campaigns": [[
+        "id": "paywall_locked_feature", "type": "screen", "status": "active", "placements": ["locked_feature"],
+        "screen": "paywall_a", "layer": "paywall_locked_feature", "holdout": NSNull(), "review": ["review_by": "2026-12-26"],
+    ], [
+        "id": "card_home", "type": "screen", "status": "active", "placements": ["home_card"],
+        "screen": "card_a", "layer": "card_home", "holdout": NSNull(), "review": ["review_by": "2026-12-26"],
+    ]],
+    "screens": [
+        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "app", "facts": ["habit_count"]],
+        "card_a": ["sha256": sha, "kind": "card", "fallback": "app"],
+    ],
+    "pricing": ["tiers": [["id": "t4800", "offering": "tier_4800"], ["id": "t6000", "offering": "no_trial", "default": true]]],
+])
+
+@MainActor
+final class FakeCampaignScreens: CampaignScreenPresenting {
+    let clock: any RemoteScreenClock = SystemRemoteScreenClock()
+    var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
+    var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
+    var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    var result = RemoteScreenResult.purchased
+    private(set) var held: [RemoteScreenRequest] = []
+    private(set) var presented: [RemoteScreenRequest] = []
+    private(set) var kept: Set<String>?
+    private(set) var prefetched: [String] = []
+
+    func hold(_ request: RemoteScreenRequest) async { held.append(request) }
+
+    func present(_ request: RemoteScreenRequest, registeredAtMs: Int?,
+                 presented report: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> RemoteScreenResult {
+        presented.append(request)
+        let at = clock.nowMs()
+        onShown?(request)
+        report(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: at, presentAtMs: at,
+                                     presentedAtMs: at))
+        return result
+    }
+
+    func dropStale(keeping sha256s: Set<String>) { kept = sha256s }
+
+    func prefetch(_ screens: [RemoteScreenSpec]) async { prefetched = screens.map(\.id).sorted() }
+}
+
+@MainActor
+final class PricingCalls {
+    var tier: String? = "t4800"
+    var refreshed: [String?] = []
+    var exposed: [String] = []
+
+    var pricing: CampaignPricing {
+        CampaignPricing(personTier: { self.tier }, assignmentSource: "app_transaction", storefront: { "JPN" },
+                        refresh: { self.refreshed.append($0) }, exposed: { self.exposed.append($0) })
+    }
+}
+
+@MainActor
+struct CampaignRuntimeTests {
+    private func runtime(_ harness: Harness, _ screens: FakeCampaignScreens, _ calls: PricingCalls) async -> CampaignRuntime {
+        await harness.load(runtimeSet)
+        return CampaignRuntime(engine: harness.engine, screens: screens, pricing: calls.pricing)
+    }
+
+    @Test func aTapShowsTheScreenWithTheProvidedFactsAndThePersonsOffering() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        runtime.facts.provide("habit_count") { .int(3) }
+        let result = await runtime.register("locked_feature", source: "limit", tappedAt: .now - .milliseconds(40))
+        #expect(result == .purchased)
+        let shown = try #require(screens.presented.first)
+        #expect(shown.screen.id == "paywall_a")
+        #expect(shown.source == "limit")
+        #expect(shown.facts == ["habit_count": .int(3)])
+        #expect(shown.offering == "tier_4800" && shown.priceTier == "t4800")
+        #expect(calls.exposed == ["t4800"])
+        let presented = try #require(harness.recorder.events(named: "campaign_presented").first)
+        #expect(presented.parameters["render"] == "prepared")
+        guard case .int(let registerMs) = presented.parameters["register_ms"] else { Issue.record("no register_ms"); return }
+        #expect(registerMs >= 40)
+        #expect(harness.count("campaign_action_completed") == 1)
+        await waitUntil { harness.count("campaign_shown") == 1 }
+    }
+
+    @Test func aPlacementWithNoScreenIsSkippedWithoutShowingAnything() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        #expect(await runtime.register("settings") == .skipped)
+        #expect(await runtime.register("home_card") == .skipped)
+        #expect(screens.presented.isEmpty)
+    }
+
+    @Test func aClosedScreenIsRecordedAsDismissed() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        screens.result = .closed
+        let runtime = await runtime(harness, screens, calls)
+        #expect(await runtime.register("locked_feature") == .closed)
+        #expect(harness.count("campaign_dismissed") == 1)
+    }
+
+    @Test func aVisibleButtonHoldsItsScreenAndChangedFactsReachIt() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        var count = 1
+        runtime.facts.provide("habit_count") { .int(count) }
+        await runtime.visible("locked_feature", source: "limit")
+        #expect(screens.held.map(\.screen.id) == ["paywall_a"])
+        #expect(harness.count("campaign_eligible") == 0)
+        count = 2
+        await runtime.facts.invalidate(["habit_count"])
+        #expect(screens.held.last?.facts == ["habit_count": .int(2)])
+        runtime.hidden("locked_feature")
+        await runtime.facts.invalidate(["habit_count"])
+        #expect(screens.held.count == 2)
+        await runtime.visible("home_card")
+        #expect(screens.held.count == 2)
+    }
+
+    @Test func cachedFactsAreReadAheadAndOnlyAgainWhenInvalidated() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        let reads = Box(0)
+        runtime.facts.provide("habit_count", cached: {
+            reads.value += 1
+            return .int(reads.value)
+        })
+        #expect(runtime.facts.values.isEmpty)
+        await runtime.refresh()
+        #expect(runtime.facts.values == ["habit_count": .int(1)])
+        _ = await runtime.register("locked_feature")
+        #expect(reads.value == 1)
+        await runtime.facts.invalidate(["habit_count", "unknown"])
+        #expect(runtime.facts.values == ["habit_count": .int(2)])
+    }
+
+    @Test func refreshingReadsThePricingThenKeepsOnlyTheSetsScreens() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        await runtime.refresh()
+        #expect(calls.refreshed == ["JPN"])
+        #expect(screens.kept == [shaA, sha])
+        #expect(screens.prefetched == ["card_a", "paywall_a"])
+        #expect(await runtime.priceTier()?.offering == "tier_4800")
+        calls.tier = nil
+        #expect(await runtime.priceTier()?.offering == "no_trial")
+    }
+
+    @Test func anInlineScreenIsResolvedThroughTheScreens() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        let inline = try #require(await screens.inlineResolver?("home_card", [:]))
+        #expect(inline.screen.id == "card_a")
+        #expect(await screens.inlineResolver?("locked_feature", [:]) == nil)
+        #expect(await screens.visibleResolver?("home_card", nil, [:]) == nil)
+        #expect(await screens.visibleResolver?("locked_feature", nil, [:])?.screen.id == "paywall_a")
+        _ = runtime
+    }
+
+    @Test func mapsTheScreenAndThePriceTier() throws {
+        let script = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        let screen = CampaignScreen(id: "paywall_a", sha256: sha, kind: "paywall", minHost: "0.1.0", fallback: "app", facts: ["n"],
+                                    bytes: 1000, scriptSHA256: script)
+        let spec = try #require(CampaignScreenMapping.spec(screen))
+        #expect(spec.kind == .paywall && spec.fallback == .app && spec.minHost == ["ios": "0.1.0"] && spec.swipeToClose)
+        #expect(spec.scriptSHA256 == script && spec.bytes == 1000)
+        #expect(spec.presentation == .full)
+        let sheet = CampaignScreen(id: "paywall_b", sha256: sha, kind: "paywall", presentation: "sheet")
+        #expect(CampaignScreenMapping.spec(sheet)?.presentation == .sheet)
+        #expect(CampaignScreenMapping.spec(CampaignScreen(id: "x", sha256: sha, kind: "popover")) == nil)
+
+        let ladder = CampaignScreenMapping.ladder([CampaignPriceTier(id: "t4800", offering: "tier_4800"),
+                                                       CampaignPriceTier(id: "t6000", offering: "no_trial", isDefault: true)])
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "app_transaction", storefront: "JPN")?.offering
+            == "tier_4800")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "install_id", storefront: "JPN")?.offering
+            == "no_trial")
+        #expect(RemoteScreenPricing.tier(ladder, personTier: "t4800", assignmentSource: "app_transaction", storefront: "DEU")?.offering
+            == "no_trial")
+        #expect(CampaignScreenMapping.campaignValue(.date(Date(timeIntervalSince1970: 2))) == .int(2000))
+    }
+
+    @Test func aPresentationCountsEveryStepFromTheTap() {
+        let fallback = CampaignScreenMapping.presented(
+            RemoteScreenPresented(screen: "a", render: .fallback, miss: .keyMismatch, fallbackReason: .notReady, presentAtMs: 1350),
+            sinceTapMs: 300, factsMs: 250, tappedAtMs: 1000, decidedAtMs: 1320)
+        #expect(fallback == CampaignScreenPresented(screen: "a", render: .fallback, miss: .keyMismatch, fallbackReason: .notReady, factsMs: 250,
+                                                    registerMs: 300, decideMs: 320, presentMs: 350))
+        let shown = CampaignScreenMapping.presented(
+            RemoteScreenPresented(screen: "b", render: .opened, miss: .notPrepared, readyAtMs: 1400, presentAtMs: 1410, presentedAtMs: 1900),
+            sinceTapMs: 300, factsMs: 250, tappedAtMs: 1000, decidedAtMs: 1320)
+        #expect(shown == CampaignScreenPresented(screen: "b", render: .opened, miss: .notPrepared, factsMs: 250, registerMs: 300,
+                                                 decideMs: 320, readyMs: 400, presentMs: 410, presentedMs: 900))
+        for render in RemoteScreenRender.allCases { #expect(CampaignScreenPresented.Render(rawValue: render.rawValue) != nil) }
+        for miss in RemoteScreenHeldMiss.allCases { #expect(CampaignScreenPresented.Miss(rawValue: miss.rawValue) != nil) }
+        for reason in RemoteScreenFallbackReason.allCases {
+            #expect(CampaignScreenPresented.FallbackReason(rawValue: reason.rawValue) != nil)
+        }
+        #expect(RemoteScreenPresented(screen: "a", render: .opened, miss: .none, fallbackReason: .failed).fallbackReason == nil)
+    }
+
+    @Test func theScreenKeepsItsCloseSide() throws {
+        #expect(CampaignScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "start"))?.close == .start)
+        #expect(CampaignScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall", close: "end"))?.close == .end)
+        #expect(CampaignScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall"))?.close == nil)
+    }
+
+    @Test func aPlacementWithItsOwnOfferingSellsThatOfferingInsteadOfThePersonsTier() throws {
+        let json = """
+        {"schema_version":1,"project":"p","version":3,"campaigns":[],"targets":{},
+         "screens":{"paywall_a":{"sha256":"\(sha)","kind":"paywall","bytes":1000,"close":"end"}},
+         "pricing":{"version":1,"tiers":[{"id":"t4800","offering":"tier_4800"},{"id":"t6000","offering":"no_trial","default":true}]},
+         "placement_offerings":{"after_close":"offer_after_close"}}
+        """
+        guard case .loaded(let set, _) = CampaignSetLoader.load(Data(json.utf8), registry: CampaignRegistry(placements: [], actions: [:], facts: [:], assets: []))
+        else { Issue.record("set not loaded"); return }
+        let screen = try #require(set.screens["paywall_a"])
+        func request(_ placement: String) -> RemoteScreenRequest? {
+            CampaignScreenMapping.request(CampaignScreenChoice(campaign: "c1", screen: screen, setVersion: 3, placement: placement), set: set,
+                                           facts: [:], personTier: "t4800", assignmentSource: "app_transaction", storefront: "JPN")
+        }
+        let afterClose = try #require(request("after_close"))
+        #expect(afterClose.offering == "offer_after_close")
+        #expect(afterClose.priceTier == nil)
+        #expect(afterClose.screen.close == .end)
+        let locked = try #require(request("locked_feature"))
+        #expect(locked.offering == "tier_4800")
+        #expect(locked.priceTier == "t4800")
+    }
+}
+
+@MainActor
+private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() { await Task.yield() }
+}

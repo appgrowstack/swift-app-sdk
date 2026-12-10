@@ -17,7 +17,7 @@ public final class AppGrowStack: Sendable {
     let clock: @Sendable () -> Date
     let storage: any AppGrowStackStorage
     private let adopted: AppGrowStackAdoptedPerson
-    public let placementBox = AppGrowStackPlacementBox()
+    let previewBox = AppGrowStackPreviewBox()
     public let startMs: Int
 
     public init(
@@ -89,13 +89,6 @@ public final class AppGrowStack: Sendable {
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await http.send(request)
-    }
-
-    public static let previewArgument = "AppGrowStackPreview"
-
-    public func launchPreview(defaults: UserDefaults = .standard) -> String? {
-        guard app.environment.isSandbox else { return nil }
-        return defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Self.previewArgument] as? String
     }
 }
 

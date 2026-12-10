@@ -1,5 +1,5 @@
-import Foundation
 import Authentication
+import Foundation
 
 public extension AuthenticationStore {
     static var previewUnauthenticated: AuthenticationStore {

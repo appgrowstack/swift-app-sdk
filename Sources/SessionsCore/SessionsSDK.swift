@@ -1,4 +1,4 @@
 public enum SessionsSDK {
     public static let name = "swift-app-sessions"
-    public static let version = "0.18.5"
+    public static let version = "0.19.0"
 }

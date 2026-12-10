@@ -10,7 +10,7 @@ that triggers it, who it is for, how often, and who is held out for comparison.
 ## Features
 
 - **Your screens only.** A campaign can show only placements your app registered and that passed
-  review in your binary. No HTML, no downloaded UI, no visual design in the SDK
+  review in your binary. No downloaded UI and no visual design in the SDK, except a `screen` campaign's remote screen
 - **Ready-made types.** `trial_offer`, `review_ask` (the system's rating prompt, nothing in front of
   it) and `cross_promo` come with their default placements and actions
   (`CampaignTemplate`)
@@ -47,7 +47,8 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   experiment pick it. `decideScreen(placement:facts:)` runs the same order as events (active, limits,
   audience with the placement's facts and segments, holdout, priority) and answers the screen, the
   holdout or nothing; report `screenShown(_:)` (which exposes the key) and `screenFinished(_:purchased:)`.
-  The set's `screens` and `pricing.tiers` are read as `CampaignSet.screens` and `priceTiers`
+  The set's `screens` and `pricing.tiers` are read as `CampaignSet.screens` and `priceTiers`.
+  `CampaignRuntime` does all of this from the tap ([Screens](screens.md#campaign-runtime))
 - **Signed sets.** With `publicKeys:` (Ed25519, two at most), a set whose `signature` does not match is
   not used and `campaign_rejected(_set, bad_signature)` is recorded
 - **Fails closed.** A launch waits for its first fetch before deciding; offline, the set on hand is
@@ -58,7 +59,7 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   `link_opened` to a closure and never sends anything itself
 - **Works on its own.** `BundledCampaignSetFetcher` reads a set JSON shipped in the app bundle. Any
   `CampaignSetFetching` can fetch it from elsewhere instead
-- **No dependencies.** Foundation and Observation; SwiftUI only in `CampaignSwiftUI`
+- **No dependencies.** Foundation, Observation and CryptoKit; SwiftUI only in `CampaignSwiftUI`, WebKit only in `CampaignWebKit`
 
 ### Types
 

@@ -1,3 +1,5 @@
+import Foundation
+
 public enum AssignmentSource: String, Sendable, Hashable, CaseIterable {
     case appTransaction = "app_transaction"
     case androidID = "android_id"
@@ -75,6 +77,34 @@ public enum ExperimentVariant {
     }
 }
 
+public struct ExperimentRotation: Sendable, Hashable {
+    public enum Period: String, Sendable, Hashable, CaseIterable {
+        case weekly
+
+        public var seconds: TimeInterval {
+            switch self {
+            case .weekly: 7 * 24 * 60 * 60
+            }
+        }
+    }
+
+    public let period: Period
+    public let startsAt: Date
+
+    public init(period: Period, startsAt: Date) {
+        self.period = period
+        self.startsAt = startsAt
+    }
+
+    public func round(at now: Date) -> Int {
+        max(0, Int((now.timeIntervalSince(startsAt) / period.seconds).rounded(.down)))
+    }
+
+    public func index(at now: Date, arms: Int) -> Int {
+        round(at: now) % arms
+    }
+}
+
 public struct ExperimentArm: Sendable, Hashable {
     public let index: Int
     public let propensity: Double
@@ -98,12 +128,16 @@ public struct ExperimentAssignment: Sendable, Hashable {
 
     public static func assign(project: String, assignmentID: String, source: AssignmentSource, experiment: String, layer: String,
                               buckets: ExperimentBuckets = .full, weights: [Int], priceTest: Bool = false,
-                              internalDevice: Bool) -> ExperimentAssignment {
+                              rotation: ExperimentRotation? = nil, now: Date = Date(), internalDevice: Bool) -> ExperimentAssignment {
         let bucket = ExperimentLayer.bucket(project: project, assignmentID: assignmentID, layer: layer)
         if internalDevice { return ExperimentAssignment(bucket: bucket, arm: ExperimentArm(index: 0, propensity: 1, pinned: true)) }
         guard buckets.contains(bucket) else { return ExperimentAssignment(bucket: bucket, arm: nil) }
         if priceTest, source == .installID {
             return ExperimentAssignment(bucket: bucket, arm: ExperimentArm(index: 0, propensity: 1, pinned: true))
+        }
+        if let rotation {
+            return ExperimentAssignment(bucket: bucket,
+                                        arm: ExperimentArm(index: rotation.index(at: now, arms: weights.count), propensity: 1, pinned: false))
         }
         let index = ExperimentVariant.index(project: project, assignmentID: assignmentID, experiment: experiment, weights: weights,
                                             internalDevice: false)

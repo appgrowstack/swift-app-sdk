@@ -34,6 +34,28 @@ struct AssignmentAndSegmentTests {
         #expect(ConfigEvent.exposed(exposure).parameters["assignment_source"] == .string("install_id"))
     }
 
+    @Test func aWeeklyRotationShowsEveryoneTheSameVariantAndSwitchesItEachWeek() {
+        let json = #"""
+        {"schema_version":1,"project":"p","version":3,"flags":{"headline":{"type":"string","default":"x"}},
+         "experiments":[{"id":"exp-weekly","layer":"paywall","rotation":"weekly","variants":[
+           {"name":"a","weight":1,"values":{"headline":"a"}},{"name":"b","weight":1,"values":{"headline":"b"}}],
+           "starts_at":"2027-01-01T00:00:00Z","ends_at":null}]}
+        """#
+        func read(_ person: String, at date: Date) -> ConfigJSON? {
+            ConfigSession(set: Data(json.utf8), facts: [:], person: person, assignment: ConfigAssignment(id: person, source: .appTransaction),
+                          internalDevice: false, segments: [], now: date).read("headline", as: .string, fallback: .null).value
+        }
+        let week = TimeInterval(7 * 24 * 60 * 60)
+        for person in ["p1", "p2", "p3"] {
+            #expect(read(person, at: now) == .string("a"))
+            #expect(read(person, at: now.addingTimeInterval(week)) == .string("b"))
+        }
+        let unknown = json.replacingOccurrences(of: #""rotation":"weekly""#, with: #""rotation":"daily""#)
+        let s = ConfigSession(set: Data(unknown.utf8), facts: [:], person: "p1", assignment: ConfigAssignment(id: "p1", source: .appTransaction),
+                              internalDevice: false, segments: [], now: now)
+        #expect(s.read("headline", as: .string, fallback: .null).value == .string("x"))
+    }
+
     @Test func exposeBeforeAReadSendsNothing() {
         let json = #"{"schema_version":1,"project":"p","version":1,"flags":{"x":{"type":"bool","default":false}}}"#
         let s = session(json)

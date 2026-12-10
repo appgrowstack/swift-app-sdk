@@ -89,26 +89,4 @@ struct AppGrowStackSegmentsTests {
         #expect(s.segments == ["power_free"])
         #expect(http.requests.count == 2)
     }
-
-    @Test func registerWithoutAHandlerSkips() async {
-        let s = segmentStack(http: FakeHTTP(), store: MemoryAppGrowStackSegmentStore(), clock: TestClock(Date()))
-        let result = await withCheckedContinuation { continuation in
-            Task { @MainActor in s.register(placement: "locked_feature") { continuation.resume(returning: $0) } }
-        }
-        #expect(result == .skipped)
-        await MainActor.run {
-            s.placementHandler = { placement, source, facts, tap, completion in
-                let asked = placement == "locked_feature" && source == "limit" && facts["n"] == .int(3) && tap.factsMs == 40
-                    && tap.sinceTapMs >= 120
-                completion(asked ? .purchased : .closed)
-            }
-        }
-        let handled = await withCheckedContinuation { continuation in
-            Task { @MainActor in
-                s.register(placement: "locked_feature", source: "limit", facts: ["n": .int(3)], tappedAt: .now - .milliseconds(120),
-                           factsMs: 40) { continuation.resume(returning: $0) }
-            }
-        }
-        #expect(handled == .purchased)
-    }
 }

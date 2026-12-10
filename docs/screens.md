@@ -47,15 +47,15 @@ view that feels native: the close button, the presentation, the purchase sheet a
   `render` (`prepared`, `opened` or `fallback`), why no held screen was used (`RemoteScreenHeldMiss`: `none`,
   `key_mismatch`, `evicted`, `stale_set`, `failed` or `not_prepared`), for a fallback why
   (`RemoteScreenFallbackReason`: `not_ready`, `failed` or `no_presenter`) and when the screen was ready, the sheet
-  started and the sheet was up. With `useRemoteScreens` it becomes `campaign_presented`
+  started and the sheet was up. With `CampaignRuntime` it becomes `campaign_presented`
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
 ## Quick Start
 
 ```swift
-import ScreensCore
-import ScreensWebKit
+import CampaignCore
+import CampaignWebKit
 
 let host = RemoteScreenHost(
     bundles: RemoteScreenBundles(fetcher: MyBundleFetcher()),
@@ -87,11 +87,53 @@ VStack {
 .environment(\.remoteScreenHost, host)
 ```
 
-Held while the button is on screen. The host's `visibleResolver` decides the screen (`useRemoteScreens` sets it).
+Held while the button is on screen. The host's `visibleResolver` decides the screen (`CampaignRuntime` sets it).
 
 ```swift
 TrialPanel(onTap: openPaywall)
     .remoteScreenVisible("home_trial", source: "home", facts: ["streak": .int(streak)])
+```
+
+## Campaign Runtime
+
+`CampaignRuntime` runs a `screen` campaign from the tap to the record. The app gives it only the placement names,
+the facts by name and the host. It reads the facts, decides on the device, picks the Offering, holds and shows the
+screen through the host, and records `campaign_shown`, `campaign_presented` and how the screen ended.
+
+- **Facts by name.** `facts.provide(_:_:)` reads a device fact at each decision. `facts.provide(_:cached:)` is for
+  a fact that needs the network: it is read by `refresh()` and `facts.invalidate(_:)`, and the tap only reads the
+  kept value. `invalidate` also pushes new values to the screens held for visible placements
+- **Placements.** `register(_:source:tappedAt:)` answers `purchased`, `closed` or `skipped` (no campaign, a
+  holdout, an inline kind, or a page that could not open; show your own screen). `source` is what opened the
+  paywall (the catalog's `PaywallSource`) and goes into every `paywall_*` record. `tappedAt` is
+  `ContinuousClock.now` at the tap; `campaign_presented` counts every step from it
+- **Held while visible.** `visible(_:source:)` peeks without recording and holds the screen; `hidden(_:)` stops
+  refreshing it when facts change. `.remoteScreenVisible` and `RemoteScreenSlot` go through the same runtime
+- **Pricing.** `CampaignPricing` gives the person's price tier, the assignment source, the storefront, how to
+  refresh them and what to do when a paywall shows the person's tier. A placement in the set's
+  `placement_offerings` sells that Offering. `priceTier()` is the tier for your own paywall
+- **Refresh.** `refresh()` refreshes the pricing, the cached facts and the set, drops held screens the set no
+  longer has and fetches the new bundles
+- **Preview.** `preview(_:)` sets `CampaignEngine.preview`. The connector passes the campaigns of a preview link ([Build environment](environment.md))
+
+```swift
+import CampaignCore
+import CampaignWebKit
+
+let runtime = CampaignRuntime(engine: campaigns, screens: host, pricing: CampaignPricing(
+    personTier: { savedTier }, assignmentSource: "app_transaction", storefront: { await Storefront.current?.countryCode }
+))
+runtime.facts.provide("habit_count") { .int(habits.count) }
+runtime.facts.provide("trial_eligible", cached: { .bool(await purchases.isTrialEligible()) })
+await runtime.refresh()
+
+habits.onChange { Task { await runtime.facts.invalidate(["habit_count"]) } }
+
+TrialPanel(onTap: { tappedAt in
+    Task { if await runtime.register("home_trial", source: "home", tappedAt: tappedAt) == .skipped { showBuiltInPaywall() } }
+})
+.task { await runtime.visible("home_trial", source: "home") }
+.onDisappear { runtime.hidden("home_trial") }
 ```
 
 ## API
@@ -100,9 +142,11 @@ Main types.
 
 | Type | What it is |
 |---|---|
-| `RemoteScreenHost` (`ScreensWebKit`) | Shows a remote screen in a web view and answers a `RemoteScreenResult` |
+| `CampaignRuntime`, `CampaignFacts`, `CampaignPricing`, `CampaignPlacementResult` | Runs a `screen` campaign from the tap; the facts by name; the person's pricing; what `register` answers |
+| `CampaignScreenPresenting` | The port the runtime shows screens through; `RemoteScreenHost` implements it |
+| `RemoteScreenHost` (`CampaignWebKit`) | Shows a remote screen in a web view and answers a `RemoteScreenResult` |
 | `RemoteScreenRequest`, `RemoteScreenResult`, `RemoteScreenSpec` | What to show, how it ended, and a screen as the set describes it |
 | `RemoteScreenBundles`, `RemoteScreenBundleFetching`, `RemoteScreenBundleStore` | Bundles fetched by sha256 and kept on the device (`FileRemoteScreenBundleStore`) |
 | `RemoteScreenPurchasing` | The port the host buys and restores through; your purchase code implements it |
 | `RemoteScreenEvent` | The measurements the host hands to your analytics |
-| `ScreensTesting` | `MemoryRemoteScreenBundleStore`, `FakeRemoteScreenBundleFetcher`, `FakeRemoteScreenPurchasing` and `RecordingRemoteScreenSink` |
+| `CampaignTesting` | `MemoryRemoteScreenBundleStore`, `FakeRemoteScreenBundleFetcher`, `FakeRemoteScreenPurchasing` and `RecordingRemoteScreenSink` |

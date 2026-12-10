@@ -8,7 +8,7 @@
 
 ## 機能
 
-- **出すのはアプリの画面だけ。** アプリが登録し、審査を通ったバイナリにあるプレースメントだけを出します。HTML・後から取る画面・SDKの見た目はありません
+- **出すのはアプリの画面だけ。** アプリが登録し、審査を通ったバイナリにあるプレースメントだけを出します。後から取る画面とSDKの見た目はありません。例外は型 `screen` のキャンペーンのリモート画面です
 - **型ごとの既定。** `trial_offer`・`review_ask`（OSの評価のダイアログだけ。前に何も挟まない）・`cross_promo` は、既定のプレースメントと動きを持っています（`CampaignTemplate`）
 - **理由付きの純粋な判定。** `CampaignRules.decide` は時計・保存先・通信を読まず、出すキャンペーンか、キャンペーンごとの出さない理由を返します。順番は、古い組・使えない・期間外・きっかけ無し・回数・端末の条件・サーバーの条件・holdout・優先・文と画像です
 - **待った後にもう一度見る。** ほかの全画面が出ている間は待ち、その後に組と回数を読み直します。待っている間に止めた・一時停止した・期間が終わったキャンペーンは出しません
@@ -17,12 +17,12 @@
 - **どのキャンペーンにもholdoutを置き、両方の側で数える。** キャンペーンは`layer`と、そのレイヤーの1000の区画の範囲`holdout`（`[from, to)`。置かないなら`null`）を持ちます。人の区画は設定の実験と同じ`floor(hash32("<project>:<id>:<layer>:layer") × 1000 / 2³²)`で、範囲に入れば出さない側です。側は一度決まったら変わりません。どちらの側も `campaign_eligible(side)` を記録するので、2つの集まりを比べられます。記録にはその側を選んだ確率（`propensity`。範囲の幅 ÷ 1000）と組のversion（`policy_version`）が付きます。組のpolicyの`global_holdout`が`true`のとき、レイヤー`global`の区画が`[0, 50)`の人にはどのキャンペーンも出さず（結果は`global_holdout`）、`campaign_eligible`も記録しません。自分の端末は入りません
 - **設定の実験から値を受ける。** `show.values`の文言と文字列には`{ "param": "<key>" }`を書けます。値は`params:`を通して設定から読みます（`CampaignAppGrowStack`の`CampaignParams.config()`は`RemoteConfigValues.current`を読みます）。値の無いkeyは、文言が無い時と同じくそのキャンペーンを飛ばします。キャンペーンを出したら、読んだkeyを見せたと伝えるので、設定が`surface: screen`の`experiment_exposed`を記録します。キャンペーンは自分の案を持ちません
 - **群れ。** 条件にサーバーが計算した群れを書けます。`{ "segment": "power_free" }` はその群れにいる人に、`{ "segment": "power_free", "not": true }` はいない人に当たります。所属は `segments:` で渡し、判定のたびに読みます
-- **リモート画面。** 型 `screen` のキャンペーン（組の `screen_campaigns`）は、アプリの `placements` と1つの `screen` を持ちます。`screen`は組の `screens` の画面のidか、設定の実験に選ばせる`{ "param": "<key>" }`です。`decideScreen(placement:facts:)` は出来事と同じ順（期間・回数の上限・プレースメントの値と群れを使う対象・holdout・優先）で判定し、画面か、holdoutか、何も無いかを返します。出したら `screenShown(_:)`（keyを見せたと伝えます）、閉じたら `screenFinished(_:purchased:)` を呼びます。組の `screens` と `pricing.tiers` は `CampaignSet.screens` と `priceTiers` で読めます
+- **リモート画面。** 型 `screen` のキャンペーン（組の `screen_campaigns`）は、アプリの `placements` と1つの `screen` を持ちます。`screen`は組の `screens` の画面のidか、設定の実験に選ばせる`{ "param": "<key>" }`です。`decideScreen(placement:facts:)` は出来事と同じ順（期間・回数の上限・プレースメントの値と群れを使う対象・holdout・優先）で判定し、画面か、holdoutか、何も無いかを返します。出したら `screenShown(_:)`（keyを見せたと伝えます）、閉じたら `screenFinished(_:purchased:)` を呼びます。組の `screens` と `pricing.tiers` は `CampaignSet.screens` と `priceTiers` で読めます。タップから全部を行うのは `CampaignRuntime` です（[リモートの画面](screens.ja.md#campaign-runtime)）
 - **署名した組。** `publicKeys:`（Ed25519、2つまで）を渡すと、`signature` が合わない組は使わず、`campaign_rejected(_set, bad_signature)` を記録します
 - **出さない側に倒れる。** 起動の直後は最初の取得を待ってから判定します。通信できないときは手元の組を `cache_hours`（既定は72時間）まで使い、その後は何も出しません。読めない組が届いたら前の組を使います。知らないプレースメント・動き・値・演算子・紹介先や型のずれは、そのキャンペーンだけを飛ばし、`campaign_rejected` を1回だけ記録します
 - **計測はアプリの計測へ。** `campaign_*`・`app_updated`・`link_opened` をクロージャに渡すだけで、SDKは何も送りません
 - **単体で動く。** `BundledCampaignSetFetcher` はアプリのバンドルに同梱した組のJSONを読みます。ほかから取るときは、`CampaignSetFetching` を満たす別の物に差し替えます
-- **外部の依存なし。** FoundationとObservationだけ。SwiftUIは `CampaignSwiftUI` の中だけです
+- **外部の依存なし。** Foundation・Observation・CryptoKitだけ。SwiftUIは `CampaignSwiftUI`、WebKitは `CampaignWebKit` の中だけです
 
 ### 型
 

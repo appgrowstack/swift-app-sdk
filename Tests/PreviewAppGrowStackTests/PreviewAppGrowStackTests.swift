@@ -1,10 +1,10 @@
 import AppEnvironment
 import AppGrowStackCore
+import CampaignCore
+import CampaignTesting
 import Foundation
 import PreviewAppGrowStack
 import PreviewCore
-import ScreensCore
-import ScreensTesting
 import Testing
 
 final class FakePreviewHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -154,5 +154,66 @@ struct PreviewAppGrowStackTests {
             FakeRemoteScreenSurface(.ready(height: nil))
         })
         #expect(run.phase == .shown)
+    }
+}
+
+struct PreviewScreenOpeningTests {
+    private static let bundle = Data("<html><body><script>run()</script></body></html>".utf8)
+    private static let bundleSHA = RemoteScreenBundles.sha256(bundle)
+
+    private static func project() throws -> PreviewProject {
+        let json = """
+        {"project":"gamification-app","name":"ごほうび習慣","public_key":"key","stages":{},"params":{},"experiments":[],"notices":[],
+         "screens":[{"screen":"home_card_v1","stages":["sandbox"],"bundle":{"kind":"card","min_host":{"ios":"0.1.0"},"fallback":"paywall_a","facts":["remaining_count"],"sha256":"\(bundleSHA)","bytes":\(bundle.count),"script_sha256":"\(String(repeating: "A", count: 43))="},
+                     "fixture":{"langs":["ja","en"],"region":"JP","facts":{"remaining_count":3,"reward_name":"靴"},"products":[]}}]}
+        """
+        return try JSONDecoder().decode(PreviewProject.self, from: Data(json.utf8))
+    }
+
+    private static func preview(_ http: FakePreviewHTTP) -> PreviewAppGrowStack {
+        PreviewAppGrowStack(environment: AppEnvironment(reason: .testFlight), deviceName: "iPhone", deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "device-1"),
+                            sessions: MemoryPreviewSessionStore(PreviewSession(token: token, org: "org_self000000000000", expiresAt: 1)), http: http)
+    }
+
+    @MainActor private static func opened(_ opening: PreviewScreenOpening) async throws -> RemoteScreenRun {
+        let opener = RemoteScreenOpener(bundles: opening.bundles, purchasing: opening.purchasing, lang: opening.lang, region: opening.fixture.region,
+                                        clock: ManualRemoteScreenClock(), record: PreviewAppGrowStack.discard)
+        return try #require(await opener.open(opening.request) { _, _, _ in FakeRemoteScreenSurface(.ready(height: nil)) })
+    }
+
+    @MainActor @Test func aScreenOpensWithTheSameSetupAsTheFixtureTable() async throws {
+        let http = FakePreviewHTTP { request in
+            request.url!.path() == "/v1/screens/bundles/key/\(Self.bundleSHA)" ? (200, Self.bundle, [:]) : (404, Data(), [:])
+        }
+        let project = try Self.project()
+        let opening = try await Self.preview(http).opening(project.screens[0], in: project, lang: "fr")
+        #expect(opening.lang == "ja")
+        #expect(opening.request.inlineHeight == RemoteScreenFixtureSetup.inlineHeight)
+        #expect(opening.request.screen.fallback == .app)
+        let run = try await Self.opened(opening)
+        let expected = opening.setup
+        #expect(run.setup.plan == expected.plan)
+        #expect(run.setup.context == expected.context)
+        #expect(run.setup.products == expected.products && run.setup.region == "JP" && run.setup.lang == "ja")
+    }
+
+    @Test func aScreenWhoseBundleDiffersDoesNotOpen() async throws {
+        let http = FakePreviewHTTP { _ in (200, Data("<html>other</html>".utf8), [:]) }
+        let project = try Self.project()
+        await #expect(throws: PreviewFailure.mismatch) { try await Self.preview(http).opening(project.screens[0], in: project, lang: "ja") }
+    }
+
+    @MainActor @Test func aPatternOpensWithTheProjectTheme() async throws {
+        let preview = Self.preview(FakePreviewHTTP(server))
+        let pattern = try await preview.catalog().patterns[0]
+        let opening = try await preview.opening(pattern, example: pattern.examples[0], css: ":root{--a:#111}", lang: "en")
+        #expect(opening.lang == "ja")
+        #expect(opening.request.screen.sha256 != pattern.sha256)
+        #expect(opening.request.screen.scriptSHA256 == pattern.scriptSHA256)
+        guard case .ready(let html) = await opening.bundles.stored(sha256: opening.request.screen.sha256) else { Issue.record("not stored"); return }
+        #expect(String(data: html, encoding: .utf8)?.contains("<style data-ags-theme>:root{--a:#111}</style>") == true)
+        let run = try await Self.opened(opening)
+        #expect(run.setup.context == opening.setup.context)
+        #expect(run.setup.products.map(\.packageID) == ["$rc_annual"])
     }
 }

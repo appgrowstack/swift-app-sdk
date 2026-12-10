@@ -25,6 +25,7 @@ public final class ConfigSession: @unchecked Sendable {
     private var resolved: [String: ConfigRead] = [:]
     private var sent: Set<String> = []
     private var pending: [ConfigEvent] = []
+    private var forced = ConfigPreview.none
 
     public init(set: Data?, stored: Data? = nil, facts: [String: ConfigJSON], person: String, assignment: ConfigAssignment,
                 internalDevice: Bool, segments: Set<String> = [], now: Date) {
@@ -72,6 +73,11 @@ public final class ConfigSession: @unchecked Sendable {
     }
 
     public var setVersion: Int { self.set?.version ?? 0 }
+
+    public var preview: ConfigPreview {
+        get { lock.withLock { forced } }
+        set { lock.withLock { forced = newValue } }
+    }
 
     private func record(_ event: ConfigEvent) {
         let id: String
@@ -150,6 +156,16 @@ public final class ConfigSession: @unchecked Sendable {
             record(.rejected(key: key, reason: .typeMismatch, setVersion: set.version))
             return miss
         }
+        for experiment in parsedExperiments() where experiment.changes(key) {
+            guard let name = forced.variants[experiment.id], let index = experiment.variants.firstIndex(where: { $0.name == name }) else { continue }
+            let picked = experiment.variants[index].values[key] ?? flag.defaultValue
+            guard type.fits(picked) else {
+                record(.rejected(key: key, reason: .invalid, setVersion: set.version))
+                return miss
+            }
+            let arm = ConfigExperimentArm(experiment: experiment.id, variant: name, layer: experiment.layer, propensity: 1)
+            return finish(key, type, picked, source: .experiment, arm: arm, fallback: fallback)
+        }
         if let rule = flag.rules.first(where: { $0.matches(facts, segments: segments) }) {
             return finish(key, type, rule.value, source: .rule, fallback: fallback)
         }
@@ -170,7 +186,7 @@ public final class ConfigSession: @unchecked Sendable {
             let assigned = ExperimentAssignment.assign(
                 project: set.project, assignmentID: assignment.id, source: assignment.source, experiment: experiment.id,
                 layer: experiment.layer, buckets: experiment.buckets, weights: experiment.weights, priceTest: experiment.priceTest,
-                internalDevice: internalDevice
+                rotation: experiment.rotation, now: now, internalDevice: internalDevice
             )
             guard let chosen = assigned.arm else { continue }
             guard let picked = value(at: chosen.index) else { return miss }

@@ -31,13 +31,20 @@ Task { await AppEnvironment.refresh() }
 - `environment` and `environment_reason` in the analytics envelope and in the session device.
 - `channel` in the envelope, the session, the support context, campaigns and config comes from `environment.channel`. Apps no longer pass a channel.
 
-## Preview a campaign
+## Preview a campaign or a variant
 
-On a `sandbox` build only, a campaign can be shown without its limits, audience, holdout, the product-wide holdout and priority:
+On a `sandbox` build only, a preview link shows a campaign without its limits, audience, holdout, the product-wide holdout and priority, and puts this device in an experiment variant. The appgrowstack console and `app-growth` CLI show the link as a QR code:
 
-```sh
-xcrun simctl launch booted com.example.app -AppGrowStackPreview paywall-locked-feature
-xcrun simctl launch booted com.example.app -AppGrowStackPreview paywall-locked-feature=paywall_dark_v2,home-reward-card
+```text
+https://example.com/app/preview/paywall-locked-feature=paywall_dark_v2,home-reward-card,experiment=paywall-copy:bold
 ```
 
-`useRemoteScreens` reads the launch argument. `=screen` swaps the screen for one in the set. Campaigns and screens that are not in the set are not shown. Without the connector, set `CampaignEngine.preview = CampaignPreview.parse("…")`. A preview records no `campaign_eligible`.
+The items are joined by `,`. `<campaign>` shows a campaign, `<campaign>=<screen>` swaps its screen for one in the set, and `experiment=<experiment>:<variant>` puts the device in that variant (rules, buckets, the schedule and the product-wide holdout are skipped). Items that cannot be read are dropped. Pass the link from your Universal Links handler:
+
+```swift
+.onOpenURL { url in
+    if stack.handlePreview(url: url) { return }
+}
+```
+
+`handlePreview(url:)` returns `false` and changes nothing on a `production` build or for another link. `stack.campaignRuntime` applies the campaigns, and `stack.usePreview(config)` (`ConfigAppGrowStack`) applies the variants to a `RemoteConfigValues`. Campaigns, screens and variants that are not in the set are not shown. Without the connectors, set `CampaignEngine.preview` and `RemoteConfigValues.preview` (`ConfigPreview`) yourself. A preview records no `campaign_eligible`. The forced variant still sends `experiment_exposed`, which a `sandbox` build keeps out of the numbers.

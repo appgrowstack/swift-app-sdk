@@ -17,6 +17,18 @@ struct SharedVectorTests {
     static func double(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
     static func int(_ value: Any?) -> Int? { (value as? NSNumber)?.intValue }
 
+    static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: text)
+    }
+
+    static func rotation(_ experiment: [String: Any]) throws -> ExperimentRotation? {
+        guard let raw = experiment["rotation"] as? String else { return nil }
+        return ExperimentRotation(period: try #require(ExperimentRotation.Period(rawValue: raw)),
+                                  startsAt: try #require((experiment["starts_at"] as? String).flatMap(date)))
+    }
+
     @Test func hash32() throws {
         for vector in try Self.vectors("hash32") {
             let input = try #require(vector["input"] as? String)
@@ -76,6 +88,8 @@ struct SharedVectorTests {
                 buckets: buckets,
                 weights: try #require(experiment["weights"] as? [NSNumber]).map(\.intValue),
                 priceTest: experiment["price_test"] as? Bool ?? false,
+                rotation: try Self.rotation(experiment),
+                now: try (input["now"] as? String).map { try #require(Self.date($0)) } ?? Date(),
                 internalDevice: try #require(input["internal"] as? Bool)
             )
             let label = "\(vector["description"] ?? "")"
