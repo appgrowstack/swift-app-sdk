@@ -410,7 +410,7 @@ public final class RemoteScreenOpener {
     }
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
-                     recordsFailures: Bool,
+                     recordsFailures: Bool, fetchesMissing: Bool = false,
                      surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         let registered = registeredAtMs ?? clock.nowMs()
         var held: [RemoteScreenEvent]? = holding ? [] : nil
@@ -424,7 +424,7 @@ public final class RemoteScreenOpener {
         var next = request.screen.id
         while next != "app", tried.insert(next).inserted, let spec = screens[next] {
             next = spec.fallback.text
-            let stored = await bundles.stored(sha256: spec.sha256)
+            let stored = fetchesMissing ? await bundles.storedOrFetched(sha256: spec.sha256) : await bundles.stored(sha256: spec.sha256)
             if let reason = RemoteScreenSelection.failure(spec, stored: stored.hash) {
                 note(.failed(screen: spec.id, reason: reason))
                 continue

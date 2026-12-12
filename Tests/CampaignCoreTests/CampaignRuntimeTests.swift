@@ -32,12 +32,17 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     private(set) var presented: [RemoteScreenRequest] = []
     private(set) var kept: Set<String>?
     private(set) var prefetched: [String] = []
+    private(set) var steps: [String] = []
 
-    func hold(_ request: RemoteScreenRequest) async { held.append(request) }
+    func hold(_ request: RemoteScreenRequest) async {
+        held.append(request)
+        steps.append("hold:\(request.screen.id)")
+    }
 
     func present(_ request: RemoteScreenRequest, registeredAtMs: Int?,
                  presented report: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> RemoteScreenResult {
         presented.append(request)
+        steps.append("present:\(request.screen.id)")
         let at = clock.nowMs()
         onShown?(request)
         report(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: at, presentAtMs: at,
@@ -87,6 +92,20 @@ struct CampaignRuntimeTests {
         #expect(registerMs >= 40)
         #expect(harness.count("campaign_action_completed") == 1)
         await waitUntil { harness.count("campaign_shown") == 1 }
+    }
+
+    @Test func aPlacementRegisteredWithoutATapIsHeldBeforeItIsPresented() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        _ = await runtime.register("locked_feature")
+        #expect(screens.steps == ["hold:paywall_a", "present:paywall_a"])
+    }
+
+    @Test func aTappedPlacementIsPresentedWithoutWaitingToHoldIt() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        _ = await runtime.register("locked_feature", tappedAt: .now)
+        #expect(screens.steps == ["present:paywall_a"])
     }
 
     @Test func aPlacementWithNoScreenIsSkippedWithoutShowingAnything() async {

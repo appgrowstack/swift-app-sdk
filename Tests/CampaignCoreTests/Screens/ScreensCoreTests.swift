@@ -230,6 +230,24 @@ struct BundleTests {
         #expect(store.stored.keys.sorted() == [shaA])
     }
 
+    @Test func aMissingBundleIsFetchedOnDemandWithoutPruningTheOthers() async {
+        let store = MemoryRemoteScreenBundleStore([shaA: bundleA])
+        let fetcher = FakeRemoteScreenBundleFetcher([shaB: bundleB])
+        let bundles = RemoteScreenBundles(fetcher: fetcher, store: store)
+        #expect(await bundles.storedOrFetched(sha256: shaB) == .ready(bundleB))
+        #expect(store.stored.keys.sorted() == [shaA, shaB].sorted())
+        #expect(await bundles.storedOrFetched(sha256: shaA) == .ready(bundleA))
+        #expect(fetcher.fetches == [shaB])
+    }
+
+    @Test func aBundleFetchedOnDemandWithTheWrongHashIsNotKept() async {
+        let store = MemoryRemoteScreenBundleStore()
+        let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([shaA: bundleB]), store: store)
+        #expect(await bundles.storedOrFetched(sha256: shaA) == .mismatch)
+        #expect(await RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: store).storedOrFetched(sha256: shaA) == .missing)
+        #expect(store.stored.isEmpty)
+    }
+
     @Test func aBundleChangedOnDiskIsAMismatch() async {
         let store = MemoryRemoteScreenBundleStore([shaA: bundleB])
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: store)

@@ -77,16 +77,23 @@ struct AssignmentAndSegmentTests {
         #expect(bad.read("x", as: .bool, fallback: .bool(true)).source == .fallback)
     }
 
-    @Test func assignmentPrefersTheKeptIDThenTheAppStoreThenTheInstallID() async {
+    @Test func anInstallThatCouldNotReadTheAppStoreKeepsTheInstallID() async {
         let store = MemoryConfigAssignmentStore()
-        #expect(ConfigAssignment.stored(installID: "i1", store: store) == .install("i1"))
-        let none = await ConfigAssignment.resolve(installID: "i1", store: store, appTransactionID: { nil })
-        #expect(none == .install("i1"))
         let slow = await ConfigAssignment.resolve(installID: "i1", store: store, timeout: .milliseconds(10), appTransactionID: {
             try? await Task.sleep(for: .seconds(5))
             return "late"
         })
         #expect(slow == .install("i1"))
+        #expect(store.pinnedInstallID == "i1")
+        let next = await ConfigAssignment.resolve(installID: "i1", store: store, appTransactionID: { "txn-1" })
+        #expect(next == .install("i1"))
+        #expect(store.appTransactionID == nil)
+        #expect(ConfigAssignment.stored(installID: "i2", store: store) == .install("i1"))
+    }
+
+    @Test func assignmentPrefersTheKeptIDThenTheAppStoreThenTheInstallID() async {
+        let store = MemoryConfigAssignmentStore()
+        #expect(ConfigAssignment.stored(installID: "i1", store: store) == .install("i1"))
         let read = await ConfigAssignment.resolve(installID: "i1", store: store, appTransactionID: { "txn-1" })
         #expect(read == ConfigAssignment(id: "txn-1", source: .appTransaction))
         #expect(store.appTransactionID == "txn-1")

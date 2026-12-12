@@ -39,6 +39,7 @@ public final class CampaignRuntime {
             return .skipped
         }
         let decidedAtMs = clock.nowMs()
+        if tappedAt == nil { await screens.hold(request) }
         let tappedAtMs = registeredAtMs - sinceTapMs
         let result = await screens.present(request, registeredAtMs: registeredAtMs) { [engine] presented in
             engine.screenPresented(choice, CampaignScreenMapping.presented(presented, sinceTapMs: sinceTapMs, factsMs: factsMs,

@@ -17,14 +17,19 @@ public struct ConfigAssignment: Sendable, Hashable {
     }
 
     public static func stored(installID: String, store: any ConfigAssignmentStore = KeychainConfigAssignmentStore()) -> ConfigAssignment {
-        store.appTransactionID.map { ConfigAssignment(id: $0, source: .appTransaction) } ?? .install(installID)
+        kept(in: store) ?? .install(installID)
+    }
+
+    private static func kept(in store: any ConfigAssignmentStore) -> ConfigAssignment? {
+        if let id = store.appTransactionID { return ConfigAssignment(id: id, source: .appTransaction) }
+        return store.pinnedInstallID.map { .install($0) }
     }
 
     public static func resolve(installID: String, store: any ConfigAssignmentStore = KeychainConfigAssignmentStore(),
                                timeout: Duration = .seconds(2),
                                appTransactionID: @escaping @Sendable () async -> String? = ConfigAssignment.appStoreTransactionID)
         async -> ConfigAssignment {
-        if let kept = store.appTransactionID { return ConfigAssignment(id: kept, source: .appTransaction) }
+        if let kept = kept(in: store) { return kept }
         let read = await withTaskGroup(of: String?.self) { group -> String? in
             group.addTask { await appTransactionID() }
             group.addTask {
@@ -35,7 +40,10 @@ public struct ConfigAssignment: Sendable, Hashable {
             group.cancelAll()
             return first
         }
-        guard let id = read, !id.isEmpty else { return .install(installID) }
+        guard let id = read, !id.isEmpty else {
+            store.pinnedInstallID = installID
+            return .install(installID)
+        }
         store.appTransactionID = id
         return ConfigAssignment(id: id, source: .appTransaction)
     }
@@ -49,40 +57,51 @@ public struct ConfigAssignment: Sendable, Hashable {
 
 public protocol ConfigAssignmentStore: Sendable {
     var appTransactionID: String? { get nonmutating set }
+    var pinnedInstallID: String? { get nonmutating set }
 }
 
 public struct KeychainConfigAssignmentStore: ConfigAssignmentStore {
     public static let service = "app_config.assignment"
     public static let account = "app_transaction_id"
+    public static let pinnedInstallAccount = "pinned_install_id"
 
     public init() {}
 
-    private var query: [String: Any] {
+    public var appTransactionID: String? {
+        get { read(Self.account) }
+        nonmutating set { write(newValue, Self.account) }
+    }
+
+    public var pinnedInstallID: String? {
+        get { read(Self.pinnedInstallAccount) }
+        nonmutating set { write(newValue, Self.pinnedInstallAccount) }
+    }
+
+    private func query(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: Self.account,
+            kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: kCFBooleanFalse as Any
         ]
     }
 
-    public var appTransactionID: String? {
-        get {
-            var q = query
-            q[kSecReturnData as String] = true
-            q[kSecMatchLimit as String] = kSecMatchLimitOne
-            var out: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
-                  let id = String(data: data, encoding: .utf8), !id.isEmpty else { return nil }
-            return id
-        }
-        nonmutating set {
-            SecItemDelete(query as CFDictionary)
-            guard let newValue else { return }
-            var q = query
-            q[kSecValueData as String] = Data(newValue.utf8)
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(q as CFDictionary, nil)
-        }
+    private func read(_ account: String) -> String? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let id = String(data: data, encoding: .utf8), !id.isEmpty else { return nil }
+        return id
+    }
+
+    private func write(_ value: String?, _ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+        guard let value else { return }
+        var q = query(account)
+        q[kSecValueData as String] = Data(value.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
     }
 }

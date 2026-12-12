@@ -92,7 +92,7 @@ extension RemoteScreenHost {
                 width: Double) async -> RemoteScreenInline? {
         guard let resolver = inlineResolver, var request = await resolver(placement, facts), request.screen.kind.isInline else { return nil }
         request.inlineHeight = range
-        guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound)),
+        guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound), fetchesMissing: true),
               let surface = run.surface as? RemoteScreenWebSurface else { return nil }
         let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
         surface.webView.fitsContent()

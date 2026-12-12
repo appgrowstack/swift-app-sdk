@@ -79,6 +79,16 @@ public final class RemoteScreenBundles: Sendable {
         guard let data = store.load(sha256: sha256) else { return .missing }
         return Self.sha256(data) == sha256 ? .ready(data) : .mismatch
     }
+
+    @concurrent
+    public func storedOrFetched(sha256: String) async -> RemoteScreenStoredBundle {
+        let kept = await stored(sha256: sha256)
+        guard case .missing = kept, RemoteScreenSpec.isSHA256(sha256) else { return kept }
+        guard let data = try? await fetcher.fetch(sha256: sha256), data.count <= Self.maxBytes else { return .missing }
+        guard Self.sha256(data) == sha256 else { return .mismatch }
+        store.save(data, sha256: sha256)
+        return .ready(data)
+    }
 }
 
 public enum RemoteScreenStoredBundle: Sendable, Hashable {

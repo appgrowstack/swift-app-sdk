@@ -54,11 +54,20 @@ public final class RecordingConfigSink: @unchecked Sendable {
 public final class MemoryConfigAssignmentStore: ConfigAssignmentStore, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: String?
+    private var pinned: String?
 
-    public init(appTransactionID: String? = nil) { stored = appTransactionID }
+    public init(appTransactionID: String? = nil, pinnedInstallID: String? = nil) {
+        stored = appTransactionID
+        pinned = pinnedInstallID
+    }
 
     public var appTransactionID: String? {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
+    }
+
+    public var pinnedInstallID: String? {
+        get { lock.withLock { pinned } }
+        set { lock.withLock { pinned = newValue } }
     }
 }

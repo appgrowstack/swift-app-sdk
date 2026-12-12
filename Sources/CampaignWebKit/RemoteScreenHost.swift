@@ -91,7 +91,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         #else
         let size = CGSize(width: 390, height: 844)
         #endif
-        guard let run = await open(request, registeredAtMs: nil, size: size, holding: true, waits: false) else {
+        guard let run = await open(request, registeredAtMs: nil, size: size, holding: true, waits: false, fetchesMissing: true) else {
             _ = held.remove(key, as: .failed)
             return
         }
@@ -147,10 +147,10 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false,
-              waits: Bool = true, recordsFailures: Bool = false) async -> RemoteScreenRun? {
+              waits: Bool = true, recordsFailures: Bool = false, fetchesMissing: Bool = false) async -> RemoteScreenRun? {
         let slot = RemoteScreenSpareSlot(request.screen.kind)
         return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits,
-                                 recordsFailures: recordsFailures) { [weak self] shown, data, context in
+                                 recordsFailures: recordsFailures, fetchesMissing: fetchesMissing) { [weak self] shown, data, context in
             let surface = RemoteScreenWebSurface(request: shown, bundle: data, context: context, warm: self?.spares.take(slot),
                                                  environment: .current, held: holding)
             surface.webView.frame = CGRect(origin: .zero, size: size)
