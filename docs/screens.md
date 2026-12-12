@@ -26,7 +26,10 @@ view that feels native: the close button, the presentation, the purchase sheet a
   records nothing, so a double tap buys once and sends one `paywall_purchase_result`
 - **Plan prices.** `RemoteScreenProduct` carries `pricePerDay` (`price_per_day`) and, for a pass that does not
   renew, `period: .pass` with `passLength` (`pass_length`). `RemoteScreenProduct.storeKit(_:packageID:passLength:)`
-  fills both from StoreKit; a non-renewing product needs `passLength`
+  fills both from StoreKit; a non-renewing product needs `passLength`. It also sends the price as a number,
+  `priceAmountMicros` (`price_amount_micros`, the price times 1,000,000) with `currencyCode` (`currency_code`, ISO 4217),
+  so a screen can show what 12 months of the monthly plan would cost next to the yearly plan. With RevenueCat, use
+  `.with(priceAmountMicros: RemoteScreenProduct.micros(storeProduct.price), currencyCode: storeProduct.currencyCode)`
 - **Paywall records.** A paywall also records `paywall_shown` (with `nth`, when the sheet starts to come up), `paywall_purchase_tapped`,
   `paywall_purchase_result` (with `sheet_s`) and `paywall_closed`, with the same fields as the Kotlin SDK.
   `source` is the request's `source` (what opened the paywall), or the placement without it. `nth` comes from

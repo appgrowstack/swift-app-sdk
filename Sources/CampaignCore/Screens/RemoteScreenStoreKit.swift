@@ -36,8 +36,9 @@ extension RemoteScreenProduct {
         let perMonth = period == .year ? (product.price / 12).formatted(product.priceFormatStyle) : nil
         let perDay = period.days(pass: passLength).map { (product.price / Decimal($0)).formatted(product.priceFormatStyle) }
         return RemoteScreenProduct(
-            packageID: packageID, productID: product.id, price: product.displayPrice, pricePerMonth: perMonth, pricePerDay: perDay, period: period,
-            passLength: passLength, hasIntroOffer: eligible, introOffer: introOffer)
+            packageID: packageID, productID: product.id, price: product.displayPrice, pricePerMonth: perMonth, pricePerDay: perDay,
+            priceAmountMicros: micros(product.price), currencyCode: product.priceFormatStyle.currencyCode, period: period,
+            passLength: passLength, hasIntroOffer: eligible, introOffer: introOffer, commitment: nil)
     }
 
     static func period(_ product: Product, passLength: RemoteScreenPassLength?) -> Period? {

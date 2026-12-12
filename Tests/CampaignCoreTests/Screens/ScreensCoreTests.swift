@@ -433,6 +433,36 @@ struct PassAndPerDayTests {
     }
 }
 
+struct PriceAmountTests {
+    @Test func theProductCarriesThePriceAmountAndCurrencyForThePage() throws {
+        let monthly = RemoteScreenProduct(packageID: "$rc_monthly", productID: "pro.monthly", price: "¥1,500", period: .month)
+            .with(priceAmountMicros: RemoteScreenProduct.micros(Decimal(1500)), currencyCode: "JPY")
+        let json = try #require(monthly.json.object)
+        #expect(json["price_amount_micros"]?.int == 1_500_000_000)
+        #expect(json["currency_code"]?.string == "JPY")
+        #expect(RemoteScreenProduct(json: monthly.json) == monthly)
+        #expect(monthly.with(commitment: nil).priceAmountMicros == 1_500_000_000)
+    }
+
+    @Test func centsBecomeExactMicros() {
+        #expect(RemoteScreenProduct.micros(Decimal(string: "9.99")!) == 9_990_000)
+        #expect(RemoteScreenProduct.micros(Decimal(string: "0.0000005")!) == 1)
+    }
+
+    @Test func anOldHostOrABrokenCurrencySendsNoAmount() throws {
+        let old = RemoteScreenProduct(packageID: "$rc_annual", productID: "a", price: "¥6,000", period: .year)
+        #expect(old.json.object?["price_amount_micros"] == nil)
+        #expect(old.json.object?["currency_code"] == nil)
+        let lower = old.with(priceAmountMicros: 6_000_000_000, currencyCode: "jpy")
+        #expect(lower.priceAmountMicros == nil)
+        #expect(lower.json.object?["currency_code"] == nil)
+        let alone = old.with(priceAmountMicros: 6_000_000_000, currencyCode: nil)
+        #expect(alone.json.object?["price_amount_micros"] == nil)
+        let negative = old.with(priceAmountMicros: -1, currencyCode: "JPY")
+        #expect(negative.currencyCode == nil)
+    }
+}
+
 struct CommitmentTests {
     private let monthly = RemoteScreenCommitment(packageID: "12mo_commitment", price: "¥500", installments: 12, totalPrice: "¥6,000")
 

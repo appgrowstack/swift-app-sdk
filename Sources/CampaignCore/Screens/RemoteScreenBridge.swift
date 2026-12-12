@@ -126,6 +126,8 @@ public struct RemoteScreenProduct: Sendable, Hashable {
     public let price: String
     public let pricePerMonth: String?
     public let pricePerDay: String?
+    public let priceAmountMicros: Int?
+    public let currencyCode: String?
     public let period: Period
     public let passLength: RemoteScreenPassLength?
     public let hasIntroOffer: Bool
@@ -135,11 +137,24 @@ public struct RemoteScreenProduct: Sendable, Hashable {
     public init(packageID: String, productID: String, price: String, pricePerMonth: String? = nil, pricePerDay: String? = nil, period: Period,
                 passLength: RemoteScreenPassLength? = nil, hasIntroOffer: Bool = false, introOffer: RemoteScreenIntroOffer? = nil,
                 commitment: RemoteScreenCommitment? = nil) {
+        self.init(packageID: packageID, productID: productID, price: price, pricePerMonth: pricePerMonth, pricePerDay: pricePerDay,
+                  priceAmountMicros: nil, currencyCode: nil, period: period, passLength: passLength, hasIntroOffer: hasIntroOffer,
+                  introOffer: introOffer, commitment: commitment)
+    }
+
+    init(packageID: String, productID: String, price: String, pricePerMonth: String?, pricePerDay: String?,
+         priceAmountMicros: Int?, currencyCode: String?, period: Period,
+         passLength: RemoteScreenPassLength?, hasIntroOffer: Bool, introOffer: RemoteScreenIntroOffer?,
+         commitment: RemoteScreenCommitment?) {
         self.packageID = packageID
         self.productID = productID
         self.price = price
         self.pricePerMonth = pricePerMonth
         self.pricePerDay = pricePerDay
+        let code = currencyCode.flatMap(Self.currency)
+        let amount = code == nil ? nil : priceAmountMicros.flatMap { $0 >= 0 ? $0 : nil }
+        self.priceAmountMicros = amount
+        self.currencyCode = amount == nil ? nil : code
         self.period = period
         self.passLength = period == .pass ? passLength : nil
         self.hasIntroOffer = hasIntroOffer
@@ -149,15 +164,35 @@ public struct RemoteScreenProduct: Sendable, Hashable {
 
     public func with(commitment: RemoteScreenCommitment?) -> RemoteScreenProduct {
         RemoteScreenProduct(
-            packageID: packageID, productID: productID, price: price, pricePerMonth: pricePerMonth, pricePerDay: pricePerDay, period: period,
+            packageID: packageID, productID: productID, price: price, pricePerMonth: pricePerMonth, pricePerDay: pricePerDay,
+            priceAmountMicros: priceAmountMicros, currencyCode: currencyCode, period: period,
             passLength: passLength, hasIntroOffer: hasIntroOffer, introOffer: introOffer, commitment: commitment)
+    }
+
+    public func with(priceAmountMicros: Int?, currencyCode: String?) -> RemoteScreenProduct {
+        RemoteScreenProduct(
+            packageID: packageID, productID: productID, price: price, pricePerMonth: pricePerMonth, pricePerDay: pricePerDay,
+            priceAmountMicros: priceAmountMicros, currencyCode: currencyCode, period: period,
+            passLength: passLength, hasIntroOffer: hasIntroOffer, introOffer: introOffer, commitment: commitment)
+    }
+
+    static func currency(_ code: String) -> String? {
+        code.count == 3 && code.allSatisfy({ $0.isASCII && $0.isUppercase }) ? code : nil
+    }
+
+    public static func micros(_ amount: Decimal) -> Int {
+        var scaled = amount * 1_000_000
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &scaled, 0, .plain)
+        return NSDecimalNumber(decimal: rounded).intValue
     }
 
     public init?(json: ScreenJSON) {
         guard let object = json.object, let packageID = object["package_id"]?.string, let productID = object["product_id"]?.string,
               let price = object["price"]?.string, let period = object["period"]?.string.flatMap(Period.init(rawValue:)) else { return nil }
         self.init(packageID: packageID, productID: productID, price: price, pricePerMonth: object["price_per_month"]?.string,
-                  pricePerDay: object["price_per_day"]?.string, period: period,
+                  pricePerDay: object["price_per_day"]?.string,
+                  priceAmountMicros: object["price_amount_micros"]?.int, currencyCode: object["currency_code"]?.string, period: period,
                   passLength: object["pass_length"].flatMap(RemoteScreenPassLength.init(json:)),
                   hasIntroOffer: object["has_intro_offer"]?.bool ?? false,
                   introOffer: object["intro_offer"].flatMap(RemoteScreenIntroOffer.init(json:)),
@@ -168,6 +203,10 @@ public struct RemoteScreenProduct: Sendable, Hashable {
         var out = ScreenObject([("package_id", .string(packageID)), ("product_id", .string(productID)), ("price", .string(price))])
         if let pricePerMonth { out["price_per_month"] = .string(pricePerMonth) }
         if let pricePerDay { out["price_per_day"] = .string(pricePerDay) }
+        if let priceAmountMicros, let currencyCode {
+            out["price_amount_micros"] = .int(priceAmountMicros)
+            out["currency_code"] = .string(currencyCode)
+        }
         out["period"] = .string(period.rawValue)
         if let passLength { out["pass_length"] = passLength.json }
         out["has_intro_offer"] = .bool(hasIntroOffer)
