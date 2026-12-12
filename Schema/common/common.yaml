@@ -141,6 +141,12 @@ events:
         type: bucket
         edges: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         description: このインストールで何回目の表示か（OccurrenceCount.next("paywall_shown") で数える）
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: リモート画面を出したプレースメント（アプリの画面なら付けない）
 
   - name: paywall_loaded
     kind: outcome
@@ -193,6 +199,12 @@ events:
       pw_id: { type: token, pattern: "[a-f0-9]{8}" }
       product: { type: enum, type_name: PlanPeriod, extensible: true, values: [yearly, monthly, weekly, lifetime] }
       open_s: { type: count, description: 開いてから押すまでの秒 }
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: リモート画面を出したプレースメント（アプリの画面なら付けない）
 
   - name: paywall_purchase_result
     kind: outcome
@@ -208,6 +220,12 @@ events:
         extensible: true
         values: [purchased, cancelled, pending, failed]
       sheet_s: { type: count, description: 押してから結果が返るまでの秒 }
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: リモート画面を出したプレースメント（アプリの画面なら付けない）
 
   - name: paywall_backgrounded
     kind: outcome
@@ -245,6 +263,12 @@ events:
         optional: true
         description: 買った・復元したプラン。買わずに閉じたとき・プランを読めなかったときは無い
       open_s: { type: count }
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: リモート画面を出したプレースメント（アプリの画面なら付けない）
 
   - name: purchase_completed
     kind: outcome

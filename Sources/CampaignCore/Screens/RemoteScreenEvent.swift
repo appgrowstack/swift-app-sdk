@@ -34,7 +34,8 @@ public struct RemoteScreenPaywallRecorder: Sendable {
 
     private func event(_ name: String, _ extra: [(String, ScreenJSON)]) -> [RemoteScreenEvent] {
         guard isPaywall else { return [] }
-        let base: [(String, ScreenJSON)] = [("source", .string(plan.source)), ("pw_id", .string(paywallID)), ("screen", .string(plan.screen))]
+        let base: [(String, ScreenJSON)] = [("source", .string(plan.source)), ("pw_id", .string(paywallID)), ("screen", .string(plan.screen)),
+                                            ("placement", .string(plan.placement))]
         return [RemoteScreenEvent(name: name, props: ScreenObject(base + extra))]
     }
 

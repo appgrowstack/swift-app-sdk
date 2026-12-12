@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.20.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.20.2")
 ```
 
 ```swift

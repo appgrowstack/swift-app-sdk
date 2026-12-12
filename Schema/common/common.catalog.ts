@@ -130,6 +130,7 @@ export const EVENTS = {
       source: { type: "enum", origin: "common", values: PaywallSource, extensible: true },
       pw_id: { type: "token", origin: "common", pattern: "[a-f0-9]{8}", maxLength: 64 },
       nth: { type: "bucket", origin: "common", edges: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], values: ["0", "1_1", "2_2", "3_3", "4_4", "5_5", "6_6", "7_7", "8_8", "9_9", "10_10", "11_plus"] },
+      placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
   paywall_loaded: {
@@ -164,6 +165,7 @@ export const EVENTS = {
       pw_id: { type: "token", origin: "common", pattern: "[a-f0-9]{8}", maxLength: 64 },
       product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
       open_s: { type: "count", origin: "common" },
+      placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
   paywall_purchase_result: {
@@ -174,6 +176,7 @@ export const EVENTS = {
       product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
       result: { type: "enum", origin: "common", values: PurchaseResult, extensible: true },
       sheet_s: { type: "count", origin: "common" },
+      placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
   paywall_backgrounded: {
@@ -193,6 +196,7 @@ export const EVENTS = {
       via: { type: "enum", origin: "common", values: PaywallCloseVia, extensible: true },
       product: { type: "enum", origin: "common", optional: true, values: PlanPeriod, extensible: true },
       open_s: { type: "count", origin: "common" },
+      placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
   purchase_completed: {
@@ -459,14 +463,14 @@ export interface EventProps {
   onboarding_completed: Record<string, never>;
   signed_in: { provider: SignInProvider; source: SignInSource };
   experiment_assigned: { experiment: string; arm: string };
-  paywall_shown: { source: PaywallSource; pw_id: string; nth: "0" | "1_1" | "2_2" | "3_3" | "4_4" | "5_5" | "6_6" | "7_7" | "8_8" | "9_9" | "10_10" | "11_plus" };
+  paywall_shown: { source: PaywallSource; pw_id: string; nth: "0" | "1_1" | "2_2" | "3_3" | "4_4" | "5_5" | "6_6" | "7_7" | "8_8" | "9_9" | "10_10" | "11_plus"; placement?: string };
   paywall_loaded: { source: PaywallSource; pw_id: string; result: PaywallLoadResult; load_s: number };
   paywall_scrolled: { source: PaywallSource; pw_id: string; section: PaywallSection };
   paywall_plan_selected: { source: PaywallSource; pw_id: string; to: PlanPeriod };
-  paywall_purchase_tapped: { source: PaywallSource; pw_id: string; product: PlanPeriod; open_s: number };
-  paywall_purchase_result: { source: PaywallSource; pw_id: string; product: PlanPeriod; result: PurchaseResult; sheet_s: number };
+  paywall_purchase_tapped: { source: PaywallSource; pw_id: string; product: PlanPeriod; open_s: number; placement?: string };
+  paywall_purchase_result: { source: PaywallSource; pw_id: string; product: PlanPeriod; result: PurchaseResult; sheet_s: number; placement?: string };
   paywall_backgrounded: { source: PaywallSource; pw_id: string; open_s: number };
-  paywall_closed: { source: PaywallSource; pw_id: string; result: PaywallCloseResult; via: PaywallCloseVia; product?: PlanPeriod; open_s: number };
+  paywall_closed: { source: PaywallSource; pw_id: string; result: PaywallCloseResult; via: PaywallCloseVia; product?: PlanPeriod; open_s: number; placement?: string };
   purchase_completed: { source: PaywallSource; pw_id: string; product: PlanPeriod };
   restore_completed: { source: RestoreSource; result: RestoreResult };
   review_requested: { moment: ReviewMomentName };

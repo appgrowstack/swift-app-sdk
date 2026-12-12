@@ -1,4 +1,4 @@
 public enum AppLinksSDK {
     public static let name = "swift-app-links"
-    public static let version = "0.20.1"
+    public static let version = "0.20.2"
 }

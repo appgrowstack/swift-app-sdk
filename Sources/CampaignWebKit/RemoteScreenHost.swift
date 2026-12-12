@@ -169,6 +169,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         let lent = await lend(request, registeredAtMs: registered, size: Self.presentedSize())
         guard let run = lent.run, let surface = run.surface as? RemoteScreenWebSurface else {
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss, fallbackReason: .failed))
+            Task { @MainActor [weak self] in await self?.hold(request) }
             return .skipped
         }
         let screen = run.request.screen.id

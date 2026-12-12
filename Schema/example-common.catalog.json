@@ -263,6 +263,14 @@
           ]
         },
         {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
           "key": "variant",
           "origin": "app",
           "type": "enum",
@@ -454,6 +462,14 @@
           "key": "open_s",
           "origin": "common",
           "type": "count"
+        },
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -516,6 +532,14 @@
           "key": "sheet_s",
           "origin": "common",
           "type": "count"
+        },
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -628,6 +652,14 @@
           "key": "open_s",
           "origin": "common",
           "type": "count"
+        },
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
