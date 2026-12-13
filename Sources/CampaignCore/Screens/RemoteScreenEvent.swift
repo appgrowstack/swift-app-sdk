@@ -58,6 +58,11 @@ public struct RemoteScreenPaywallRecorder: Sendable {
                                           ("sheet_s", .int(seconds(since: purchaseTappedAt, now: now)))])
     }
 
+    public func backgrounded(at now: Date) -> [RemoteScreenEvent] {
+        guard shownAt != nil else { return [] }
+        return event("paywall_backgrounded", [("open_s", .int(seconds(since: shownAt, now: now)))])
+    }
+
     public func closed(_ how: RemoteScreenCloseHow, restored: Bool = false, at now: Date) -> [RemoteScreenEvent] {
         guard shownAt != nil else { return [] }
         let open = seconds(since: shownAt, now: now)

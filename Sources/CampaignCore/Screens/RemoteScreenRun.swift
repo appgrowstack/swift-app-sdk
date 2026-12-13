@@ -200,6 +200,11 @@ public final class RemoteScreenRun {
         handle(machine.step(.update(atMs: now, facts: facts, products: products)))
     }
 
+    public func backgrounded() {
+        guard phase == .shown else { return }
+        paywall.backgrounded(at: Date()).forEach(record)
+    }
+
     public func retarget(_ request: RemoteScreenRequest) {
         self.request = request
         machine.retarget(RemoteScreenPlan(request))

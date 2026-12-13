@@ -28,6 +28,7 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
     var result = RemoteScreenResult.purchased
+    var lastCloseHow: RemoteScreenCloseHow?
     private(set) var held: [RemoteScreenRequest] = []
     private(set) var presented: [RemoteScreenRequest] = []
     private(set) var kept: Set<String>?
@@ -116,12 +117,14 @@ struct CampaignRuntimeTests {
         #expect(screens.presented.isEmpty)
     }
 
-    @Test func aClosedScreenIsRecordedAsDismissed() async {
+    @Test(arguments: [(RemoteScreenCloseHow.swipe, "swipe_down"), (.closeButton, "close_button"), (.action, "secondary")])
+    func aClosedScreenIsRecordedAsDismissedTheWayItWasClosed(how: RemoteScreenCloseHow, via: String) async {
         let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
         screens.result = .closed
+        screens.lastCloseHow = how
         let runtime = await runtime(harness, screens, calls)
         #expect(await runtime.register("locked_feature") == .closed)
-        #expect(harness.count("campaign_dismissed") == 1)
+        #expect(harness.recorder.events(named: "campaign_dismissed").map { $0.parameters["via"] } == [.string(via)])
     }
 
     @Test func aVisibleButtonHoldsItsScreenAndChangedFactsReachIt() async throws {

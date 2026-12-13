@@ -477,6 +477,10 @@ extension CampaignRules {
                     continue
                 }
             }
+            if let signalWhere = campaign.signalWhere, !propsMatch(signalWhere, input.event.props) {
+                ruling.outcomes[campaign.id] = .audience
+                continue
+            }
             if inGlobalHoldout {
                 ruling.outcomes[campaign.id] = .globalHoldout
                 heldOut.append(campaign)

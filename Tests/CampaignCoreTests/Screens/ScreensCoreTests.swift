@@ -326,6 +326,23 @@ struct PaywallRecordTests {
             == expected)
     }
 
+    @Test func aPaywallLeftForTheBackgroundIsRecordedWithHowLongItWasOpen() {
+        let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "trial_home", source: "trial_home", campaign: "c")
+        var recorder = RemoteScreenPaywallRecorder(plan: plan, paywallID: "0000abcd")
+        let start = Date(timeIntervalSince1970: 1_000)
+        #expect(recorder.backgrounded(at: start).isEmpty)
+        _ = recorder.shown(at: start, nth: { 1 })
+        let events = recorder.backgrounded(at: start.addingTimeInterval(13))
+        #expect(events.map(\.name) == ["paywall_backgrounded"])
+        #expect(events[0].props["open_s"] == .int(13))
+        #expect(events[0].props["pw_id"] == .string("0000abcd"))
+        #expect(events[0].props["placement"] == .string("trial_home"))
+        let card = RemoteScreenPlan(screen: "card", sha256: shaA, kind: .card, placement: "home_top", campaign: "c")
+        var cardRecorder = RemoteScreenPaywallRecorder(plan: card)
+        _ = cardRecorder.shown(at: start, nth: { 1 })
+        #expect(cardRecorder.backgrounded(at: start).isEmpty)
+    }
+
     @Test func withoutASourceThePlacementIsTheSource() {
         let plan = RemoteScreenPlan(screen: "a", sha256: shaA, kind: .paywall, placement: "locked_feature", campaign: "c")
         var recorder = RemoteScreenPaywallRecorder(plan: plan)

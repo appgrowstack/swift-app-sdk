@@ -210,4 +210,13 @@ public enum CampaignDismissal: String, Sendable {
     case closeButton = "close_button"
     case swipeDown = "swipe_down"
     case outside
+
+    public init?(closedBy how: RemoteScreenCloseHow) {
+        switch how {
+        case .closeButton: self = .closeButton
+        case .swipe: self = .swipeDown
+        case .action: self = .secondary
+        case .purchased: return nil
+        }
+    }
 }

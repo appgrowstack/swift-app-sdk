@@ -152,6 +152,20 @@ struct CampaignScreenTests {
         #expect(harness.recorder.events(named: "campaign_eligible").count == 1)
     }
 
+    @Test func signalWhereShowsTheScreenOnlyAfterTheSignalItNames() async {
+        let harness = Harness()
+        await harness.load(screenSet([screenCampaign([
+            "placements": ["after_decline"], "signal_where": ["prop": "placement", "eq": "locked_feature"],
+        ])]))
+        #expect(await harness.engine.decideScreen(placement: "after_decline", signal: ["placement": "onboarding_end"]) == .none)
+        #expect(await harness.engine.decideScreen(placement: "after_decline") == .none)
+        guard case .show(let choice) = await harness.engine.decideScreen(placement: "after_decline", signal: ["placement": "locked_feature"]) else {
+            Issue.record("signal_where に合う合図で出なかった")
+            return
+        }
+        #expect(choice.campaign == "paywall_locked_feature")
+    }
+
     @Test func aPeekAtAHoldoutCountsNothing() async {
         let person = (0..<500).map { "user-\($0)" }.first {
             ExperimentHoldout.side(project: "gamification-app", assignmentID: $0, layer: "paywall_locked_feature",

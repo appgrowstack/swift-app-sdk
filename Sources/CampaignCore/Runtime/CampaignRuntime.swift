@@ -30,12 +30,18 @@ public final class CampaignRuntime {
 
     public func register(_ placement: String, source: String? = nil, tappedAt: ContinuousClock.Instant? = nil) async
         -> CampaignPlacementResult {
+        await register(placement, source: source, signal: [:], tappedAt: tappedAt)
+    }
+
+    public func register(_ placement: String, source: String? = nil, signal: [String: CampaignValue],
+                         tappedAt: ContinuousClock.Instant? = nil) async
+        -> CampaignPlacementResult {
         let clock = screens.clock
         let registeredAtMs = clock.nowMs()
         let sinceTapMs = Self.milliseconds(tappedAt.map { ContinuousClock.now - $0 } ?? .zero)
         let values = facts.values
         let factsMs = clock.nowMs() - registeredAtMs
-        guard let (choice, request) = await resolve(placement, source: source, values), !request.screen.kind.isInline else {
+        guard let (choice, request) = await resolve(placement, source: source, values, signal: signal), !request.screen.kind.isInline else {
             return .skipped
         }
         let decidedAtMs = clock.nowMs()
@@ -48,10 +54,10 @@ public final class CampaignRuntime {
         choices[Self.key(placement, choice.campaign)] = nil
         switch result {
         case .purchased:
-            await engine.screenFinished(choice, purchased: true)
+            await engine.screenFinished(choice, closedBy: .purchased)
             return .purchased
         case .closed:
-            await engine.screenFinished(choice, purchased: false)
+            await engine.screenFinished(choice, closedBy: screens.lastCloseHow ?? .closeButton)
             return .closed
         case .skipped:
             return .skipped
@@ -90,9 +96,9 @@ public final class CampaignRuntime {
         engine.preview = preview
     }
 
-    func resolve(_ placement: String, source: String?, _ values: [String: RemoteScreenFact]) async
+    func resolve(_ placement: String, source: String?, _ values: [String: RemoteScreenFact], signal: [String: CampaignValue] = [:]) async
         -> (choice: CampaignScreenChoice, request: RemoteScreenRequest)? {
-        let decision = await engine.decideScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue))
+        let decision = await engine.decideScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue), signal: signal)
         guard case .show(let choice) = decision, let request = await request(choice, source: source, values) else { return nil }
         choices[Self.key(placement, choice.campaign)] = choice
         return (choice, request)

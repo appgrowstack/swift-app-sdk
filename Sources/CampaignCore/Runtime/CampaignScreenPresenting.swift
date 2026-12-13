@@ -17,4 +17,9 @@ public protocol CampaignScreenPresenting: AnyObject {
                  presented: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> RemoteScreenResult
     func dropStale(keeping sha256s: Set<String>)
     func prefetch(_ screens: [RemoteScreenSpec]) async
+    var lastCloseHow: RemoteScreenCloseHow? { get }
+}
+
+public extension CampaignScreenPresenting {
+    var lastCloseHow: RemoteScreenCloseHow? { nil }
 }

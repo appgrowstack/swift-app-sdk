@@ -271,12 +271,17 @@ public final class CampaignEngine: CampaignEventObserving {
 
 
     public func decideScreen(placement: String, facts: [String: CampaignValue] = [:]) async -> CampaignScreenDecision {
+        await decideScreen(placement: placement, facts: facts, signal: [:])
+    }
+
+    public func decideScreen(placement: String, facts: [String: CampaignValue] = [:], signal: [String: CampaignValue]) async -> CampaignScreenDecision {
         await prepare()
         if let launchFetch { await launchFetch.value } else { await refresh() }
         guard let state, let set, state.fetchedAt != nil else { return .none }
         let now = clock.now
         let internalDevice = isInternalDevice()
-        let input = makeInput(set: set, state: state, now: now, event: CampaignObservedEvent(name: placement, props: facts),
+        let input = makeInput(set: set, state: state, now: now,
+                              event: CampaignObservedEvent(name: placement, props: facts.merging(signal) { $1 }),
                               internalDevice: internalDevice, launchEvents: launchEvents)
         let registered = self.facts
         let ruling = await CampaignRules.decideScreen(input, placement: placement) { name in
@@ -322,18 +327,22 @@ public final class CampaignEngine: CampaignEventObserving {
     }
 
     public func screenFinished(_ choice: CampaignScreenChoice, purchased: Bool) async {
+        await screenFinished(choice, closedBy: purchased ? .purchased : .closeButton)
+    }
+
+    public func screenFinished(_ choice: CampaignScreenChoice, closedBy how: RemoteScreenCloseHow) async {
         guard var state else { return }
         let base: [String: CampaignValue] = [
             "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
         ]
-        if purchased {
+        if let via = CampaignDismissal(closedBy: how) {
+            record(.init(name: "campaign_dismissed", parameters: base.merging(["via": .string(via.rawValue)]) { $1 }))
+            state.history.campaigns[choice.campaign, default: CampaignRecord()].dismissedAt = clock.now
+        } else {
             record(.init(name: "campaign_action_completed", parameters: base.merging([
                 "action": "purchase", "result": .string(CampaignActionResult.completed.rawValue),
             ]) { $1 }))
             state.history.campaigns[choice.campaign, default: CampaignRecord()].actionCompletedAt = clock.now
-        } else {
-            record(.init(name: "campaign_dismissed", parameters: base.merging(["via": .string(CampaignDismissal.closeButton.rawValue)]) { $1 }))
-            state.history.campaigns[choice.campaign, default: CampaignRecord()].dismissedAt = clock.now
         }
         self.state = state
         await storage.saveState(state)

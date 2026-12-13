@@ -240,6 +240,12 @@ package enum CampaignSetLoader {
         } else {
             audience = nil
         }
+        let signalWhere: CampaignCondition?
+        if let raw = object["signal_where"], !raw.isNull {
+            signalWhere = try CampaignCondition.parse(raw, subject: .prop, registry: registry)
+        } else {
+            signalWhere = nil
+        }
         let limits = object["limits"] == nil
             ? CampaignLimits(maxShown: .max, maxPerAppVersion: nil, minHoursBetween: 0, afterDismissDays: 0, afterActionDays: 0,
                              notAfterInLaunch: [])
@@ -250,7 +256,7 @@ package enum CampaignSetLoader {
             startsAt: object["starts_at"] == nil ? nil : try timestamp(object, "starts_at"),
             endsAt: object["ends_at"] == nil ? nil : try timestamp(object, "ends_at"),
             triggers: [], audience: audience, limits: limits, layer: layer, holdout: holdout, values: [:], textKey: nil,
-            onTap: .none, placements: placements, screen: screen
+            onTap: .none, placements: placements, screen: screen, signalWhere: signalWhere
         )
     }
 

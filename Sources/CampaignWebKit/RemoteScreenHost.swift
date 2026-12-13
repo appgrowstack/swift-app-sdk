@@ -21,6 +21,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     public var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    public private(set) var lastCloseHow: RemoteScreenCloseHow?
 
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
@@ -179,13 +180,19 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             return .skipped
         }
         presenting = run
+        lastCloseHow = nil
         defer { presenting = nil }
         let controller = RemoteScreenViewController(run: run, webView: surface.webView, contentReady: run.isReady)
         let showing = RemoteScreenShowing(screen: screen, render: lent.render, miss: lent.miss, report: presented)
         let readyAtStart = run.isReady ? clock.nowMs() : nil
+        let background = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { run.backgrounded() }
+        }
+        defer { NotificationCenter.default.removeObserver(background) }
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<RemoteScreenResult, Never>) in
             showing.continuation = continuation
             run.onEnd = { [weak controller] how in
+                self.lastCloseHow = how
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
                 guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
                     return showing.finish(result)

@@ -49,6 +49,7 @@ public struct Campaign: Sendable, Equatable {
     let onTap: CampaignTap
     let placements: [String]
     let screen: CampaignScreenRef?
+    var signalWhere: CampaignCondition? = nil
 }
 
 public enum CampaignScreenRef: Sendable, Equatable {
