@@ -29,6 +29,9 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
     var result = RemoteScreenResult.purchased
     var lastCloseHow: RemoteScreenCloseHow?
+    var closes: [String: CampaignPaywallClose] = [:]
+    var results: [String: RemoteScreenResult] = [:]
+    private(set) var lastPaywallClose: CampaignPaywallClose?
     private(set) var held: [RemoteScreenRequest] = []
     private(set) var presented: [RemoteScreenRequest] = []
     private(set) var kept: Set<String>?
@@ -48,7 +51,8 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
         onShown?(request)
         report(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: at, presentAtMs: at,
                                      presentedAtMs: at))
-        return result
+        lastPaywallClose = closes[request.screen.id]
+        return results[request.screen.id] ?? result
     }
 
     func dropStale(keeping sha256s: Set<String>) { kept = sha256s }

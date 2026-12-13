@@ -1,7 +1,4 @@
-// このファイルは analytics-gen.py が書き出しています。手で編集しないでください。
-// 元は analytics.yaml。**先にそちらを直してから生成する。**
-
-export const CATALOG_VERSION = 11 as const;
+export const CATALOG_VERSION = 12 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -265,6 +262,8 @@ export const EVENTS = {
       set_version: { type: "count", origin: "common" },
       trigger: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
       side: { type: "enum", origin: "common", values: CampaignSide, extensible: false },
+      propensity: { type: "number", origin: "common" },
+      policy_version: { type: "count", origin: "common" },
     },
   },
   campaign_skipped: {
@@ -403,6 +402,7 @@ export const EVENTS = {
       screen: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
       plan_selected: { type: "flag", origin: "common" },
       seconds: { type: "number", origin: "common" },
+      via: { type: "enum", origin: "common", optional: true, values: PaywallCloseVia, extensible: true },
     },
   },
   paywall_purchase_abandoned: {
@@ -453,7 +453,6 @@ export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
 export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
-/** 出来事ごとの `props` の型。生成した Swift は引数を全部埋めて送る（`?` の付いた任意の引数は、値が無ければ載らない）。 */
 export interface EventProps {
   first_open: { kind: FirstOpenKind };
   internal_device: Record<string, never>;
@@ -478,7 +477,7 @@ export interface EventProps {
   notice_opened: { notice: string; kind: NoticeKind; from: NoticeOpenSource };
   notice_link_tapped: { notice: string; kind: NoticeKind; link: NoticeLinkKind };
   experiment_exposed: { experiment: string; variant: string; layer: string; key: string; set_version: number; propensity: number; policy_version: number; assignment_source: AssignmentSource; surface: ExposureSurface };
-  campaign_eligible: { campaign: string; set_version: number; trigger: string; side: CampaignSide };
+  campaign_eligible: { campaign: string; set_version: number; trigger: string; side: CampaignSide; propensity: number; policy_version: number };
   campaign_skipped: { campaign: string; set_version: number; trigger: string; reason: CampaignSkipReason };
   campaign_rejected: { campaign: string; set_version: number; reason: CampaignRejectReason };
   campaigns_stale: { set_version: number; hours: number };
@@ -492,7 +491,7 @@ export interface EventProps {
   screen_action: { screen: string; action: string };
   screen_closed: { screen: string; seconds: number; how: RemoteScreenCloseHow };
   screen_failed: { screen: string; reason: RemoteScreenFailure };
-  paywall_declined: { placement: string; campaign?: string; screen?: string; plan_selected: boolean; seconds: number };
+  paywall_declined: { placement: string; campaign?: string; screen?: string; plan_selected: boolean; seconds: number; via?: PaywallCloseVia };
   paywall_purchase_abandoned: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   paywall_purchase_failed: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   sdk_start: { sdk: string; ms: number };

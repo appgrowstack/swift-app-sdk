@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 11
+      "version": 12
     }
   ],
   "events": [
@@ -991,6 +991,16 @@
           ],
           "extensible": false,
           "appValues": []
+        },
+        {
+          "key": "propensity",
+          "origin": "common",
+          "type": "number"
+        },
+        {
+          "key": "policy_version",
+          "origin": "common",
+          "type": "count"
         }
       ]
     },
@@ -1626,6 +1636,21 @@
           "key": "seconds",
           "origin": "common",
           "type": "number"
+        },
+        {
+          "key": "via",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "close_button",
+            "later",
+            "continue_free",
+            "auto",
+            "swipe_down"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
         }
       ]
     },

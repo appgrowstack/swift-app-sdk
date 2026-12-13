@@ -18,8 +18,10 @@ public protocol CampaignScreenPresenting: AnyObject {
     func dropStale(keeping sha256s: Set<String>)
     func prefetch(_ screens: [RemoteScreenSpec]) async
     var lastCloseHow: RemoteScreenCloseHow? { get }
+    var lastPaywallClose: CampaignPaywallClose? { get }
 }
 
 public extension CampaignScreenPresenting {
     var lastCloseHow: RemoteScreenCloseHow? { nil }
+    var lastPaywallClose: CampaignPaywallClose? { nil }
 }

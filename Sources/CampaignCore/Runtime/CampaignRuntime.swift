@@ -28,6 +28,8 @@ public final class CampaignRuntime {
         facts.onChange = { [weak self] in await self?.refreshVisible() }
     }
 
+    public static let paywallDeclinesFact = "paywall_declines"
+
     public func register(_ placement: String, source: String? = nil, tappedAt: ContinuousClock.Instant? = nil) async
         -> CampaignPlacementResult {
         await register(placement, source: source, signal: [:], tappedAt: tappedAt)
@@ -58,10 +60,17 @@ public final class CampaignRuntime {
             return .purchased
         case .closed:
             await engine.screenFinished(choice, closedBy: screens.lastCloseHow ?? .closeButton)
-            return .closed
+            guard let close = screens.lastPaywallClose else { return .closed }
+            return await paywallClosed(close, source: source) == .purchased ? .purchased : .closed
         case .skipped:
             return .skipped
         }
+    }
+
+    public func paywallClosed(_ close: CampaignPaywallClose, source: String? = nil) async -> CampaignPlacementResult {
+        guard let signal = await engine.paywallClosed(close),
+              !CampaignDeclineSignal.followUpPlacements.contains(close.placement) else { return .skipped }
+        return await register(signal.placement, source: source, signal: signal.props)
     }
 
     public func visible(_ placement: String, source: String? = nil) async {
@@ -112,6 +121,10 @@ public final class CampaignRuntime {
 
     private func request(_ choice: CampaignScreenChoice, source: String?, _ values: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
         guard let set = engine.set else { return nil }
+        var values = values
+        if choice.screen.facts.contains(Self.paywallDeclinesFact), values[Self.paywallDeclinesFact] == nil {
+            values[Self.paywallDeclinesFact] = .int(engine.paywallDeclines)
+        }
         return CampaignScreenMapping.request(choice, set: set, source: source, facts: values, personTier: pricing.personTier(),
                                              assignmentSource: pricing.assignmentSource, storefront: await storefront())
     }

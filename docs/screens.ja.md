@@ -65,6 +65,14 @@ TrialPanel(onTap: openPaywall)
 
 `CampaignRuntime` は、型 `screen` のキャンペーンをタップから記録まで1つで動かす。アプリが渡すのはプレースメントの名前・名前ごとのfacts・ホストだけ。factsを読み、端末の中で決め、Offeringを選び、ホストで画面を持って出し、`campaign_shown`・`campaign_presented`・画面の終わり方を記録する。
 
+ペイウォールを買わずに閉じたら、ランタイムが断った合図を送り、続きのプレースメントを自分で開く。
+`paywall_declined`（`placement`・`campaign`・`screen`・`plan_selected`・`seconds`・`via`）の後に `after_decline`、
+購入のシートを取り消していたら `paywall_purchase_abandoned`（`product`）の後に `after_abandon`、購入が失敗していたら
+`paywall_purchase_failed` の後に `after_fail`。合図の引数はキャンペーンの `signal_where` に渡る。続きで買えたら `register` は
+`purchased` を返す。アプリの組み込みのペイウォールは `runtime.paywallClosed(CampaignPaywallClose(…))` で閉じ方を渡すと、同じ事をする。
+続きのプレースメントからさらに続きは開かない。ランタイムは断った回数を端末で数え（`campaigns.paywallDeclines`）、
+画面の `facts` に `paywall_declines` があれば渡す。ページが `track("plan_selected")` を送ると、合図の `plan_selected` が入る。
+
 - **名前ごとのfacts。** `facts.provide(_:_:)` は端末のfactsを決めるたびに読む。`facts.provide(_:cached:)` は通信の要るfacts用で、`refresh()` と `facts.invalidate(_:)` の時に読み、タップの時は持っている値を読むだけ。`invalidate` は、見えているプレースメントの持っている画面にも新しい値を送る
 - **差し込み口。** `register(_:source:tappedAt:)` は `purchased`・`closed`・`skipped` で答える（キャンペーンが無い・holdout・その場に置く型・ページを開けない。アプリの画面を出す）。`source` はペイウォールを開いたきっかけ（カタログの `PaywallSource`）で、`paywall_*` の記録に全部入る。`tappedAt` はタップした時の `ContinuousClock.now` で、`campaign_presented` はここから各段階を数える
 - **見えている間に持つ。** `visible(_:source:)` は記録せずに下見して画面を持つ。`hidden(_:)` で、factsが変わった時に新しい値を送るのをやめる。`.remoteScreenVisible` と `RemoteScreenSlot` も同じ実行を通る

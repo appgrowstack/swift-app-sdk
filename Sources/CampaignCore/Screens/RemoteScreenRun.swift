@@ -105,6 +105,7 @@ public final class RemoteScreenRun {
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
     public var onGone: (() -> Void)?
+    public private(set) var paywallClose: CampaignPaywallClose?
     public var surface: (any RemoteScreenSurface)?
 
     public var isUsable: Bool {
@@ -216,6 +217,8 @@ public final class RemoteScreenRun {
         surface?.pause()
         held = []
         restored = false
+        paywallClose = nil
+        paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
         timings = RemoteScreenTimings(registeredAtMs: clock.nowMs())
         handle(machine.step(.reset(atMs: now)))
         armTimeout()
@@ -277,6 +280,10 @@ public final class RemoteScreenRun {
         return RemoteScreenEvent(name: event.name, props: props)
     }
 
+    static func isPlanSelection(_ event: RemoteScreenEvent) -> Bool {
+        event.name == "screen_action" && event.props["action"] == .string("plan_selected")
+    }
+
     public func markShown() {
         paywall.shown(at: Date(), nth: paywallCount).forEach(record)
     }
@@ -307,6 +314,7 @@ public final class RemoteScreenRun {
         if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
             timings.readyAtMs = clock.nowMs()
         }
+        if step.events.contains(where: Self.isPlanSelection) { paywall.selectedPlan() }
         if held != nil {
             held?.append(contentsOf: step.events)
         } else {
@@ -360,7 +368,9 @@ public final class RemoteScreenRun {
         case .fallback:
             resolve(.failed)
         case .close(let how):
-            paywall.closed(how, restored: restored, at: Date()).forEach(record)
+            let now = Date()
+            paywall.closed(how, restored: restored, at: now).forEach(record)
+            paywallClose = paywall.close(how, at: now)
             onEnd?(how)
         case .purchase, .restore:
             break

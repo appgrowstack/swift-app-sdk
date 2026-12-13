@@ -22,6 +22,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     public var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
     public private(set) var lastCloseHow: RemoteScreenCloseHow?
+    public private(set) var lastPaywallClose: CampaignPaywallClose?
 
     public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
@@ -181,6 +182,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         }
         presenting = run
         lastCloseHow = nil
+        lastPaywallClose = nil
         defer { presenting = nil }
         let controller = RemoteScreenViewController(run: run, webView: surface.webView, contentReady: run.isReady)
         let showing = RemoteScreenShowing(screen: screen, render: lent.render, miss: lent.miss, report: presented)
@@ -193,6 +195,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             showing.continuation = continuation
             run.onEnd = { [weak controller] how in
                 self.lastCloseHow = how
+                self.lastPaywallClose = run.paywallClose
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
                 guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
                     return showing.finish(result)

@@ -24,7 +24,7 @@ public final class AppGrowStack: Sendable {
         publicKey: String,
         server: AppGrowStackServer = .production,
         installID: String,
-        firstSeenAt: Date? = nil,
+        firstSeenAt: Date? = AppGrowStack.installedAt(),
         app: AppGrowStackApp,
         isInternalDevice: @escaping @Sendable () -> Bool = { false },
         storage: any AppGrowStackStorage = UserDefaultsAppGrowStackStorage(),
@@ -52,6 +52,22 @@ public final class AppGrowStack: Sendable {
         self.firstSeenAt = earliest
         let elapsed = ContinuousClock.now - started
         startMs = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+    }
+
+    public static let publicKeyInfoKey = "APPGROWSTACK_PUBLIC_KEY"
+
+    public static func publicKey(bundle: Bundle = .main) -> String? {
+        publicKey(raw: bundle.object(forInfoDictionaryKey: publicKeyInfoKey) as? String)
+    }
+
+    static func publicKey(raw: String?) -> String? {
+        let key = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.hasPrefix("pk_") ? key : nil
+    }
+
+    public static func installedAt(fileManager: FileManager = .default) -> Date? {
+        guard let library = fileManager.urls(for: .libraryDirectory, in: .userDomainMask).first else { return nil }
+        return (try? fileManager.attributesOfItem(atPath: library.path))?[.creationDate] as? Date
     }
 
     public var person: @Sendable () -> String {

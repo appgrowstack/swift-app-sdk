@@ -54,6 +54,7 @@ let package = Package(
         .library(name: "NoticesAppGrowStack", targets: ["NoticesAppGrowStack"]),
         .library(name: "PreviewAppGrowStack", targets: ["PreviewAppGrowStack"]),
         .library(name: "SessionsAppGrowStack", targets: ["SessionsAppGrowStack"]),
+        .library(name: "SetupAppGrowStack", targets: ["SetupAppGrowStack"]),
         .library(name: "SupportAppGrowStack", targets: ["SupportAppGrowStack"])
     ],
     dependencies: [
@@ -102,6 +103,10 @@ let package = Package(
         .target(name: "PreviewAppGrowStack", dependencies: ["AppEnvironment", "AppGrowStackCore", "PreviewCore", "CampaignCore", "CampaignWebKit"]),
         .target(name: "SessionsAppGrowStack", dependencies: ["AppGrowStackCore", "SessionsCore"]),
         .target(name: "SupportAppGrowStack", dependencies: ["AppGrowStackCore", "SupportCore"]),
+        .target(name: "SetupAppGrowStack", dependencies: [
+            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "LinksAppGrowStack", "SessionsAppGrowStack",
+            "SessionsCapture", "SessionsCore",
+        ]),
         .executableTarget(name: "SDKFlow", dependencies: [
             "AppEnvironment", "AppGrowStackCore", "CampaignCore", "ConfigCore", "ConfigTesting", "ConfigAppGrowStack", "SessionsCore", "SessionsTesting", "SessionsAppGrowStack"
         ]),
@@ -140,6 +145,9 @@ let package = Package(
         .testTarget(name: "NoticesAppGrowStackTests", dependencies: ["AppEnvironment", "NoticesAppGrowStack", "NoticesCore", "AppGrowStackCore"]),
         .testTarget(name: "PreviewAppGrowStackTests", dependencies: ["AppEnvironment", "PreviewAppGrowStack", "PreviewCore", "AppGrowStackCore", "CampaignCore", "CampaignTesting"]),
         .testTarget(name: "SessionsAppGrowStackTests", dependencies: ["AppEnvironment", "SessionsAppGrowStack", "AppGrowStackCore", "SessionsCore", "SessionsTesting"]),
-        .testTarget(name: "SupportAppGrowStackTests", dependencies: ["AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"])
+        .testTarget(name: "SupportAppGrowStackTests", dependencies: ["AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"]),
+        .testTarget(name: "SetupAppGrowStackTests", dependencies: [
+            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
+        ])
     ]
 )

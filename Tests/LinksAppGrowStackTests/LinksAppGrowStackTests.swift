@@ -24,9 +24,10 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 
 struct Offline: Error {}
 
-func stack(_ http: FakeHTTP) -> AppGrowStack {
+func stack(_ http: FakeHTTP, environment: AppEnvironment = AppEnvironment(reason: .appStore)) -> AppGrowStack {
     AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .staging, installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99",
-                 app: AppGrowStackApp(version: "3.3.0", build: "1", environment: AppEnvironment(reason: .appStore), lang: "ja"),
+                 firstSeenAt: Date(timeIntervalSince1970: 1_700_000_000),
+                 app: AppGrowStackApp(version: "3.3.0", build: "1", environment: environment, lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
 
@@ -68,5 +69,14 @@ struct LinksAppGrowStackTests {
         #expect(await reporter.reportIfNeeded() == nil)
         #expect(await reporter.reportIfNeeded()?.matchedBy == .organic)
         #expect(http.requests.count == 2)
+    }
+
+    @Test @MainActor func theReporterIsMadeOnlyOutsideTheSandbox() {
+        let defaults = UserDefaults(suiteName: "links-appgrowstack-tests-\(UUID().uuidString)")!
+        let storage = UserDefaultsAttributionStorage(defaults: defaults)
+        #expect(stack(FakeHTTP([]), environment: AppEnvironment(reason: .testFlight)).attributionReporter(storage: storage) == nil)
+        #expect(stack(FakeHTTP([]), environment: AppEnvironment(reason: .simulator)).attributionReporter(storage: storage) == nil)
+        #expect(stack(FakeHTTP([])).attributionReporter(storage: storage)?.isFirstLaunch == true)
+        #expect(storage.firstOpenAt == 1_700_000_000_000)
     }
 }

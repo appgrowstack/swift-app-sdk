@@ -12,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.20.4")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.21.0")
 ```
 
 ```swift
@@ -37,7 +37,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 | Notices | `NoticesCore`, `NoticesSwiftUI` | [docs/notices.md](docs/notices.md) |
 | Launch order | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
 | Build environment | `AppEnvironment` | [docs/environment.md](docs/environment.md) |
-| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
+| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
 
 ## Requirements
 

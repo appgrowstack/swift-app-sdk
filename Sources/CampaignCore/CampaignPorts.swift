@@ -9,10 +9,11 @@ public struct CampaignStoredState: Sendable, Equatable, Codable {
     public var staleReportedVersion: Int?
     public var lastAppVersion: String?
     public var sides: [String: CampaignSide]
+    public var paywallDeclines: Int
 
     public init(fetchedAt: Date? = nil, etag: String? = nil, firstSeenAt: Date, history: CampaignHistory = .init(),
                 reportedRejections: Set<String> = [], staleReportedVersion: Int? = nil,
-                lastAppVersion: String? = nil, sides: [String: CampaignSide] = [:]) {
+                lastAppVersion: String? = nil, sides: [String: CampaignSide] = [:], paywallDeclines: Int = 0) {
         self.fetchedAt = fetchedAt
         self.etag = etag
         self.firstSeenAt = firstSeenAt
@@ -21,10 +22,11 @@ public struct CampaignStoredState: Sendable, Equatable, Codable {
         self.staleReportedVersion = staleReportedVersion
         self.lastAppVersion = lastAppVersion
         self.sides = sides
+        self.paywallDeclines = paywallDeclines
     }
 
     enum CodingKeys: String, CodingKey {
-        case fetchedAt, etag, firstSeenAt, history, reportedRejections, staleReportedVersion, lastAppVersion, sides
+        case fetchedAt, etag, firstSeenAt, history, reportedRejections, staleReportedVersion, lastAppVersion, sides, paywallDeclines
     }
 
     public init(from decoder: Decoder) throws {
@@ -37,6 +39,7 @@ public struct CampaignStoredState: Sendable, Equatable, Codable {
         staleReportedVersion = try container.decodeIfPresent(Int.self, forKey: .staleReportedVersion)
         lastAppVersion = try container.decodeIfPresent(String.self, forKey: .lastAppVersion)
         sides = try container.decodeIfPresent([String: CampaignSide].self, forKey: .sides) ?? [:]
+        paywallDeclines = try container.decodeIfPresent(Int.self, forKey: .paywallDeclines) ?? 0
     }
 }
 

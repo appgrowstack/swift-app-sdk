@@ -1,26 +1,8 @@
-# 共通カタログ（common）。どのアプリにもある起動・ペイウォール・評価・お知らせの出来事。
-# アプリのカタログは `include: common` でこれを取り込み、`extend:` で enum の値と引数を足す。
-# 名前・引数・値を変えるときは、受ける側（集計の SQL）も同じ変更で直す。catalogVersion を上げる。
-#
-# 決まり:
-# - `extensible: true` の enum は、アプリが値を足してよい（共通の値は消せない）。
-#   共通の enum はどれも足せる。FirstOpenKind に足した値は FirstLaunch.recordLaunch(sendingTo:…, kind:) で送る
-#   （受ける側は `fresh` だけを新規と読むので、足した値で新規の数は変わらない）
-# - bucket の引数は、アプリが `extend:` の `labels:` で帯の名前を決められる（edges は変えられない）
-# - 引数はアプリが足してよい（共通の引数は消せない・型は変えられない）
-# - `optional: true` の引数は値が無いことがある。生成物は Optional で、nil なら props に載らない
-# - 時刻・人・アプリのバージョンなどは封筒（Envelope）が持つ。出来事の引数に入れない
-# - `sent_by: package` の出来事は AnalyticsCore が自分で送る（FirstLaunch・AnalyticsInternalDevice）。
-#   `sent_by: sdk` の出来事はキャンペーンの SDK（swift-app-campaign・kotlin-app-campaign）が作ってアプリの計測に渡し、
-#   アプリはそのまま流す（campaign_*・screen_*・sdk_start・app_updated・link_opened）。どちらもアプリの生成物の Swift には出さず、--json と --ts にだけ載る
-# - キャンペーンの出来事の enum は SDK が値を決めるので extensible にしない
-
-version: 11
+version: 12
 name: common
 dialect: envelope
 
 events:
-  # ---- 起動 ----
   - name: first_open
     kind: outcome
     dedup: install
@@ -121,7 +103,6 @@ events:
         type: token
         pattern: "[a-z0-9_]{1,40}"
 
-  # ---- ペイウォール（1回の表示を pw_id で束ねる） ----
   - name: paywall_shown
     kind: impression
     dedup: always
@@ -240,8 +221,6 @@ events:
     kind: outcome
     dedup: always
     description: ペイウォールを閉じた
-    # 購入の失敗は result に持たない。失敗はシートの中の出来事で、ペイウォールはそのまま開いている。
-    # 失敗は paywall_purchase_result(result=failed) で数え、その後に閉じたら dismissed になる
     parameters:
       source: { type: enum, type_name: PaywallSource, extensible: true, values: [onboarding, settings, limit] }
       pw_id: { type: token, pattern: "[a-f0-9]{8}" }
@@ -295,7 +274,6 @@ events:
         extensible: true
         values: [restored, nothing_to_restore, failed]
 
-  # ---- 評価とお知らせ ----
   - name: review_requested
     kind: outcome
     dedup: always
@@ -308,8 +286,6 @@ events:
         extensible: true
         values: [after_notice]
 
-  # ---- お知らせ（お知らせの SDK が作ってアプリの計測に渡す） ----
-  # 形は約束の schema/notices/events.schema.json を正とする
   - name: notice_shown
     kind: impression
     dedup: always
@@ -368,7 +344,6 @@ events:
         type_name: NoticeLinkKind
         values: [route, url]
 
-  # ---- 出し分けと実験（ConfigCore と AppGrowStackCore が作ってアプリの計測に渡す） ----
   - name: experiment_exposed
     kind: impression
     dedup: always
@@ -415,8 +390,6 @@ events:
         values: [param, screen, price]
         description: param = アプリの文言・色・画面・screen = リモート画面とキャンペーン・price = 値段の段階を出したペイウォール
 
-  # ---- アプリの中のキャンペーン（swift-app-campaign・kotlin-app-campaign が作ってアプリの計測に渡す） ----
-  # 形は約束の schema/inapp/events.schema.json と schema/links/link.schema.json を正とする。値は型のまま送る（set_version・hours は数）
   - name: campaign_eligible
     kind: outcome
     dedup: always
@@ -441,6 +414,12 @@ events:
         type_name: CampaignSide
         values: [treatment, holdout]
         description: treatment = 出す側・holdout = 比べるために出さない側（人の id で決まり、端末に残す）
+      propensity:
+        type: number
+        description: その側を選んだ確率（小数6桁）。作り手の端末は出す側が 1
+      policy_version:
+        type: count
+        description: 判定に使った組のバージョン
 
   - name: campaign_skipped
     kind: outcome
@@ -686,7 +665,6 @@ events:
         type_name: CampaignActionResult
         values: [completed, failed, cancelled]
 
-  # ---- リモート画面と SDK の起動（画面の SDK が作ってアプリの計測に渡す） ----
 
   - name: screen_shown
     kind: impression
@@ -832,6 +810,13 @@ events:
       seconds:
         type: number
         description: 出してから閉じるまでの秒
+      via:
+        type: enum
+        type_name: PaywallCloseVia
+        extensible: true
+        values: [close_button, later, continue_free, auto, swipe_down]
+        optional: true
+        description: どう閉じたか。アプリの組み込みのペイウォールで、アプリが渡さなかったときは無い
 
   - name: paywall_purchase_abandoned
     kind: outcome

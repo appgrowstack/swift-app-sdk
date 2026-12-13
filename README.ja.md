@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.20.4")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.21.0")
 ```
 
 ```swift
@@ -37,7 +37,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | お知らせ | `NoticesCore`・`NoticesSwiftUI` | [docs/notices.ja.md](docs/notices.ja.md) |
 | 起動の順番 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
 | ビルドの環境 | `AppEnvironment` | [docs/environment.ja.md](docs/environment.ja.md) |
-| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
+| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
 
 ## 動く環境
 

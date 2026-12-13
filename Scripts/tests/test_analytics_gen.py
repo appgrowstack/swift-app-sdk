@@ -1,10 +1,3 @@
-"""analytics-gen.py の検査と JSON の出力。
-
-    python3 -m unittest discover -s Scripts/tests
-
-`swift test` からも回る（Tests/AnalyticsBatchSinkTests/GeneratorTests.swift）。
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -275,7 +268,6 @@ class JsonCatalog(unittest.TestCase):
         self.assertEqual(event["parameters"][3], {"key": "items", "origin": "app", "type": "count"})
 
     def test_bucket_labels_follow_swift(self):
-        # AnalyticsValue.bucket(_:edges:) の例と同じ: 0 → "0", 3 → "1_5", 99 → "16_plus"
         self.assertEqual(gen.bucket_labels([1, 6, 16]), ["0", "1_5", "6_15", "16_plus"])
         self.assertEqual(gen.bucket_labels([]), ["0"])
 
@@ -338,9 +330,6 @@ class AuditScopeTests(unittest.TestCase):
             self.assertEqual(gen.audit(schema, [Path(directory)]), [])
 
 
-
-# ---------------------------------------------------------------- YAML の読み方
-
 class YamlFlowStyle(unittest.TestCase):
 
     def test_reads_flow_mapping_with_nested_sequence(self):
@@ -384,8 +373,6 @@ class YamlFlowStyle(unittest.TestCase):
                 gen.parse_yaml(text)
 
 
-# ---------------------------------------------------------------- include と extend
-
 COMMON = ROOT / "Schema" / "common" / "common.yaml"
 
 
@@ -416,7 +403,7 @@ class IncludeCommon(unittest.TestCase):
                 kind: outcome
                 dedup: always
         """)
-        self.assertEqual(schema.includes, [("common", 11)])
+        self.assertEqual(schema.includes, [("common", 12)])
         self.assertEqual(schema.events[0].name, "first_open")
         self.assertEqual(schema.events[-1].name, "entry_saved")
         self.assertEqual(schema.events[-1].origin, "app")
@@ -512,7 +499,6 @@ class IncludeCommon(unittest.TestCase):
         """)
         first_open = next(e for e in json.loads(gen.render_json(schema))["events"] if e["name"] == "first_open")
         self.assertEqual(first_open["parameters"][0]["values"], ["fresh", "upgraded", "existing"])
-        # パッケージが送る出来事なので、足しても Swift の型には出ない
         self.assertNotIn("FirstOpenKind", gen.render(schema))
 
     def test_extend_can_name_the_bands_of_a_common_bucket(self):
@@ -648,7 +634,7 @@ class IncludeCommon(unittest.TestCase):
                     values: [home]
         """)
         document = json.loads(gen.render_json(schema))
-        self.assertEqual(document["includes"], [{"name": "common", "version": 11}])
+        self.assertEqual(document["includes"], [{"name": "common", "version": 12}])
         viewed = next(e for e in document["events"] if e["name"] == "screen_viewed")
         self.assertEqual((viewed["origin"], viewed["sentBy"]), ("common", "app"))
         screen = viewed["parameters"][0]
@@ -672,7 +658,7 @@ class TypeScriptOutput(unittest.TestCase):
         """)
         ts = gen.render_ts(schema)
         self.assertIn("export const CATALOG_VERSION = 2 as const;", ts)
-        self.assertIn('export const INCLUDES = [{ name: "common", version: 11 }] as const;', ts)
+        self.assertIn('export const INCLUDES = [{ name: "common", version: 12 }] as const;', ts)
         self.assertIn('export const PaywallSource = ["onboarding", "settings", "limit"] as const;', ts)
         self.assertIn("export type PaywallSource = (typeof PaywallSource)[number];", ts)
         self.assertIn('entry_saved: { words: "0" | "1_49" | "50_plus"; pinned: boolean };', ts)
@@ -710,7 +696,6 @@ class CheckedInOutputs(unittest.TestCase):
         self.assertEqual(gen.render(schema), swift.read_text(encoding="utf-8"))
 
     def test_package_sent_events_match_core(self):
-        """AnalyticsCore が自分で送る出来事（CommonEvent）は、common.yaml と同じ名前・引数・値で書く。"""
         source = (ROOT / "Sources" / "AnalyticsCore" / "CommonEvent.swift").read_text(encoding="utf-8")
         schema = gen.load(COMMON)
         for event in (e for e in schema.events if e.sent_by == "package"):
@@ -743,7 +728,6 @@ class AuditWithCommon(unittest.TestCase):
             """), encoding="utf-8")
             problems = gen.audit(schema, [Path(directory)])
             notes = gen.unfired_common(schema, [Path(directory)])
-        # 共通の値（settings）を直書きしても、アプリが足した値（home）を直書きする理由にはならない
         self.assertEqual(problems, [])
         self.assertIn("paywall_shown", notes)
         self.assertNotIn("screen_viewed", notes)
@@ -835,13 +819,11 @@ class OptionalParameters(unittest.TestCase):
         self.assertIn("optional に書けるのは true だけ", str(caught.exception))
 
 
-class SwiftDescriptions(unittest.TestCase):
+class SwiftComments(unittest.TestCase):
 
-    def test_descriptions_never_reach_swift(self):
-        body = """\
+    def test_generated_swift_has_no_comments(self):
+        swift = gen.render(load("""\
             dialect: envelope
-            swift:
-              descriptions: {flag}
             events:
               - name: a_done
                 kind: outcome
@@ -849,13 +831,23 @@ class SwiftDescriptions(unittest.TestCase):
                 description: 説明の文
                 trigger: 押したとき
                 parameters:
-                  via: {{ type: enum, values: [x], description: 値の説明 }}
-        """
-        self.assertNotIn("説明の文", gen.render(load(body.format(flag="true"))))
-        swift = gen.render(load(body.format(flag="false")))
-        for text in ("説明の文", "押したとき", "値の説明"):
+                  via: { type: enum, values: [x], description: 値の説明 }
+        """))
+        for text in ("説明の文", "押したとき", "値の説明", "//"):
             self.assertNotIn(text, swift)
-        self.assertNotIn("//", swift)
+
+    def test_unknown_swift_key_is_rejected(self):
+        with self.assertRaises(gen.SchemaError) as caught:
+            load("""\
+                dialect: envelope
+                swift:
+                  descriptions: true
+                events:
+                  - name: a_done
+                    kind: outcome
+                    dedup: always
+            """)
+        self.assertIn("知らないキー descriptions", str(caught.exception))
 
 
 def write_sources(directory: str, text: str, name: str = "Sites.swift") -> list[Path]:
@@ -1044,7 +1036,6 @@ class BucketLabels(unittest.TestCase):
 class ExtensibleCommonEnums(unittest.TestCase):
 
     def test_every_common_enum_is_extensible(self):
-        """アプリが撃つ共通の出来事の enum はどれも足せる。SDK が作る出来事（sent_by: sdk）の値は SDK が決めるので閉じる。アプリの出来事と同じ型（PlanPeriod）はアプリが値を足すので開く。"""
         events = gen.load(COMMON).events
         app_enums = {
             p.swift_type_name for e in events if e.sent_by != "sdk" for p in e.parameters if p.type == "enum"
@@ -1075,7 +1066,6 @@ class ExtensibleCommonEnums(unittest.TestCase):
 
 
 class ExtendByCommonTypeName(unittest.TestCase):
-    """`extend:` で足す引数が共通の enum を型の名前だけで使う。"""
 
     def plan(self, spec: str):
         schema = app("""\
@@ -1106,7 +1096,6 @@ class ExtendByCommonTypeName(unittest.TestCase):
 
 
 class AuditMappingSwitch(unittest.TestCase):
-    """アプリの値を計測の値に変換する switch が返す値を、撃っている値として数える。"""
 
     def schema(self):
         return app("""\
@@ -1150,7 +1139,6 @@ class AuditMappingSwitch(unittest.TestCase):
 
 
 class AuditTypedValues(unittest.TestCase):
-    """出来事の式の外で、型の付いた所に書いた値を撃っている値として数える（ここいいねで読み違えた形）。"""
 
     def schema(self):
         return app("""\
@@ -1262,7 +1250,6 @@ class AuditTypedValues(unittest.TestCase):
         ])
 
     def test_a_switch_into_a_typed_tuple_counts(self):
-        """読書メモリーの `OnboardingMilestone.event`。タプルの型に T がある変数へ switch の式で入れる。"""
         wired = self.WIRED.replace("noteArea(.sync)", "").replace("let inviteArea: AppEvent.Area = .invite", "")
         problems = self.problems(wired + """
             var event: AppEvent {
@@ -1287,7 +1274,6 @@ class AuditTypedValues(unittest.TestCase):
         self.assertEqual(problems, ["Area.sync を撃っている場所が無い（error_shown.area のどれからも）"])
 
     def test_a_default_argument_counts(self):
-        """読書メモリーの `BookSearchView.init(registrationSource: … = .search)`。省いて呼べば既定値が渡る。"""
         wired = self.WIRED.replace("noteArea(.sync)", "")
         problems = self.problems(wired + """
             struct Search: View {
@@ -1303,7 +1289,6 @@ class AuditTypedValues(unittest.TestCase):
 
 
 class AuditSameNamedModifier(unittest.TestCase):
-    """出来事と同じ名前の View の modifier は、出来事を作る所ではない。渡した値は数える。"""
 
     def schema(self):
         return app("""\

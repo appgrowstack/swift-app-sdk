@@ -103,6 +103,15 @@ TrialPanel(onTap: openPaywall)
 the facts by name and the host. It reads the facts, decides on the device, picks the Offering, holds and shows the
 screen through the host, and records `campaign_shown`, `campaign_presented` and how the screen ended.
 
+When a paywall closes without a purchase, the runtime sends the decline signal and opens the follow-up placement
+itself: `paywall_declined` (`placement`, `campaign`, `screen`, `plan_selected`, `seconds`, `via`) then `after_decline`;
+`paywall_purchase_abandoned` (`product`) then `after_abandon` when the purchase sheet was cancelled; `paywall_purchase_failed`
+then `after_fail` when the purchase failed. The signal's props go to the campaign's `signal_where`. `register` returns
+`purchased` when the follow-up sold. Your own paywall reports its close with `runtime.paywallClosed(CampaignPaywallClose(…))`,
+which does the same. A follow-up placement never opens another one. The runtime counts the declines on the device
+(`campaigns.paywallDeclines`) and gives them to a screen that lists the fact `paywall_declines`. A page can send
+`track("plan_selected")` so the signal carries `plan_selected`.
+
 - **Facts by name.** `facts.provide(_:_:)` reads a device fact at each decision. `facts.provide(_:cached:)` is for
   a fact that needs the network: it is read by `refresh()` and `facts.invalidate(_:)`, and the tap only reads the
   kept value. `invalidate` also pushes new values to the screens held for visible placements

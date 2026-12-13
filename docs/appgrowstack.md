@@ -12,6 +12,11 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 - **One value to connect.** `AppGrowStack` takes the public key, the environment and the install id
   once. Every connector reads them from it, so no feature is handed a key or a URL
 - **One connector per feature.** Add the connector product of each feature you use, next to the feature's own products
+- **One setup for the usual wiring.** `AppGrowStackSetup` (`SetupAppGrowStack`) makes the stack from the public key in
+  `Info.plist` (`APPGROWSTACK_PUBLIC_KEY`, ignored unless it starts with `pk_`), the session record and its recording, and the
+  attribution reporter (not on sandbox builds). Its `tap` passes the app's events to the campaigns, `stack.activity` and the
+  session record. `campaignRecord(_:)` and `remoteScreenRecord(_:)` turn the SDK's events into `AnalyticsEvent`s and remember the
+  campaigns shown in `stack.activity`. `start()` starts the recording and the attribution once
 - **Shared context.** The install id is lowercased in one place, the first-seen date is the earliest
   one known (kept in `UserDefaults` by default), and recent events and campaigns shown are kept in
   `stack.activity` for the support connector
@@ -47,8 +52,9 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
-| `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`) |
+| `AppGrowStackCore` | none | `AppGrowStack` (its `firstSeenAt` defaults to `AppGrowStack.installedAt()`, the creation date of the app's Library folder), `AppGrowStack.publicKey(bundle:)`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
+| `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`). `stack.attributionReporter()`: the `AttributionReporter` with the stack's install id, version and `firstSeenAt`, or `nil` on sandbox builds |
+| `SetupAppGrowStack` | Analytics, campaigns, links, session records | `AppGrowStackSetup`: the stack, the session record, the recording and the attribution reporter in one value. `AppGrowStackEventTap`, `CampaignAnalyticsEvent` and `RemoteScreenAnalyticsEvent` |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
 | `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `RemoteConfigValues.current`. `stack.campaignRuntime(campaigns:host:assignment:facts:storefront:)`: the `CampaignRuntime` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.campaignPricing(assignment:storefront:)`: that pricing alone. `stack.remoteScreenHost(…)` and `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
@@ -59,23 +65,29 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 ## Quick Start
 
 ```swift
-import AppGrowStackCore
-import AppLinks
-import LinksAppGrowStack
+import AnalyticsCore
+import CampaignCore
+import SetupAppGrowStack
 
-let stack = AppGrowStack(
-    publicKey: "pk_…",
-    server: .production,
+@MainActor let setup = AppGrowStackSetup(
     installID: installID,                 // the id your analytics uses for this install
-    app: .current()
+    uid: { auth.uid },
+    noCaptureScreens: ["support"]
 )
+let stack = setup.stack                   // nil when Info.plist has no APPGROWSTACK_PUBLIC_KEY
 
-@MainActor let attribution = AttributionReporter(
-    installID: stack.installID,
-    appVersion: stack.app.version,
-    resolver: stack.attributionResolver(),
-    firstOpenAt: stack.firstSeenAt
+let analytics = MultiplexAnalytics([sink, setup.tap])
+let campaigns = CampaignEngine(
+    fetcher: fetcher,
+    context: campaignContext,
+    person: { installID },
+    placements: [],
+    record: setup.campaignRecord(analytics.track)
 )
+setup.connect(campaigns)
+setup.start()                             // recording and attribution, once
+setup.noteOpenedURL(url)                  // every URL the app opens
+Task { await setup.refresh() }
 ```
 
 ### Other connectors

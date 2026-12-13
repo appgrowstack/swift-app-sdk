@@ -24,6 +24,8 @@ public struct RemoteScreenPaywallRecorder: Sendable {
     private var shownAt: Date?
     private var purchaseTappedAt: Date?
     private var lastProduct: String?
+    private var lastPurchase: RemoteScreenPurchaseResult?
+    private var planSelected = false
 
     public init(plan: RemoteScreenPlan, paywallID: String = String(format: "%08x", UInt32.random(in: .min ... .max))) {
         self.plan = plan
@@ -53,8 +55,13 @@ public struct RemoteScreenPaywallRecorder: Sendable {
         return event("paywall_purchase_tapped", [("product", .string(product.plan)), ("open_s", .int(seconds(since: shownAt, now: now)))])
     }
 
-    public func purchaseResult(_ product: RemoteScreenProduct, _ result: RemoteScreenPurchaseResult, at now: Date) -> [RemoteScreenEvent] {
-        event("paywall_purchase_result", [("product", .string(product.plan)), ("result", .string(result.rawValue)),
+    public mutating func selectedPlan() {
+        planSelected = true
+    }
+
+    public mutating func purchaseResult(_ product: RemoteScreenProduct, _ result: RemoteScreenPurchaseResult, at now: Date) -> [RemoteScreenEvent] {
+        lastPurchase = result
+        return event("paywall_purchase_result", [("product", .string(product.plan)), ("result", .string(result.rawValue)),
                                           ("sheet_s", .int(seconds(since: purchaseTappedAt, now: now)))])
     }
 
@@ -67,14 +74,30 @@ public struct RemoteScreenPaywallRecorder: Sendable {
         guard shownAt != nil else { return [] }
         let open = seconds(since: shownAt, now: now)
         let result = how == .purchased ? (restored ? "restored" : "purchased") : "dismissed"
-        let via: String = switch how {
-        case .closeButton: "close_button"
-        case .swipe: "swipe_down"
-        case .action: "continue_free"
-        case .purchased: "auto"
-        }
-        var extra: [(String, ScreenJSON)] = [("result", .string(result)), ("via", .string(via)), ("open_s", .int(open))]
+        var extra: [(String, ScreenJSON)] = [("result", .string(result)), ("via", .string(Self.via(how).rawValue)), ("open_s", .int(open))]
         if how == .purchased, let lastProduct { extra.append(("product", .string(lastProduct))) }
         return event("paywall_closed", extra)
+    }
+
+    public func close(_ how: RemoteScreenCloseHow, at now: Date) -> CampaignPaywallClose? {
+        guard isPaywall, let shownAt else { return nil }
+        let outcome: CampaignPaywallOutcome = switch (how, lastPurchase, lastProduct) {
+        case (.purchased, _, _): .purchased
+        case (_, .pending?, _): .pending
+        case (_, .cancelled?, let plan?): .abandoned(plan: plan)
+        case (_, .failed?, let plan?): .failed(plan: plan)
+        default: .declined
+        }
+        return CampaignPaywallClose(placement: plan.placement, campaign: plan.campaign, screen: plan.screen, outcome: outcome,
+                                    seconds: max(0, now.timeIntervalSince(shownAt)), planSelected: planSelected, via: Self.via(how))
+    }
+
+    static func via(_ how: RemoteScreenCloseHow) -> CampaignPaywallVia {
+        switch how {
+        case .closeButton: .closeButton
+        case .swipe: .swipeDown
+        case .action: .continueFree
+        case .purchased: .auto
+        }
     }
 }

@@ -1,14 +1,9 @@
-#
-# `dialect: first_party` は、受け口の列に収まる形だけを通す（次元 4・数 1・token 2・値 64 字）。
-# `--json` で、受け口が照らし合わせに使う JSON も書き出す。
-
 version: 1
 dialect: first_party
 
 swift:
   event_type: TripEvent
   property_type: TripUserProperty
-  module: TripEvents
   swiftui: false
 
 events:
@@ -60,7 +55,7 @@ events:
     parameters:
       result:
         type: enum
-        type_name: AnswerResult     # 出来事ごとに値が違う `result` は型名を分ける
+        type_name: AnswerResult
         values: [completed, failed, interrupted]
       seconds_to_first_reply:
         type: number

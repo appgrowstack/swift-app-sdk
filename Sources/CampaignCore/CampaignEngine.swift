@@ -348,6 +348,19 @@ public final class CampaignEngine: CampaignEventObserving {
         await storage.saveState(state)
     }
 
+    public func paywallClosed(_ close: CampaignPaywallClose) async -> CampaignDeclineSignal? {
+        guard let signal = close.signal else { return nil }
+        await prepare()
+        record(signal.event)
+        guard var state else { return signal }
+        state.paywallDeclines += 1
+        self.state = state
+        await storage.saveState(state)
+        return signal
+    }
+
+    public var paywallDeclines: Int { state?.paywallDeclines ?? 0 }
+
     private func makeInput(set: CampaignSet, state: CampaignStoredState, now: Date, event: CampaignObservedEvent,
                            internalDevice: Bool, launchEvents: [CampaignObservedEvent]) -> CampaignDecisionInput {
         CampaignDecisionInput(

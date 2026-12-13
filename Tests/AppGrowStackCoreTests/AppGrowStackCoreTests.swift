@@ -1,5 +1,5 @@
 import AppEnvironment
-import AppGrowStackCore
+@testable import AppGrowStackCore
 import Foundation
 import Testing
 
@@ -113,6 +113,19 @@ struct AppGrowStackTests {
 
         let ignored = stack(firstSeenAt: Date(timeIntervalSince1970: 1_750_000_000), storage: storage)
         #expect(ignored.firstSeenAt == Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    @Test func thePublicKeyIsReadOnlyWhenItLooksLikeOne() {
+        #expect(AppGrowStack.publicKey(raw: " pk_KUdMabcdefghijklmnopqrst\n") == "pk_KUdMabcdefghijklmnopqrst")
+        #expect(AppGrowStack.publicKey(raw: "$(APPGROWSTACK_PUBLIC_KEY)") == nil)
+        #expect(AppGrowStack.publicKey(raw: "") == nil)
+        #expect(AppGrowStack.publicKey(raw: nil) == nil)
+        #expect(AppGrowStack.publicKey(bundle: Bundle(for: FakeHTTP.self)) == nil)
+    }
+
+    @Test func installedAtIsNotInTheFuture() {
+        guard let installed = AppGrowStack.installedAt() else { return }
+        #expect(installed <= Date())
     }
 
     @Test func versionIsCutToThreeParts() {

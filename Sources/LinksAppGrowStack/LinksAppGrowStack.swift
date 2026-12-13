@@ -29,4 +29,12 @@ extension AppGrowStack {
     public func attributionResolver() -> AppGrowStackAttributionResolver {
         AppGrowStackAttributionResolver(stack: self)
     }
+
+    @MainActor
+    public func attributionReporter(storage: any AttributionStorage = UserDefaultsAttributionStorage(),
+                                    appleAds: any AppleAdsTokenSource = AdServicesTokenSource()) -> AttributionReporter? {
+        guard !app.environment.isSandbox else { return nil }
+        return AttributionReporter(installID: installID, appVersion: app.version, resolver: attributionResolver(), storage: storage,
+                                   appleAds: appleAds, firstOpenAt: firstSeenAt)
+    }
 }
