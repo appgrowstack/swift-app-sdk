@@ -49,6 +49,22 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   holdout or nothing; report `screenShown(_:)` (which exposes the key) and `screenFinished(_:purchased:)`.
   The set's `screens` and `pricing.tiers` are read as `CampaignSet.screens` and `priceTiers`.
   `CampaignRuntime` does all of this from the tap ([Screens](screens.md#campaign-runtime))
+- **Screens after an event.** A `screen` campaign whose `placements` is `["on_event"]` has `triggers` and is decided
+  with the events, in the set's order, together with `review_ask` and `survey`; one campaign wins per event. A trigger
+  can count (`"count": { "within_days": 7, "eq": 3 }`, this event included) and wait (`delay_seconds`, up to 30). An
+  audience can read `event_count` and `days_since_event`. The engine keeps the counts on the device, per event and
+  `where`, for 90 days; a count the device cannot know yet skips the campaign as `count_not_ready`, reported once per
+  campaign. During the delay, a new `screen_viewed` screen or going to the background drops it as `moved_on`. The
+  chosen screen goes to `presentScreen`, which `CampaignRuntime` sets
+- **Visits.** The engine sends `session_started` (`cold`, `session_number`, `minutes_since_last`) at launch and when the
+  app comes back after 30 minutes or more in the background; on iOS it watches the app itself, elsewhere call
+  `enteredBackground()` and `enteredForeground()`. A trigger can name `session_started`. A new visit starts
+  `max_per_session` again
+- **Product limits.** The set's `policy` has `max_per_session`, `max_per_day` and `min_minutes_between` (10 by default,
+  measured from `CampaignHistory.lastPopupAt`). They hold back what the SDK opens: campaigns decided from events and
+  the placements after a declined paywall. Placements the person opens are not held back, but a full screen, sheet,
+  modal or paywall they show sets the time `min_minutes_between` counts from; the offer after a declined paywall
+  counts from the popup before that paywall
 - **Signed sets.** With `publicKeys:` (Ed25519, two at most), a set whose `signature` does not match is
   not used and `campaign_rejected(_set, bad_signature)` is recorded
 - **Fails closed.** A launch waits for its first fetch before deciding; offline, the set on hand is

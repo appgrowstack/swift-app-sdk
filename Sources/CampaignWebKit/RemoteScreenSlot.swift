@@ -90,7 +90,7 @@ final class RemoteScreenInline {
 extension RemoteScreenHost {
     func inline(_ placement: String, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
                 width: Double) async -> RemoteScreenInline? {
-        guard let resolver = inlineResolver, var request = await resolver(placement, facts), request.screen.kind.isInline else { return nil }
+        guard let resolver = inlineResolver, var request = await resolver(placement, facts), request.screen.isInline else { return nil }
         request.inlineHeight = range
         guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound), fetchesMissing: true),
               let surface = run.surface as? RemoteScreenWebSurface else { return nil }

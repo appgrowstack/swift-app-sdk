@@ -8,10 +8,14 @@ import UIKit
 @MainActor
 public final class RemoteScreenHost: CampaignScreenPresenting {
     public static let notReadyWaitMs = 300
+    public static let overlayHeight: ClosedRange<Double> = 56...160
+    public static let overlayDismissSeconds = 6
+    static let overlayMargin: CGFloat = 12
 
     public let opener: RemoteScreenOpener
     private var spares = RemoteScreenSpares<RemoteScreenWebParts>()
     private var presenting: RemoteScreenRun?
+    private var overlay: RemoteScreenRun?
     private var held = RemoteScreenHeld<RemoteScreenRun>()
     private var building: [RemoteScreenHeldKey: Task<Void, Never>] = [:]
     private var memoryWarnings: (any NSObjectProtocol)?
@@ -163,6 +167,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
 
     public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil,
                         presented: @escaping @MainActor (RemoteScreenPresented) -> Void = { _ in }) async -> RemoteScreenResult {
+        if request.screen.isOverlay { return await presentOverlay(request, registeredAtMs: registeredAtMs, presented: presented) }
         guard presenting == nil, !request.screen.kind.isInline else { return .skipped }
         #if canImport(UIKit)
         let clock = opener.clock
@@ -247,7 +252,99 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         #endif
     }
 
+    private func presentOverlay(_ request: RemoteScreenRequest, registeredAtMs: Int?,
+                                presented: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> RemoteScreenResult {
+        #if canImport(UIKit)
+        guard overlay == nil else { return .skipped }
+        let clock = opener.clock
+        let registered = registeredAtMs ?? clock.nowMs()
+        guard let window = Self.keyWindow() else {
+            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: .notPrepared, fallbackReason: .noPresenter))
+            return .skipped
+        }
+        let range = Self.overlayHeight
+        var request = request
+        request.inlineHeight = range
+        let width = window.bounds.width - 2 * Self.overlayMargin
+        guard let run = await open(request, registeredAtMs: registered, size: CGSize(width: width, height: range.upperBound),
+                                   recordsFailures: true),
+              let surface = run.surface as? RemoteScreenWebSurface else {
+            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: .notPrepared, fallbackReason: .failed))
+            return .skipped
+        }
+        overlay = run
+        lastCloseHow = nil
+        lastPaywallClose = nil
+        let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
+        let webView = surface.webView
+        webView.fitsContent()
+        let banner = UIView()
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.layer.cornerRadius = 16
+        banner.clipsToBounds = true
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        banner.addSubview(webView)
+        window.addSubview(banner)
+        let height = banner.heightAnchor.constraint(equalToConstant: clamp(surface.contentHeight ?? run.readyHeight))
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: banner.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: banner.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: banner.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: banner.trailingAnchor),
+            banner.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor, constant: 8),
+            banner.leadingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.leadingAnchor, constant: Self.overlayMargin),
+            banner.trailingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.trailingAnchor, constant: -Self.overlayMargin),
+            height,
+        ])
+        surface.onContentHeight = { height.constant = clamp($0) }
+        window.layoutIfNeeded()
+        let hidden = CGAffineTransform(translationX: 0, y: -(banner.frame.maxY + 24))
+        banner.transform = hidden
+        let presentAtMs = clock.nowMs()
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) { banner.transform = .identity }
+        run.markShown()
+        onShown?(run.request)
+        presented(RemoteScreenPresented(screen: run.request.screen.id, render: .opened, miss: .notPrepared, readyAtMs: presentAtMs,
+                                        presentAtMs: presentAtMs, presentedAtMs: presentAtMs))
+        let seconds = request.screen.dismissAfterSeconds ?? Self.overlayDismissSeconds
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<RemoteScreenResult, Never>) in
+            let ending = RemoteScreenOverlayEnding(continuation)
+            let hide = { (result: RemoteScreenResult) in
+                guard !ending.hiding else { return }
+                ending.hiding = true
+                UIView.animate(withDuration: 0.25, animations: { banner.transform = hidden }, completion: { _ in
+                    banner.removeFromSuperview()
+                    ending.finish(result)
+                })
+            }
+            run.onEnd = { how in
+                self.lastCloseHow = how
+                self.lastPaywallClose = run.paywallClose
+                hide(how == .purchased ? .purchased : .closed)
+            }
+            run.onGone = { hide(.skipped) }
+            Task { @MainActor in
+                await clock.sleep(ms: seconds * 1000)
+                hide(.skipped)
+            }
+        }
+        run.onEnd = nil
+        run.onGone = nil
+        surface.onContentHeight = nil
+        run.tearDown()
+        overlay = nil
+        return result
+        #else
+        return .skipped
+        #endif
+    }
+
     #if canImport(UIKit)
+    static func keyWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+    }
+
     static func presentedSize() -> CGSize {
         topViewController()?.view.window?.bounds.size ?? UIScreen.main.bounds.size
     }
@@ -264,9 +361,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
-        var top = window?.rootViewController
+        var top = keyWindow()?.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
         return top
     }
@@ -321,5 +416,20 @@ final class RemoteScreenShowing {
         reported = true
         report(RemoteScreenPresented(screen: screen, render: render, miss: miss, readyAtMs: readyAtMs, presentAtMs: presentAtMs,
                                      presentedAtMs: presentedAtMs))
+    }
+}
+
+@MainActor
+final class RemoteScreenOverlayEnding {
+    private var continuation: CheckedContinuation<RemoteScreenResult, Never>?
+    var hiding = false
+
+    init(_ continuation: CheckedContinuation<RemoteScreenResult, Never>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ result: RemoteScreenResult) {
+        continuation?.resume(returning: result)
+        continuation = nil
     }
 }

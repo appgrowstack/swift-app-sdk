@@ -17,8 +17,9 @@ public final class CampaignRuntime {
         self.facts = facts
         self.pricing = pricing
         screens.onShown = { [weak self] request in self?.shown(request) }
+        engine.presentScreen = { [weak self] choice in _ = await self?.present(choice) }
         screens.inlineResolver = { [weak self] placement, facts in
-            guard let resolved = await self?.resolve(placement, source: nil, facts), resolved.request.screen.kind.isInline else { return nil }
+            guard let resolved = await self?.resolve(placement, source: nil, facts), resolved.request.screen.isInline else { return nil }
             return resolved.request
         }
         screens.visibleResolver = { [weak self] placement, source, facts in
@@ -43,17 +44,32 @@ public final class CampaignRuntime {
         let sinceTapMs = Self.milliseconds(tappedAt.map { ContinuousClock.now - $0 } ?? .zero)
         let values = facts.values
         let factsMs = clock.nowMs() - registeredAtMs
-        guard let (choice, request) = await resolve(placement, source: source, values, signal: signal), !request.screen.kind.isInline else {
+        guard let (choice, request) = await resolve(placement, source: source, values, signal: signal), !request.screen.isInline else {
             return .skipped
         }
         let decidedAtMs = clock.nowMs()
         if tappedAt == nil { await screens.hold(request) }
+        return await present(choice, request, source: source, registeredAtMs: registeredAtMs, sinceTapMs: sinceTapMs, factsMs: factsMs,
+                             decidedAtMs: decidedAtMs)
+    }
+
+    @discardableResult
+    public func present(_ choice: CampaignScreenChoice) async -> CampaignPlacementResult {
+        let registeredAtMs = screens.clock.nowMs()
+        guard let request = await request(choice, source: nil, facts.values), !request.screen.isInline else { return .skipped }
+        choices[Self.key(choice.placement, choice.campaign)] = choice
+        return await present(choice, request, source: nil, registeredAtMs: registeredAtMs, sinceTapMs: 0, factsMs: nil,
+                             decidedAtMs: registeredAtMs)
+    }
+
+    private func present(_ choice: CampaignScreenChoice, _ request: RemoteScreenRequest, source: String?, registeredAtMs: Int,
+                         sinceTapMs: Int, factsMs: Int?, decidedAtMs: Int) async -> CampaignPlacementResult {
         let tappedAtMs = registeredAtMs - sinceTapMs
         let result = await screens.present(request, registeredAtMs: registeredAtMs) { [engine] presented in
             engine.screenPresented(choice, CampaignScreenMapping.presented(presented, sinceTapMs: sinceTapMs, factsMs: factsMs,
                                                                            tappedAtMs: tappedAtMs, decidedAtMs: decidedAtMs))
         }
-        choices[Self.key(placement, choice.campaign)] = nil
+        choices[Self.key(choice.placement, choice.campaign)] = nil
         switch result {
         case .purchased:
             await engine.screenFinished(choice, closedBy: .purchased)
@@ -162,7 +178,8 @@ public enum CampaignScreenMapping {
         return RemoteScreenSpec(id: screen.id, sha256: screen.sha256, kind: kind, minHost: screen.minHost.map { [CampaignSDK.platform: $0] } ?? [:],
                                 fallback: fallback, facts: screen.facts, swipeToClose: screen.swipe,
                                 presentation: RemoteScreenPresentation(rawValue: screen.presentation) ?? .full, bytes: screen.bytes,
-                                scriptSHA256: screen.scriptSHA256, close: screen.close.flatMap(RemoteScreenClose.init(rawValue:)))
+                                scriptSHA256: screen.scriptSHA256, close: screen.close.flatMap(RemoteScreenClose.init(rawValue:)),
+                                dismissAfterSeconds: screen.dismissAfterSeconds)
     }
 
     public static func specs(_ set: CampaignSet) -> [String: RemoteScreenSpec] {

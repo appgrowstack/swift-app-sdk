@@ -26,6 +26,9 @@ struct SharedCasesTests {
         if let values = expect["values"] {
             #expect(result.values == values, "values")
         }
+        if let screen = expect["screen"] {
+            #expect(result.screen.map(JSONValue.string) ?? .null == screen, "screen")
+        }
         #expect(JSONValue.object(result.outcomes.mapValues(JSONValue.string)) == expect["outcomes"], "outcomes")
         let expectedRecords = (expect["records"]?.array ?? []).map(Self.canonical).sorted()
         #expect(result.records.map(Self.canonical).sorted() == expectedRecords, "records")
@@ -38,6 +41,7 @@ struct SharedCasesTests {
         var show: String?
         var trigger: String?
         var values: JSONValue = .null
+        var screen: String?
         var outcomes: [String: String] = [:]
         var records: [JSONValue] = []
         var serverFactsRead: [String] = []
@@ -111,6 +115,12 @@ struct SharedCasesTests {
         result.records += decision.records.map(event)
         var shown = decision.shown
 
+        if json["delay"]?.object?["moved_on"]?.bool == true, let selection = shown, selection.delaySeconds > 0 {
+            shown = nil
+            result.outcomes[selection.campaign.id] = CampaignOutcome.movedOn.code
+            result.records.append(event(.skipped(selection.campaign.id, version: set.version, trigger: selection.trigger, reason: .movedOn)))
+        }
+
         if let wait = json["wait"]?.object, let selection = shown {
             let busy = try need(wait["busy_seconds"]?.int)
             if busy > selection.waitSeconds {
@@ -120,7 +130,7 @@ struct SharedCasesTests {
                                                      trigger: selection.trigger, reason: .busy)))
             } else {
                 var later = input
-                later.now = input.now.addingTimeInterval(Double(busy))
+                later.now = input.now.addingTimeInterval(Double(selection.delaySeconds + busy))
                 if let raw = wait["set"], !raw.isNull {
                     guard case .loaded(let newer, _) = CampaignSetLoader.load(try JSONEncoder().encode(raw), registry: registry)
                     else { throw Missing() }
@@ -141,6 +151,7 @@ struct SharedCasesTests {
 
         result.show = shown?.campaign.id
         result.trigger = shown?.trigger
+        result.screen = shown?.screen?.id
         if let values = shown?.values {
             result.values = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(values))
         }
@@ -163,7 +174,9 @@ struct SharedCasesTests {
                     dismissedAt: try optionalDate(record["dismissed_at"]),
                     actionCompletedAt: try optionalDate(record["action_completed_at"])
                 )
-            }
+            },
+            lastPopupAt: try optionalDate(json["last_popup_at"]),
+            counts: try json["counts"].map { try readCounts(need($0.object)) }
         )
         let launchEvents = try (json["launch_events"]?.array ?? []).map { item in
             let object = try need(item.object)
@@ -171,6 +184,18 @@ struct SharedCasesTests {
                                          props: (object["props"]?.object ?? [:]).compactMapValues(\.scalar))
         }
         return (history, try need(json["session_shown"]?.int), launchEvents)
+    }
+
+    static func readCounts(_ json: [String: JSONValue]) throws -> CampaignCounts {
+        let keys = try need(json["keys"]?.array).map { item -> CampaignCounts.Entry in
+            let key = try need(item.object)
+            let startedAt = try date(key["started_at"])
+            return CampaignCounts.Entry(event: try need(key["event"]?.string), whereJSON: key["where"] ?? .null, startedAt: startedAt,
+                                        lastAt: try optionalDate(key["last_at"]), total: try need(key["total"]?.int),
+                                        days: try need(key["days"]?.object).compactMapValues(\.int), seenAt: startedAt)
+        }
+        return CampaignCounts(firstSeenAt: try date(json["first_seen_at"]), keys: keys,
+                              notReadyReported: (json["not_ready_reported"]?.array ?? []).compactMap(\.string))
     }
 
     static func need<T>(_ value: T?) throws -> T {

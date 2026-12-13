@@ -1,4 +1,4 @@
 public enum NoticesSDK {
     public static let name = "swift-app-notices"
-    public static let version = "0.21.1"
+    public static let version = "0.22.0"
 }

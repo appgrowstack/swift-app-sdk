@@ -52,6 +52,9 @@ view that feels native: the close button, the presentation, the purchase sheet a
   (`RemoteScreenFallbackReason`: `not_ready`, `failed` or `no_presenter`) and when the screen was ready, the sheet
   started and the sheet was up. With `CampaignRuntime` it becomes `campaign_presented`
 - **Inline slots.** `RemoteScreenSlot` takes no height until a card or banner is ready
+- **Banners over the app.** A banner with `presentation: "overlay"` slides in at the top of the window without
+  blocking the screen under it and closes itself after `dismiss.after_seconds` (3 to 10, 6 by default). A tap runs
+  the banner's own `action`. `RemoteScreenSpec.isOverlay` tells it apart from an inline banner (`isInline`)
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
 ## Quick Start
@@ -115,6 +118,9 @@ which does the same. A follow-up placement never opens another one. The runtime 
 - **Facts by name.** `facts.provide(_:_:)` reads a device fact at each decision. `facts.provide(_:cached:)` is for
   a fact that needs the network: it is read by `refresh()` and `facts.invalidate(_:)`, and the tap only reads the
   kept value. `invalidate` also pushes new values to the screens held for visible placements
+- **Screens after an event.** The runtime sets `engine.presentScreen`, so a screen chosen from an event opens at
+  `on_event` through the same host; `present(_:)` shows a `CampaignScreenChoice` the same way. With no bundle on the
+  device it records `screen_failed(bundle_missing)` and shows nothing, since `on_event` has no screen of the app
 - **Placements.** `register(_:source:tappedAt:)` answers `purchased`, `closed` or `skipped` (no campaign, a
   holdout, an inline kind, or a page that could not open; show your own screen). `source` is what opened the
   paywall (the catalog's `PaywallSource`) and goes into every `paywall_*` record. `tappedAt` is

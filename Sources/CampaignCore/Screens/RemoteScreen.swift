@@ -15,6 +15,7 @@ public enum RemoteScreenKind: String, Sendable, Hashable, CaseIterable {
 public enum RemoteScreenPresentation: String, Sendable, Hashable, CaseIterable {
     case full
     case sheet
+    case overlay
 }
 
 public enum RemoteScreenClose: String, Sendable, Hashable, CaseIterable {
@@ -70,11 +71,12 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public let bytes: Int?
     public let scriptSHA256: String?
     public let close: RemoteScreenClose?
+    public let dismissAfterSeconds: Int?
 
     public init(id: String, sha256: String, kind: RemoteScreenKind, minHost: [String: String] = [:],
                 fallback: RemoteScreenFallback = .app, facts: [String] = [], swipeToClose: Bool = true,
                 presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil,
-                close: RemoteScreenClose? = nil) {
+                close: RemoteScreenClose? = nil, dismissAfterSeconds: Int? = nil) {
         self.id = id
         self.sha256 = sha256.lowercased()
         self.kind = kind
@@ -86,6 +88,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.bytes = bytes
         self.scriptSHA256 = scriptSHA256
         self.close = close
+        self.dismissAfterSeconds = dismissAfterSeconds
     }
 
     public init?(id: String, json: ScreenJSON) {
@@ -103,8 +106,13 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
                   swipeToClose: object["dismiss"]?.object?["swipe"]?.bool ?? true,
                   presentation: object["presentation"]?.string.flatMap(RemoteScreenPresentation.init(rawValue:)) ?? .full,
                   bytes: object["bytes"]?.int, scriptSHA256: script,
-                  close: object["close"]?.string.flatMap(RemoteScreenClose.init(rawValue:)))
+                  close: object["close"]?.string.flatMap(RemoteScreenClose.init(rawValue:)),
+                  dismissAfterSeconds: object["dismiss"]?.object?["after_seconds"]?.int)
     }
+
+    public var isOverlay: Bool { kind == .banner && presentation == .overlay }
+
+    public var isInline: Bool { kind.isInline && !isOverlay }
 
     public var presentsAsSheet: Bool {
         kind == .sheet || (kind.requiresCloseButton && presentation == .sheet)

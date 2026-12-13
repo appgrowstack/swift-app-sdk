@@ -98,9 +98,11 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
     public let bytes: Int?
     public let scriptSHA256: String?
     public let close: String?
+    public let dismissAfterSeconds: Int?
 
     public init(id: String, sha256: String, kind: String, minHost: String? = nil, fallback: String = "app", facts: [String] = [],
-                swipe: Bool = true, presentation: String = "full", bytes: Int? = nil, scriptSHA256: String? = nil, close: String? = nil) {
+                swipe: Bool = true, presentation: String = "full", bytes: Int? = nil, scriptSHA256: String? = nil, close: String? = nil,
+                dismissAfterSeconds: Int? = nil) {
         self.id = id
         self.sha256 = sha256
         self.kind = kind
@@ -112,6 +114,15 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
         self.bytes = bytes
         self.scriptSHA256 = scriptSHA256
         self.close = close
+        self.dismissAfterSeconds = dismissAfterSeconds
+    }
+
+    public var isPopup: Bool {
+        switch kind {
+        case "card": false
+        case "banner": presentation == "overlay"
+        default: true
+        }
     }
 }
 
@@ -132,6 +143,25 @@ struct CampaignTrigger: Sendable, Equatable {
     let event: String
     let condition: CampaignCondition?
     let waitSeconds: Int
+    var whereJSON: JSONValue = .null
+    var count: CampaignTriggerCount? = nil
+    var delaySeconds: Int = 0
+}
+
+struct CampaignTriggerCount: Sendable, Equatable {
+    enum Op: String, Sendable, CaseIterable { case eq, gte, lte }
+
+    let op: Op
+    let value: Int
+    let withinDays: Int?
+
+    func passes(_ got: Int) -> Bool {
+        switch op {
+        case .eq: got == value
+        case .gte: got >= value
+        case .lte: got <= value
+        }
+    }
 }
 
 struct CampaignLimits: Sendable, Equatable {
@@ -157,12 +187,15 @@ enum CampaignTap: Sendable, Equatable {
 public struct CampaignPolicy: Sendable, Equatable {
     public var maxPerSession: Int
     public var maxPerDay: Int
+    public var minMinutesBetween: Int
     public var cacheHours: Double
     public var globalHoldout: Bool
 
-    public init(maxPerSession: Int = 1, maxPerDay: Int = 1, cacheHours: Double = 72, globalHoldout: Bool = false) {
+    public init(maxPerSession: Int = 1, maxPerDay: Int = 1, minMinutesBetween: Int = 10, cacheHours: Double = 72,
+                globalHoldout: Bool = false) {
         self.maxPerSession = maxPerSession
         self.maxPerDay = maxPerDay
+        self.minMinutesBetween = minMinutesBetween
         self.cacheHours = cacheHours
         self.globalHoldout = globalHoldout
     }

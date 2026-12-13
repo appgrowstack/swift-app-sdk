@@ -5,6 +5,7 @@ indirect enum CampaignCondition: Sendable, Equatable {
     case any([CampaignCondition])
     case leaf(Subject, Operator)
     case segment(String, not: Bool)
+    case count(CampaignCountCondition)
 
     enum Subject: Sendable, Equatable {
         case prop(String)
@@ -22,6 +23,7 @@ indirect enum CampaignCondition: Sendable, Equatable {
     }
 
     static let maxDepth = 3
+    static let maxCountDays = 90
     static let operatorNames: Set<String> = ["eq", "ne", "in", "not_in", "gte", "lte", "exists"]
 
     enum SubjectKind { case prop, fact }
@@ -43,6 +45,9 @@ indirect enum CampaignCondition: Sendable, Equatable {
             guard object.count == 2, let not = object["not"]?.bool else { throw .invalid }
             return .segment(id, not: not)
         }
+        if kind == .fact, let measure = CampaignCountCondition.Measure.allCases.first(where: { object[$0.rawValue] != nil }) {
+            return try parseCount(object, measure: measure, registry: registry)
+        }
         let subjectKey = kind == .prop ? "prop" : "fact"
         guard object.count == 2, let name = object[subjectKey]?.string,
               let (opName, opValue) = object.first(where: { $0.key != subjectKey }) else { throw .invalid }
@@ -55,6 +60,26 @@ indirect enum CampaignCondition: Sendable, Equatable {
             subject = .prop(name)
         }
         return .leaf(subject, try parseOperator(opName, opValue))
+    }
+
+    private static func parseCount(_ object: [String: JSONValue], measure: CampaignCountCondition.Measure,
+                                   registry: CampaignRegistry) throws(CampaignRejection) -> CampaignCondition {
+        guard object.count == 2, let spec = object[measure.rawValue]?.object,
+              let (opName, opValue) = object.first(where: { $0.key != measure.rawValue }) else { throw .invalid }
+        guard measure.operators.contains(opName) else { throw operatorNames.contains(opName) ? .invalid : .init(.unknownOperator) }
+        guard spec.keys.allSatisfy(measure.specKeys.contains), let event = spec["event"]?.string, !event.isEmpty else { throw .invalid }
+        var withinDays: Int?
+        if let raw = spec["within_days"] {
+            guard let days = raw.int, (1...maxCountDays).contains(days) else { throw .invalid }
+            withinDays = days
+        }
+        let whereJSON = spec["where"] ?? .null
+        let condition = whereJSON.isNull ? nil : try parse(whereJSON, subject: .prop, registry: registry)
+        if opName != "exists" {
+            guard let value = opValue.int, value >= 0 else { throw .invalid }
+        }
+        return .count(CampaignCountCondition(measure: measure, key: CampaignCountKey(event: event, whereJSON: whereJSON),
+                                             condition: condition, withinDays: withinDays, op: try parseOperator(opName, opValue)))
     }
 
     private static func parseOperator(_ name: String, _ value: JSONValue) throws(CampaignRejection) -> Operator {
@@ -80,9 +105,49 @@ indirect enum CampaignCondition: Sendable, Equatable {
         switch self {
         case .all(let children), .any(let children): children.flatMap(\.facts)
         case .leaf(.fact(let name), _): [name]
+        case .leaf, .segment, .count: []
+        }
+    }
+
+    var countConditions: [CampaignCountCondition] {
+        switch self {
+        case .all(let children), .any(let children): children.flatMap(\.countConditions)
+        case .count(let condition): [condition]
         case .leaf, .segment: []
         }
     }
+}
+
+struct CampaignCountKey: Sendable, Hashable {
+    let event: String
+    let whereJSON: JSONValue
+}
+
+struct CampaignCountCondition: Sendable, Equatable {
+    enum Measure: String, Sendable, CaseIterable {
+        case eventCount = "event_count"
+        case daysSinceEvent = "days_since_event"
+
+        var operators: Set<String> {
+            switch self {
+            case .eventCount: ["eq", "ne", "gte", "lte"]
+            case .daysSinceEvent: ["eq", "gte", "lte", "exists"]
+            }
+        }
+
+        var specKeys: Set<String> {
+            switch self {
+            case .eventCount: ["event", "where", "within_days"]
+            case .daysSinceEvent: ["event", "where"]
+            }
+        }
+    }
+
+    let measure: Measure
+    let key: CampaignCountKey
+    let condition: CampaignCondition?
+    let withinDays: Int?
+    let op: CampaignCondition.Operator
 }
 
 struct CampaignRejection: Error, Equatable {

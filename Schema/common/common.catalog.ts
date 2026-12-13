@@ -1,4 +1,4 @@
-export const CATALOG_VERSION = 12 as const;
+export const CATALOG_VERSION = 13 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -47,7 +47,7 @@ export const ExposureSurface = ["param", "screen", "price"] as const;
 export type ExposureSurface = (typeof ExposureSurface)[number];
 export const CampaignSide = ["treatment", "holdout"] as const;
 export type CampaignSide = (typeof CampaignSide)[number];
-export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn"] as const;
+export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn", "count_not_ready", "moved_on", "screen_missing"] as const;
 export type CampaignSkipReason = (typeof CampaignSkipReason)[number];
 export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid", "unknown_placement", "unknown_action", "unknown_asset", "unknown_fact", "unknown_operator", "unknown_target", "missing_value", "unknown_value", "type_mismatch"] as const;
 export type CampaignRejectReason = (typeof CampaignRejectReason)[number];
@@ -82,6 +82,14 @@ export const EVENTS = {
   internal_device: {
     kind: "outcome", dedup: "install", origin: "common", sentBy: "package",
     parameters: {},
+  },
+  session_started: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      cold: { type: "flag", origin: "common" },
+      session_number: { type: "count", origin: "common" },
+      minutes_since_last: { type: "count", origin: "common", optional: true },
+    },
   },
   screen_viewed: {
     kind: "screen", dedup: "always", origin: "common", sentBy: "app",
@@ -450,12 +458,13 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
   first_open: { kind: FirstOpenKind };
   internal_device: Record<string, never>;
+  session_started: { cold: boolean; session_number: number; minutes_since_last?: number };
   screen_viewed: { screen: ScreenName };
   tapped: { target: TapTarget; screen: ScreenName };
   onboarding_step: { step: OnboardingStep; index: number };

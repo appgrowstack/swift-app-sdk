@@ -3,6 +3,10 @@ import Foundation
 
 package enum CampaignSetLoader {
     public static let schemaVersion = 1
+    static let maxDelaySeconds = 30
+    static let maxScreenTriggers = 10
+    static let overlayDismissSeconds = 3...10
+    static let defaultOverlayDismissSeconds = 6
 
     public struct Rejection: Sendable, Equatable {
         public let campaign: String
@@ -70,13 +74,19 @@ package enum CampaignSetLoader {
             guard fallback == "app" || isName(fallback) else { continue }
             let facts = entry["facts"]?.array?.compactMap(\.string) ?? []
             let swipe = entry["dismiss"]?.object?["swipe"]?.bool ?? true
-            let presentation = entry["presentation"]?.string == "sheet" ? "sheet" : "full"
+            let overlay = kind == "banner" && entry["presentation"]?.string == "overlay"
+            let presentation = overlay ? "overlay" : entry["presentation"]?.string == "sheet" ? "sheet" : "full"
+            let dismissAfter = overlay
+                ? entry["dismiss"]?.object?["after_seconds"]?.int.flatMap { overlayDismissSeconds.contains($0) ? $0 : nil }
+                    ?? defaultOverlayDismissSeconds
+                : nil
             let script = entry["script_sha256"]?.string.flatMap { text in
                 text.count == 44 && text.hasSuffix("=") && Data(base64Encoded: text)?.count == 32 ? text : nil
             }
             let close = entry["close"]?.string.flatMap { ["start", "end"].contains($0) ? $0 : nil }
             screens[id] = CampaignScreen(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback, facts: facts, swipe: swipe,
-                                         presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script, close: close)
+                                         presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script, close: close,
+                                         dismissAfterSeconds: dismissAfter)
         }
         return screens
     }
@@ -141,6 +151,7 @@ package enum CampaignSetLoader {
         return CampaignPolicy(
             maxPerSession: object["max_per_session"]?.int.flatMap { $0 >= 1 ? $0 : nil } ?? defaults.maxPerSession,
             maxPerDay: object["max_per_day"]?.int.flatMap { $0 >= 1 ? $0 : nil } ?? defaults.maxPerDay,
+            minMinutesBetween: object["min_minutes_between"]?.int.flatMap { $0 >= 0 ? $0 : nil } ?? defaults.minMinutesBetween,
             cacheHours: object["cache_hours"]?.number.flatMap { $0 > 0 ? $0 : nil } ?? defaults.cacheHours,
             globalHoldout: object["global_holdout"]?.bool ?? false
         )
@@ -250,12 +261,20 @@ package enum CampaignSetLoader {
             ? CampaignLimits(maxShown: .max, maxPerAppVersion: nil, minHoursBetween: 0, afterDismissDays: 0, afterActionDays: 0,
                              notAfterInLaunch: [])
             : try limitsOf(object["limits"], registry: registry)
+        var triggers: [CampaignTrigger] = []
+        if placements.contains(CampaignRules.onEvent) || object["triggers"] != nil {
+            guard placements == [CampaignRules.onEvent], let items = object["triggers"]?.array, items.count <= maxScreenTriggers,
+                  appVersion != nil, object["limits"].map({ !$0.isNull }) == true, object["priority"]?.int != nil else { throw .invalid }
+            _ = try timestamp(object, "starts_at")
+            _ = try timestamp(object, "ends_at")
+            triggers = try triggersOf(object["triggers"], registry: registry)
+        }
         return Campaign(
             id: id, type: .screen, title: object["title"]?.string ?? "", priority: priority, placement: "", status: status,
             platforms: platforms, appVersion: appVersion, channels: try channelsOf(object["channels"]),
             startsAt: object["starts_at"] == nil ? nil : try timestamp(object, "starts_at"),
             endsAt: object["ends_at"] == nil ? nil : try timestamp(object, "ends_at"),
-            triggers: [], audience: audience, limits: limits, layer: layer, holdout: holdout, values: [:], textKey: nil,
+            triggers: triggers, audience: audience, limits: limits, layer: layer, holdout: holdout, values: [:], textKey: nil,
             onTap: .none, placements: placements, screen: screen, signalWhere: signalWhere
         )
     }
@@ -291,11 +310,32 @@ package enum CampaignSetLoader {
                   let event = object["event"]?.string, !event.isEmpty,
                   let wait = object["wait_seconds"]?.int, (0...600).contains(wait),
                   let whereValue = object["where"] else { throw .invalid }
+            var delay = 0
+            if let raw = object["delay_seconds"] {
+                guard let seconds = raw.int, (0...maxDelaySeconds).contains(seconds) else { throw .invalid }
+                delay = seconds
+            }
             let condition = whereValue.isNull
                 ? nil : try CampaignCondition.parse(whereValue, subject: .prop, registry: registry)
-            triggers.append(CampaignTrigger(id: id, event: event, condition: condition, waitSeconds: wait))
+            triggers.append(CampaignTrigger(id: id, event: event, condition: condition, waitSeconds: wait, whereJSON: whereValue,
+                                            count: try triggerCountOf(object["count"]), delaySeconds: delay))
         }
         return triggers
+    }
+
+    private static func triggerCountOf(_ json: JSONValue?) throws(CampaignRejection) -> CampaignTriggerCount? {
+        guard let json else { return nil }
+        guard let object = json.object else { throw .invalid }
+        let ops = CampaignTriggerCount.Op.allCases.filter { object[$0.rawValue] != nil }
+        guard ops.count == 1, let op = ops.first,
+              object.keys.allSatisfy({ $0 == op.rawValue || $0 == "within_days" }),
+              let value = object[op.rawValue]?.int, value >= 1 else { throw .invalid }
+        var withinDays: Int?
+        if let raw = object["within_days"] {
+            guard let days = raw.int, (1...CampaignCondition.maxCountDays).contains(days) else { throw .invalid }
+            withinDays = days
+        }
+        return CampaignTriggerCount(op: op, value: value, withinDays: withinDays)
     }
 
     private static func audienceOf(_ json: JSONValue?, registry: CampaignRegistry) throws(CampaignRejection) -> CampaignCondition? {

@@ -1,6 +1,6 @@
 import Foundation
 
-enum JSONValue: Sendable, Equatable, Codable {
+enum JSONValue: Sendable, Hashable, Codable {
     case null
     case bool(Bool)
     case int(Int)

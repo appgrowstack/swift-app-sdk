@@ -75,10 +75,15 @@ public struct CampaignRecord: Sendable, Equatable, Codable {
 public struct CampaignHistory: Sendable, Equatable, Codable {
     public var shownAt: [Date]
     public var campaigns: [String: CampaignRecord]
+    public var lastPopupAt: Date?
+    public var counts: CampaignCounts?
 
-    public init(shownAt: [Date] = [], campaigns: [String: CampaignRecord] = [:]) {
+    public init(shownAt: [Date] = [], campaigns: [String: CampaignRecord] = [:], lastPopupAt: Date? = nil,
+                counts: CampaignCounts? = nil) {
         self.shownAt = shownAt
         self.campaigns = campaigns
+        self.lastPopupAt = lastPopupAt
+        self.counts = counts
     }
 }
 
@@ -123,7 +128,7 @@ public struct CampaignEvent: Sendable, Equatable {
 
     static func presented(_ choice: CampaignScreenChoice, _ presented: CampaignScreenPresented) -> Self {
         var parameters: [String: CampaignValue] = [
-            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
+            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.trigger),
             "placement": .string(choice.placement), "screen": .string(presented.screen), "render": .string(presented.render.rawValue),
             "miss": .string(presented.miss.rawValue), "register_ms": .int(presented.registerMs), "decide_ms": .int(presented.decideMs),
         ]
@@ -203,6 +208,9 @@ public enum CampaignSkipReason: String, Sendable, Error, CaseIterable {
     case imageNotReady = "image_not_ready"
     case factUnavailable = "fact_unavailable"
     case withdrawn
+    case countNotReady = "count_not_ready"
+    case movedOn = "moved_on"
+    case screenMissing = "screen_missing"
 }
 
 public enum CampaignDismissal: String, Sendable {

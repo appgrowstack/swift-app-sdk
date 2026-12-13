@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 @Observable
@@ -11,6 +14,11 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored public let registry: CampaignRegistry
     @ObservationIgnored public private(set) var set: CampaignSet?
     @ObservationIgnored public var preview: CampaignPreview = .none
+    @ObservationIgnored public var presentScreen: (@MainActor (CampaignScreenChoice) async -> Void)?
+
+    public nonisolated static let sessionStarted = "session_started"
+    public nonisolated static let screenViewed = "screen_viewed"
+    public nonisolated static let sessionGapSeconds: TimeInterval = 30 * 60
 
     @ObservationIgnored private let fetcher: any CampaignSetFetching
     @ObservationIgnored private let storage: any CampaignStorage
@@ -40,6 +48,11 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored private var pendingUpdate: CampaignObservedEvent?
     @ObservationIgnored private var launchEvents: [CampaignObservedEvent] = []
     @ObservationIgnored private var lastLoad: LoadReport?
+    @ObservationIgnored private var currentScreen: String?
+    @ObservationIgnored private var screenChanges = 0
+    @ObservationIgnored private var backgroundings = 0
+    @ObservationIgnored private var popupBeforeLast: Date?
+    @ObservationIgnored private var showingScreen = false
 
     private struct LoadReport: Equatable {
         let version: Int
@@ -98,6 +111,15 @@ public final class CampaignEngine: CampaignEventObserving {
             facts: Dictionary(facts.map { ($0.name, .init(type: $0.type, source: $0.source)) }, uniquingKeysWith: { _, last in last }),
             assets: assets
         )
+        #if canImport(UIKit)
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.enteredBackground() }
+        }
+        _ = center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.enteredForeground() }
+        }
+        #endif
     }
 
     public nonisolated static let bundleTexts: @Sendable (String) -> String? = { key in
@@ -203,8 +225,11 @@ public final class CampaignEngine: CampaignEventObserving {
                     "from_version": .string(last), "to_version": .string(current),
                 ])
             }
-            self.state = start.state
-            await storage.saveState(start.state)
+            var state = start.state
+            let session = Self.beginSession(&state, cold: true, now: clock.now)
+            self.state = state
+            await storage.saveState(state)
+            record(session)
             if let set { await imageCache.prefetch(set) }
         }
         preparing = task
@@ -218,6 +243,10 @@ public final class CampaignEngine: CampaignEventObserving {
 
     public func receive(_ event: CampaignObservedEvent) async {
         guard Self.accepts(event.name) else { return }
+        if event.name == Self.screenViewed, case .string(let screen)? = event.props["screen"], screen != currentScreen {
+            currentScreen = screen
+            screenChanges += 1
+        }
         let earlier = launchEvents
         if set.map({ CampaignRules.remembersInLaunch($0, event) }) ?? true { launchEvents.append(event) }
         await prepare()
@@ -241,15 +270,20 @@ public final class CampaignEngine: CampaignEventObserving {
             return try? await fact.read()
         }
 
-        await absorb(decision.records, eligible: decision.eligible, set: set, now: now, internalDevice: internalDevice)
+        await absorb(decision.records, eligible: decision.eligible, set: set, now: now, internalDevice: internalDevice,
+                     counted: event, notReady: decision.notReadyReported)
 
         guard let selection = decision.shown else { return }
         await waitAndShow(selection, event: event)
     }
 
     private func absorb(_ records: [CampaignEvent], eligible: [CampaignDecision.Eligible], set: CampaignSet, now: Date,
-                        internalDevice: Bool) async {
+                        internalDevice: Bool, counted: CampaignObservedEvent? = nil, notReady: [String] = []) async {
         guard var state = self.state else { return }
+        if let counted {
+            state.history.counts = CampaignCounts.updated(state.history.counts, set: set, registry: registry, event: counted, now: now,
+                                                          firstSeenAt: state.firstSeenAt, timeZone: context.timeZone, reported: notReady)
+        }
         for event in records {
             if event.name == "campaigns_stale" {
                 guard state.staleReportedVersion != set.version else { continue }
@@ -280,9 +314,10 @@ public final class CampaignEngine: CampaignEventObserving {
         guard let state, let set, state.fetchedAt != nil else { return .none }
         let now = clock.now
         let internalDevice = isInternalDevice()
-        let input = makeInput(set: set, state: state, now: now,
+        var input = makeInput(set: set, state: state, now: now,
                               event: CampaignObservedEvent(name: placement, props: facts.merging(signal) { $1 }),
                               internalDevice: internalDevice, launchEvents: launchEvents)
+        if CampaignDeclineSignal.followUpPlacements.contains(placement) { input.history.lastPopupAt = popupBeforeLast }
         let registered = self.facts
         let ruling = await CampaignRules.decideScreen(input, placement: placement) { name in
             if let value = facts[name] { return value }
@@ -311,11 +346,14 @@ public final class CampaignEngine: CampaignEventObserving {
         for key in choice.params { params.expose(key) }
         guard var state else { return }
         let now = clock.now
-        sessionShown += 1
+        if CampaignRules.opensBySDK(choice.placement) {
+            sessionShown += 1
+            state.history.shownAt = state.history.shownAt.filter { now.timeIntervalSince($0) < 2 * 86400 } + [now]
+        }
         state.history.campaigns[choice.campaign, default: CampaignRecord()].count(at: now, appVersion: context.appVersion)
-        state.history.shownAt = state.history.shownAt.filter { now.timeIntervalSince($0) < 2 * 86400 } + [now]
+        if choice.screen.isPopup { notePopup(&state, at: now) }
         record(.init(name: "campaign_shown", parameters: [
-            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
+            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.trigger),
             "placement": .string(choice.placement), "screen": .string(choice.screen.id),
         ]))
         self.state = state
@@ -333,7 +371,7 @@ public final class CampaignEngine: CampaignEventObserving {
     public func screenFinished(_ choice: CampaignScreenChoice, closedBy how: RemoteScreenCloseHow) async {
         guard var state else { return }
         let base: [String: CampaignValue] = [
-            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.placement),
+            "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.trigger),
         ]
         if let via = CampaignDismissal(closedBy: how) {
             record(.init(name: "campaign_dismissed", parameters: base.merging(["via": .string(via.rawValue)]) { $1 }))
@@ -360,6 +398,46 @@ public final class CampaignEngine: CampaignEventObserving {
     }
 
     public var paywallDeclines: Int { state?.paywallDeclines ?? 0 }
+
+    public var sessionNumber: Int { state?.sessionNumber ?? 0 }
+
+    public func enteredBackground() async {
+        backgroundings += 1
+        guard var state else { return }
+        state.backgroundedAt = clock.now
+        self.state = state
+        await storage.saveState(state)
+    }
+
+    public func enteredForeground() async {
+        guard var state, let last = state.backgroundedAt else { return }
+        let now = clock.now
+        var session: CampaignEvent?
+        if now.timeIntervalSince(last) >= Self.sessionGapSeconds {
+            session = Self.beginSession(&state, cold: false, now: now)
+            sessionShown = 0
+        } else {
+            state.backgroundedAt = nil
+        }
+        self.state = state
+        await storage.saveState(state)
+        if let session { record(session) }
+    }
+
+    static func beginSession(_ state: inout CampaignStoredState, cold: Bool, now: Date) -> CampaignEvent {
+        state.sessionNumber += 1
+        var parameters: [String: CampaignValue] = ["cold": .bool(cold), "session_number": .int(state.sessionNumber)]
+        if state.sessionNumber > 1, let last = state.backgroundedAt {
+            parameters["minutes_since_last"] = .int(max(0, Int(now.timeIntervalSince(last) / 60)))
+        }
+        state.backgroundedAt = nil
+        return CampaignEvent(name: sessionStarted, parameters: parameters)
+    }
+
+    private func notePopup(_ state: inout CampaignStoredState, at now: Date) {
+        popupBeforeLast = state.history.lastPopupAt
+        state.history.lastPopupAt = now
+    }
 
     private func makeInput(set: CampaignSet, state: CampaignStoredState, now: Date, event: CampaignObservedEvent,
                            internalDevice: Bool, launchEvents: [CampaignObservedEvent]) -> CampaignDecisionInput {
@@ -395,8 +473,19 @@ public final class CampaignEngine: CampaignEventObserving {
         }
         let token = UUID()
         waiting = Waiting(token: token, campaign: campaign, trigger: selection.trigger)
+        if selection.delaySeconds > 0 {
+            let screens = screenChanges
+            let backgrounds = backgroundings
+            try? await clock.sleep(seconds: Double(selection.delaySeconds))
+            guard waiting?.token == token else { return }
+            if screenChanges != screens || backgroundings != backgrounds {
+                waiting = nil
+                record(.skipped(campaign.id, version: set?.version ?? 0, trigger: selection.trigger, reason: .movedOn))
+                return
+            }
+        }
         let deadline = clock.now.addingTimeInterval(Double(selection.waitSeconds))
-        while isBusy() || presenting != nil {
+        while isBusy() || presenting != nil || showingScreen {
             if clock.now >= deadline {
                 if waiting?.token == token {
                     waiting = nil
@@ -417,7 +506,20 @@ public final class CampaignEngine: CampaignEventObserving {
         ))
         recheck.records.forEach(record)
         guard let shown = recheck.shown else { return }
-        await show(shown, setVersion: set.version, event: event)
+        if let screen = shown.screen {
+            await showScreen(shown, screen: screen, setVersion: set.version)
+        } else {
+            await show(shown, setVersion: set.version, event: event)
+        }
+    }
+
+    private func showScreen(_ selection: CampaignDecision.Selection, screen: CampaignScreen, setVersion: Int) async {
+        guard let presentScreen else { return }
+        let choice = CampaignScreenChoice(campaign: selection.campaign.id, screen: screen, setVersion: setVersion,
+                                          placement: CampaignRules.onEvent, params: selection.params, trigger: selection.trigger)
+        showingScreen = true
+        await presentScreen(choice)
+        showingScreen = false
     }
 
     private func show(_ selection: CampaignDecision.Selection, setVersion: Int, event: CampaignObservedEvent) async {
@@ -441,6 +543,7 @@ public final class CampaignEngine: CampaignEventObserving {
         sessionShown += 1
         state.history.campaigns[campaign.id, default: CampaignRecord()].count(at: now, appVersion: context.appVersion)
         state.history.shownAt = state.history.shownAt.filter { now.timeIntervalSince($0) < 2 * 86400 } + [now]
+        notePopup(&state, at: now)
         record(.init(name: "campaign_shown", parameters: Self.parameters(of: presentation).merging([
             "placement": .string(campaign.placement),
         ]) { $1 }))

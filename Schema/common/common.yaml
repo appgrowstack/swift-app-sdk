@@ -1,4 +1,4 @@
-version: 12
+version: 13
 name: common
 dialect: envelope
 
@@ -23,6 +23,24 @@ events:
     sent_by: package
     description: 作り手の端末。集計から外す
     trigger: 隠しスイッチを入れたとき（AnalyticsInternalDevice.mark が保存して1回だけ送る）
+
+  - name: session_started
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: 訪問が始まった。起動か、30分以上裏にあった後に前に戻った時。件のきっかけに書ける起動のイベントはこれだけ
+    trigger: 起動の最初と、30分以上裏にあった後に前に戻った時（CampaignEngine が送る）
+    parameters:
+      cold:
+        type: flag
+        description: 起動なら true、裏から戻ったなら false
+      session_number:
+        type: count
+        description: この端末で数えた訪問の数。最初の訪問が1
+      minutes_since_last:
+        type: count
+        optional: true
+        description: 前の訪問の終わり（裏に回った時）からの分。最初の訪問では無い
 
   - name: screen_viewed
     kind: screen
@@ -443,7 +461,7 @@ events:
       reason:
         type: enum
         type_name: CampaignSkipReason
-        values: [busy, lower_priority, missing_locale, image_not_ready, fact_unavailable, withdrawn]
+        values: [busy, lower_priority, missing_locale, image_not_ready, fact_unavailable, withdrawn, count_not_ready, moved_on, screen_missing]
 
   - name: campaign_rejected
     kind: outcome

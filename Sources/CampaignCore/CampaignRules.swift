@@ -6,6 +6,7 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
     case rejected(CampaignRejectReason)
     case inactive(Inactive)
     case noTrigger
+    case countNotReady
     case limited(Limit)
     case audience
     case factUnavailable
@@ -14,6 +15,8 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
     case lowerPriority
     case missingLocale
     case imageNotReady
+    case screenMissing
+    case movedOn
     case busy
     case withdrawn
     case show
@@ -29,6 +32,7 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
         case afterDismiss = "after_dismiss", afterAction = "after_action"
         case notAfterInLaunch = "not_after_in_launch"
         case maxPerSession = "max_per_session", maxPerDay = "max_per_day"
+        case minMinutesBetween = "min_minutes_between"
     }
 
     public var code: String {
@@ -37,6 +41,7 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
         case .rejected(let reason): "rejected:\(reason.rawValue)"
         case .inactive(let what): "inactive:\(what.rawValue)"
         case .noTrigger: "no_trigger"
+        case .countNotReady: "count_not_ready"
         case .limited(let what): "limited:\(what.rawValue)"
         case .audience: "audience"
         case .factUnavailable: "fact_unavailable"
@@ -45,6 +50,8 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
         case .lowerPriority: "lower_priority"
         case .missingLocale: "missing_locale"
         case .imageNotReady: "image_not_ready"
+        case .screenMissing: "screen_missing"
+        case .movedOn: "moved_on"
         case .busy: "busy"
         case .withdrawn: "withdrawn"
         case .show: "show"
@@ -61,6 +68,9 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
         case .imageNotReady: self = .imageNotReady
         case .factUnavailable: self = .factUnavailable
         case .withdrawn: self = .withdrawn
+        case .countNotReady: self = .countNotReady
+        case .movedOn: self = .movedOn
+        case .screenMissing: self = .screenMissing
         }
     }
 }
@@ -140,8 +150,10 @@ public struct CampaignDecision: Sendable {
         public let campaign: Campaign
         public let trigger: String
         public let waitSeconds: Int
+        public let delaySeconds: Int
         public let values: [String: CampaignResolvedValue]
         public let params: [String]
+        public let screen: CampaignScreen?
     }
 
     public struct Eligible: Sendable, Equatable {
@@ -155,6 +167,7 @@ public struct CampaignDecision: Sendable {
     public var records: [CampaignEvent]
     public var serverFactsRead: [String]
     public var eligible: [Eligible]
+    public var notReadyReported: [String]
 }
 
 public struct CampaignRecheck: Sendable {
@@ -166,13 +179,13 @@ public struct CampaignRecheck: Sendable {
 package enum CampaignRules {
     public static func decide(_ input: CampaignDecisionInput,
                               facts: @escaping @Sendable (String) async -> CampaignValue?) async -> CampaignDecision {
-        var decision = CampaignDecision(shown: nil, outcomes: [:], records: [], serverFactsRead: [], eligible: [])
+        var decision = CampaignDecision(shown: nil, outcomes: [:], records: [], serverFactsRead: [], eligible: [], notReadyReported: [])
         let set = input.set
         let version = set.version
 
         let age = input.now.timeIntervalSince(input.fetchedAt)
         if age > set.policy.cacheHours * 3600 {
-            for campaign in set.campaigns { decision.outcomes[campaign.id] = .stale }
+            for campaign in set.campaigns where campaign.type != .screen { decision.outcomes[campaign.id] = .stale }
             decision.records.append(.stale(version: version, hours: Int(age / 3600)))
             return decision
         }
@@ -181,25 +194,47 @@ package enum CampaignRules {
         let inGlobalHoldout = set.policy.globalHoldout
             && GlobalHoldout.side(project: set.project, person: input.person, internalDevice: input.internalDevice).side == .holdout
         var candidates: [(Campaign, CampaignTrigger)] = []
+        let counts = CampaignCountReader(store: input.history.counts, event: input.event, now: input.now, timeZone: input.context.timeZone)
+        var reported = Set(input.history.counts?.notReadyReported ?? [])
+        func notReady(_ campaign: String, _ trigger: String) {
+            guard reported.insert(campaign).inserted else { return }
+            decision.notReadyReported.append(campaign)
+            decision.records.append(.skipped(campaign, version: version, trigger: trigger, reason: .countNotReady))
+        }
 
-        for campaign in set.campaigns where campaign.type != .screen {
+        for campaign in set.campaigns where campaign.type != .screen || !campaign.triggers.isEmpty {
             if let inactive = inactive(campaign, input) {
                 decision.outcomes[campaign.id] = .inactive(inactive)
                 continue
             }
             var props = Evaluator(props: input.event.props, reader: nil, segments: input.segments)
             var matched: CampaignTrigger?
+            var unready: CampaignTrigger?
             for trigger in campaign.triggers where trigger.event == input.event.name {
                 if let condition = trigger.condition {
                     guard await props.evaluate(condition, phase: .full) == Evaluator.Match.yes else { continue }
                 }
                 if trigger.event == appUpdated, !updatedAcross(campaign, input) { continue }
+                if let count = trigger.count {
+                    switch counts.trigger(trigger, count) {
+                    case .notReady:
+                        if unready == nil { unready = trigger }
+                        continue
+                    case .value(let got):
+                        guard count.passes(got ?? 0) else { continue }
+                    }
+                }
                 matched = trigger
                 break
             }
             if props.mismatch { decision.records.append(.rejected(campaign.id, version: version, reason: .typeMismatch)) }
             guard let trigger = matched else {
-                decision.outcomes[campaign.id] = .noTrigger
+                if let unready {
+                    decision.outcomes[campaign.id] = .countNotReady
+                    notReady(campaign.id, unready.id)
+                } else {
+                    decision.outcomes[campaign.id] = .noTrigger
+                }
                 continue
             }
             if let limit = limit(campaign, input) {
@@ -207,7 +242,7 @@ package enum CampaignRules {
                 continue
             }
             if let audience = campaign.audience {
-                var evaluator = Evaluator(props: [:], reader: reader, segments: input.segments)
+                var evaluator = Evaluator(props: [:], reader: reader, segments: input.segments, counts: counts)
                 var result = await evaluator.evaluate(audience, phase: .device)
                 if result == Evaluator.Match.deferred { result = await evaluator.evaluate(audience, phase: .full) }
                 if evaluator.mismatch { decision.records.append(.rejected(campaign.id, version: version, reason: .typeMismatch)) }
@@ -215,6 +250,9 @@ package enum CampaignRules {
                     if evaluator.serverUnavailable {
                         decision.outcomes[campaign.id] = .factUnavailable
                         decision.records.append(.skipped(campaign.id, version: version, trigger: trigger.id, reason: .factUnavailable))
+                    } else if evaluator.countNotReady {
+                        decision.outcomes[campaign.id] = .countNotReady
+                        notReady(campaign.id, trigger.id)
                     } else {
                         decision.outcomes[campaign.id] = .audience
                     }
@@ -243,11 +281,11 @@ package enum CampaignRules {
             decision.outcomes[loser.id] = .lowerPriority
             decision.records.append(.skipped(loser.id, version: version, trigger: loserTrigger.id, reason: .lowerPriority))
         }
-        switch resolveValues(winner, input) {
-        case .success(let (values, params)):
+        switch resolveContent(winner, input) {
+        case .success(let content):
             decision.outcomes[winner.id] = .show
-            decision.shown = .init(campaign: winner, trigger: trigger.id, waitSeconds: trigger.waitSeconds, values: values,
-                                   params: params)
+            decision.shown = .init(campaign: winner, trigger: trigger.id, waitSeconds: trigger.waitSeconds, delaySeconds: trigger.delaySeconds,
+                                   values: content.values, params: content.params, screen: content.screen)
         case .failure(let reason):
             decision.outcomes[winner.id] = CampaignOutcome(reason)
             decision.records.append(.skipped(winner.id, version: version, trigger: trigger.id, reason: reason))
@@ -264,11 +302,14 @@ package enum CampaignRules {
         }
         if let inactive = inactive(campaign, input) { return .init(outcome: .inactive(inactive), shown: nil, records: []) }
         if let limit = limit(campaign, input) { return .init(outcome: .limited(limit), shown: nil, records: []) }
-        switch resolveValues(campaign, input) {
-        case .success(let (values, params)):
-            let wait = campaign.triggers.first { $0.id == selection.trigger }?.waitSeconds ?? selection.waitSeconds
-            return .init(outcome: .show, shown: .init(campaign: campaign, trigger: selection.trigger, waitSeconds: wait, values: values,
-                                                      params: params), records: [])
+        switch resolveContent(campaign, input) {
+        case .success(let content):
+            let trigger = campaign.triggers.first { $0.id == selection.trigger }
+            return .init(outcome: .show, shown: .init(campaign: campaign, trigger: selection.trigger,
+                                                      waitSeconds: trigger?.waitSeconds ?? selection.waitSeconds,
+                                                      delaySeconds: trigger?.delaySeconds ?? selection.delaySeconds,
+                                                      values: content.values, params: content.params, screen: content.screen),
+                         records: [])
         case .failure(let reason):
             return .init(outcome: CampaignOutcome(reason), shown: nil,
                          records: [.skipped(id, version: version, trigger: selection.trigger, reason: reason)])
@@ -346,8 +387,19 @@ package enum CampaignRules {
         calendar.timeZone = input.context.timeZone
         let today = input.history.shownAt.filter { calendar.isDate($0, inSameDayAs: now) }.count
         if today >= input.set.policy.maxPerDay { return .maxPerDay }
+        if let last = input.history.lastPopupAt, now.timeIntervalSince(last) < Double(input.set.policy.minMinutesBetween) * 60 {
+            return .minMinutesBetween
+        }
         return nil
     }
+
+    static let productLimits: Set<CampaignOutcome.Limit> = [.maxPerSession, .maxPerDay, .minMinutesBetween]
+
+    public static func opensBySDK(_ placement: String) -> Bool {
+        CampaignDeclineSignal.followUpPlacements.contains(placement) || placement == onEvent
+    }
+
+    public static let onEvent = "on_event"
 
     public static func remembersInLaunch(_ set: CampaignSet, _ event: CampaignObservedEvent) -> Bool {
         set.campaigns.contains { matches($0.limits.notAfterInLaunch, event) }
@@ -361,13 +413,27 @@ package enum CampaignRules {
         }
     }
 
-    private static func propsMatch(_ condition: CampaignCondition, _ props: [String: CampaignValue]) -> Bool {
+    static func propsMatch(_ condition: CampaignCondition, _ props: [String: CampaignValue]) -> Bool {
         switch condition {
         case .all(let children): children.allSatisfy { propsMatch($0, props) }
         case .any(let children): children.contains { propsMatch($0, props) }
         case .leaf(.prop(let name), let op): op.matches(props[name].map(CampaignLookup.value) ?? .unavailable) ?? false
-        case .leaf(.fact, _), .segment: false
+        case .leaf(.fact, _), .segment, .count: false
         }
+    }
+
+    struct Content {
+        let values: [String: CampaignResolvedValue]
+        let params: [String]
+        let screen: CampaignScreen?
+    }
+
+    static func resolveContent(_ campaign: Campaign, _ input: CampaignDecisionInput) -> Result<Content, CampaignSkipReason> {
+        guard campaign.type == .screen else {
+            return resolveValues(campaign, input).map { Content(values: $0.0, params: $0.1, screen: nil) }
+        }
+        guard let (screen, params) = screen(of: campaign, input) else { return .failure(.screenMissing) }
+        return .success(Content(values: [:], params: params, screen: screen))
     }
 
     static func resolveValues(_ campaign: Campaign, _ input: CampaignDecisionInput)
@@ -424,13 +490,16 @@ public struct CampaignScreenChoice: Sendable, Equatable, Hashable {
     public let setVersion: Int
     public let placement: String
     public let params: [String]
+    public let trigger: String
 
-    public init(campaign: String, screen: CampaignScreen, setVersion: Int, placement: String, params: [String] = []) {
+    public init(campaign: String, screen: CampaignScreen, setVersion: Int, placement: String, params: [String] = [],
+                trigger: String? = nil) {
         self.campaign = campaign
         self.screen = screen
         self.setVersion = setVersion
         self.placement = placement
         self.params = params
+        self.trigger = trigger ?? placement
     }
 }
 
@@ -458,17 +527,18 @@ extension CampaignRules {
             && GlobalHoldout.side(project: set.project, person: input.person, internalDevice: input.internalDevice).side == .holdout
         var candidates: [(Campaign, CampaignScreen, [String])] = []
         var heldOut: [Campaign] = []
+        let counts = CampaignCountReader(store: input.history.counts, event: input.event, now: input.now, timeZone: input.context.timeZone)
         for campaign in set.campaigns where campaign.type == .screen && campaign.placements.contains(placement) {
             if let inactive = inactive(campaign, input) {
                 ruling.outcomes[campaign.id] = .inactive(inactive)
                 continue
             }
-            if let limit = limit(campaign, input), ![.maxPerSession, .maxPerDay].contains(limit) {
+            if let limit = limit(campaign, input), opensBySDK(placement) || !productLimits.contains(limit) {
                 ruling.outcomes[campaign.id] = .limited(limit)
                 continue
             }
             if let audience = campaign.audience {
-                var evaluator = Evaluator(props: [:], reader: reader, segments: input.segments)
+                var evaluator = Evaluator(props: [:], reader: reader, segments: input.segments, counts: counts)
                 var result = await evaluator.evaluate(audience, phase: .device)
                 if result == Evaluator.Match.deferred { result = await evaluator.evaluate(audience, phase: .full) }
                 if evaluator.mismatch { ruling.records.append(.rejected(campaign.id, version: version, reason: .typeMismatch)) }
@@ -584,8 +654,10 @@ private struct Evaluator {
     let props: [String: CampaignValue]
     let reader: FactReader?
     let segments: Set<String>
+    var counts: CampaignCountReader? = nil
     var mismatch = false
     var serverUnavailable = false
+    var countNotReady = false
 
     mutating func evaluate(_ condition: CampaignCondition, phase: Phase) async -> Match {
         switch condition {
@@ -611,6 +683,12 @@ private struct Evaluator {
             return deferred ? .deferred : .no
         case .segment(let id, let not):
             return segments.contains(id) != not ? .yes : .no
+        case .count(let condition):
+            guard let reading = counts?.reading(condition), case .value(let value) = reading else {
+                countNotReady = true
+                return .no
+            }
+            return condition.op.matches(value.map { .value(.int($0)) } ?? .unavailable) == true ? .yes : .no
         case .leaf(.prop(let name), let op):
             return compare(props[name].map(CampaignLookup.value) ?? .unavailable, op)
         case .leaf(.fact(let name), let op):

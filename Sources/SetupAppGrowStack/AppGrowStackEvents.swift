@@ -36,7 +36,9 @@ public struct RemoteScreenAnalyticsEvent: AnalyticsEvent {
 
 public enum AppGrowStackEventKinds {
     static let impressions: Set<String> = ["campaign_shown", "screen_shown", "paywall_shown"]
-    static let interactions: Set<String> = ["campaign_tapped", "campaign_dismissed", "screen_action", "paywall_purchase_tapped"]
+    static let interactions: Set<String> = [
+        "campaign_tapped", "campaign_dismissed", "screen_action", "paywall_purchase_tapped", CampaignEngine.sessionStarted,
+    ]
 
     public static func kind(of name: String) -> EventKind {
         if impressions.contains(name) { return .impression }
@@ -80,8 +82,12 @@ public final class AppGrowStackEventTap: AnalyticsClient, @unchecked Sendable {
             let sessionProps = props.mapValues { Optional(SessionValue($0)) }
             Task { @MainActor in sessions.observe(name, sessionProps) }
         }
-        guard !AppGrowStackEventKinds.isMadeBySDK(event.name) else { return }
         let (observer, activity) = lock.withLock { (self.observer, self.activity) }
+        if event.name == CampaignEngine.screenViewed {
+            observer?.observe(event.name, props)
+            return
+        }
+        guard !AppGrowStackEventKinds.isMadeBySDK(event.name) else { return }
         observer?.observe(event.name, props)
         activity?.record(AppGrowStackActivity.Event(name: event.name, at: Date(), props: props.mapValues(AppGrowStackActivity.Value.init)))
     }

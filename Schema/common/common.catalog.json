@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 12,
+  "catalogVersion": 13,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -36,6 +36,31 @@
       "origin": "common",
       "sentBy": "package",
       "parameters": []
+    },
+    {
+      "name": "session_started",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "cold",
+          "origin": "common",
+          "type": "flag"
+        },
+        {
+          "key": "session_number",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "minutes_since_last",
+          "origin": "common",
+          "type": "count",
+          "optional": true
+        }
+      ]
     },
     {
       "name": "screen_viewed",
@@ -988,7 +1013,10 @@
             "missing_locale",
             "image_not_ready",
             "fact_unavailable",
-            "withdrawn"
+            "withdrawn",
+            "count_not_ready",
+            "moved_on",
+            "screen_missing"
           ],
           "extensible": false,
           "appValues": []

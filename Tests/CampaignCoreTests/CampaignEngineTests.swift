@@ -63,7 +63,7 @@ struct CampaignEngineTests {
         await harness.load()
         await harness.engine.receive(CampaignObservedEvent(name: "campaign_dismissed"))
         await harness.engine.receive(CampaignObservedEvent(name: "app_updated", props: ["to_version": "3.3.0"]))
-        #expect(harness.recorder.events.map(\.name) == ["campaigns_loaded", "campaigns_loaded"])
+        #expect(harness.recorder.events.map(\.name) == ["session_started", "campaigns_loaded", "campaigns_loaded"])
     }
 
     @Test func theFirstLoadOfALaunchIsRecorded() async {
@@ -454,7 +454,9 @@ struct CampaignEngineTests {
 
         #expect(harness.engine.presenting == nil)
         #expect(harness.actionRuns.value.map(\.trigger) == ["after_exchange"])
-        #expect(harness.recorder.names == ["campaigns_loaded", "campaign_eligible", "campaign_shown", "campaign_tapped", "campaign_action_completed"])
+        #expect(harness.recorder.names == [
+            "session_started", "campaigns_loaded", "campaign_eligible", "campaign_shown", "campaign_tapped", "campaign_action_completed",
+        ])
         #expect(harness.recorder.events(named: "campaign_action_completed").first?.stringParameters["result"] == "completed")
 
         await harness.later(30 * 86400)
@@ -487,7 +489,9 @@ struct CampaignEngineTests {
 
         #expect(harness.engine.presenting == nil)
         #expect(harness.reviews.value == 1)
-        #expect(harness.recorder.names == ["campaigns_loaded", "campaigns_loaded", "campaign_eligible", "campaign_shown", "campaign_action_completed"])
+        #expect(harness.recorder.names == [
+            "session_started", "campaigns_loaded", "campaigns_loaded", "campaign_eligible", "campaign_shown", "campaign_action_completed",
+        ])
         #expect(harness.recorder.events(named: "campaign_action_completed").first?.stringParameters["action"] == "request_review")
 
         await harness.later(61 * 86400, event: CampaignObservedEvent(name: "exchange_completed", props: ["count": 4]))
@@ -529,7 +533,7 @@ struct CampaignEngineTests {
         let harness = Harness()
         await harness.load(Fixture.set([], version: 0))
         #expect(harness.engine.set?.version == 0)
-        #expect(harness.recorder.names == ["campaigns_loaded"])
+        #expect(harness.recorder.names == ["session_started", "campaigns_loaded"])
     }
 
     @Test func typedValuesFromAnyDictionary() {
