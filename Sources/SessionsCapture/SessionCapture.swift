@@ -21,7 +21,7 @@ public final class SessionCapture {
                 diagnostics: SessionDiagnosticOutbox? = nil) {
         self.sessions = sessions
         self.store = store
-        self.diagnostics = diagnostics
+        self.diagnostics = diagnostics ?? (sessions.sink as? any SessionDiagnosticSink).map { SessionDiagnosticOutbox(sink: $0) }
     }
 
     public func start(watchHangs: Bool = true) {
@@ -321,16 +321,27 @@ final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Se
         let to = Int(payload.timeStampEnd.timeIntervalSince1970 * 1000)
         var out: [SessionDiagnosticDraft] = []
         for hang in payload.hangDiagnostics ?? [] {
-            if let d = draft(hang, kind: .hang, from: from, to: to, tree: hang.callStackTree, duration: hang.hangDuration) { out.append(d) }
+            if let d = draft(hang, type: .hang, from: from, to: to, tree: hang.callStackTree, duration: hang.hangDuration) { out.append(d) }
         }
         for cpu in payload.cpuExceptionDiagnostics ?? [] {
-            if var d = draft(cpu, kind: .cpuException, from: from, to: to, tree: cpu.callStackTree, duration: cpu.totalCPUTime) {
+            if var d = draft(cpu, type: .cpuException, from: from, to: to, tree: cpu.callStackTree, duration: cpu.totalCPUTime) {
                 d.sampledMs = ms(cpu.totalSampledTime)
                 out.append(d)
             }
         }
         for launch in payload.appLaunchDiagnostics ?? [] {
-            if let d = draft(launch, kind: .launch, from: from, to: to, tree: launch.callStackTree, duration: launch.launchDuration) { out.append(d) }
+            if let d = draft(launch, type: .launch, from: from, to: to, tree: launch.callStackTree, duration: launch.launchDuration) { out.append(d) }
+        }
+        for crash in payload.crashDiagnostics ?? [] {
+            if var d = draft(crash, type: .crash, from: from, to: to, tree: crash.callStackTree, duration: nil) {
+                let reason = crash.exceptionReason
+                let found = SessionRules.crashMeta(
+                    exceptionType: crash.exceptionType?.intValue, exceptionCode: crash.exceptionCode?.intValue,
+                    signal: crash.signal?.intValue, terminationReason: crash.terminationReason,
+                    exceptionName: reason?.exceptionName, exceptionClassName: reason?.className)
+                d.meta = (d.meta ?? [:]).merging(found) { _, new in new }
+                out.append(d)
+            }
         }
         return out
     }
@@ -339,8 +350,8 @@ final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Se
         Int(duration.converted(to: .milliseconds).value.rounded())
     }
 
-    static func draft(_ diagnostic: MXDiagnostic, kind: SessionDiagnostic.Kind, from: Int, to: Int,
-                      tree: MXCallStackTree, duration: Measurement<UnitDuration>) -> SessionDiagnosticDraft? {
+    static func draft(_ diagnostic: MXDiagnostic, type: SessionDiagnosticType, from: Int, to: Int,
+                      tree: MXCallStackTree, duration: Measurement<UnitDuration>?) -> SessionDiagnosticDraft? {
         guard let stack = try? JSONDecoder().decode(SessionJSON.self, from: tree.jsonRepresentation()) else { return nil }
         let meta = diagnostic.metaData
         var extra: [String: SessionJSON] = [
@@ -353,7 +364,7 @@ final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Se
         extra = extra.filter { if case .string(let s) = $0.value { !s.isEmpty } else { true } }
         let version = diagnostic.applicationVersion
         return SessionDiagnosticDraft(
-            kind: kind, periodFrom: from, periodTo: to, durationMs: ms(duration),
+            type: type, periodFrom: from, periodTo: to, durationMs: duration.map(ms),
             appVersion: version.range(of: #"^\d+\.\d+(\.\d+)?$"#, options: .regularExpression) != nil ? version : nil,
             build: meta.applicationBuildVersion.isEmpty ? nil : meta.applicationBuildVersion,
             osVersion: meta.osVersion, deviceModel: meta.deviceType.isEmpty ? nil : meta.deviceType,

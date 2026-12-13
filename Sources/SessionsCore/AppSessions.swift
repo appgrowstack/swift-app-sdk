@@ -324,13 +324,13 @@ public final class AppSessions {
 
     public func diagnostic(_ draft: SessionDiagnosticDraft, id: String, appBinary: String? = nil) -> SessionDiagnostic {
         let info = deviceInfo()
-        let hang = draft.kind == .hang
+        let hang = draft.type == .hang
             ? SessionRules.matchHang(state.recentHangs ?? [], from: draft.periodFrom, to: draft.periodTo, durationMs: draft.durationMs)
             : nil
         let installID = (info.installID ?? state.installID ?? ids.makeInstallID()).lowercased()
         state.installID = installID
         return SessionDiagnostic(
-            id: id, kind: draft.kind, installID: installID, platform: info.platform,
+            id: id, type: draft.type, installID: installID, platform: info.platform,
             appVersion: hang?.appVersion ?? draft.appVersion ?? info.appVersion,
             build: String((hang?.build ?? draft.build ?? info.build).prefix(32)),
             osVersion: SessionRules.osVersionNumber(draft.osVersion ?? info.osVersion),

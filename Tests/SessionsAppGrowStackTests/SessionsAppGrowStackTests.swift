@@ -68,6 +68,20 @@ struct SessionsAppGrowStackTests {
         await #expect(throws: Offline.self) { try await sink.send(diagnostic) }
     }
 
+    @Test func theSessionSinkAlsoSendsDiagnostics() async throws {
+        let http = FakeHTTP([.success((204, ""))])
+        var crash = diagnostic
+        crash.type = .crash
+        crash.meta = ["signal": .int(6), "exceptionType": .int(10)]
+        let sink: any SessionDiagnosticSink = stack(http).sessionSink()
+        #expect(try await sink.send(crash) == .stored)
+        let request = try #require(http.requests.first)
+        #expect(request.url?.path == "/v1/sessions/diagnostics")
+        let body = try #require(request.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        #expect(body["kind"] as? String == "crash")
+        #expect(body["install_id"] as? String == "a1b2c3d4-0000-4000-8000-00000000000f")
+    }
+
     @MainActor @Test func eventPropsCarryTheSessionAndTheScreen() async {
         let sessions = AppSessions(sink: DebugSessionSink(log: nil), deviceInfo: { .test() },
                                    store: InMemorySessionStateStore(), clock: FakeSessionClock(), ids: SequenceSessionIDs())

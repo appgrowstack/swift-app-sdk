@@ -2,7 +2,7 @@ import Foundation
 
 public enum AppGrowStackSDK {
     public static let name = "swift-appgrowstack"
-    public static let version = "0.20.3"
+    public static let version = "0.20.4"
 }
 
 public struct AppGrowStackSegmentMembership: Sendable, Hashable, Codable {

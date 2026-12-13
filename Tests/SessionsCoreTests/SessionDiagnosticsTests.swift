@@ -52,6 +52,36 @@ struct SessionDiagnosticsTests {
         #expect(empty["callStackPerThread"] == .bool(true))
     }
 
+    @Test func aCrashKeepsItsCauseWithoutTheMessage() {
+        let meta = SessionRules.crashMeta(exceptionType: 1, exceptionCode: 0, signal: 11,
+                                          terminationReason: "  Namespace SIGNAL, Code 11 Segmentation fault: 11 ",
+                                          exceptionName: "NSInvalidArgumentException", exceptionClassName: "")
+        #expect(meta == [
+            "exceptionType": .int(1), "exceptionCode": .int(0), "signal": .int(11),
+            "terminationReason": .string("Namespace SIGNAL, Code 11 Segmentation fault: 11"),
+            "exceptionName": .string("NSInvalidArgumentException")
+        ])
+        let long = SessionRules.crashMeta(exceptionType: nil, exceptionCode: nil, signal: nil,
+                                          terminationReason: String(repeating: "x", count: 500), exceptionName: nil, exceptionClassName: nil)
+        #expect(long["terminationReason"] == .string(String(repeating: "x", count: SessionRules.crashMetaTextMax)))
+        #expect(SessionDiagnosticType.crash.rawValue == "crash")
+        #expect(SessionDiagnosticType.crash.kind == nil)
+        #expect(SessionDiagnosticType.cpuException == SessionDiagnosticType(.cpuException))
+    }
+
+    @Test func aCrashGoesOutAsKindCrashAndComesBack() throws {
+        var d = diagnostic("dgn_abcdefghijklmnopqrst")
+        d.type = .crash
+        let json = try JSONSerialization.jsonObject(with: d.jsonData()) as? [String: Any]
+        #expect(json?["kind"] as? String == "crash")
+        let back = try JSONDecoder().decode(SessionDiagnostic.self, from: d.jsonData())
+        #expect(back.type == .crash)
+        #expect(back == d)
+        var hang = diagnostic("dgn_abcdefghijklmnopqrsu")
+        hang.kind = .launch
+        #expect(hang.type == .launch)
+    }
+
     @Test func theOSVersionKeepsItsNumbers() {
         #expect(SessionRules.osVersionNumber("iPhone OS 26.1 (23B85)") == "26.1")
         #expect(SessionRules.osVersionNumber("26.0.1") == "26.0.1")

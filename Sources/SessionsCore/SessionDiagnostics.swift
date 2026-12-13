@@ -41,6 +41,28 @@ public indirect enum SessionJSON: Sendable, Equatable, Codable {
     public var byteCount: Int { (try? JSONEncoder().encode(self).count) ?? 0 }
 }
 
+public struct SessionDiagnosticType: RawRepresentable, Hashable, Sendable, Codable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public init(_ kind: SessionDiagnostic.Kind) { self.init(rawValue: kind.rawValue) }
+
+    public static let hang = SessionDiagnosticType(.hang)
+    public static let cpuException = SessionDiagnosticType(.cpuException)
+    public static let launch = SessionDiagnosticType(.launch)
+    public static let crash = SessionDiagnosticType(rawValue: "crash")
+
+    public var kind: SessionDiagnostic.Kind? { SessionDiagnostic.Kind(rawValue: rawValue) }
+
+    public init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
+}
+
 public struct SessionDiagnostic: Sendable, Equatable, Codable {
     public enum Kind: String, Sendable, Codable, CaseIterable {
         case hang
@@ -55,7 +77,11 @@ public struct SessionDiagnostic: Sendable, Equatable, Codable {
     }
 
     public var id: String
-    public var kind: Kind
+    public var type: SessionDiagnosticType
+    public var kind: Kind {
+        get { type.kind ?? .hang }
+        set { type = SessionDiagnosticType(newValue) }
+    }
     public var installID: String
     public var platform: SessionPlatform
     public var appVersion: String
@@ -78,8 +104,18 @@ public struct SessionDiagnostic: Sendable, Equatable, Codable {
                 osVersion: String, deviceModel: String, sdkVersion: String = SessionsSDK.version, appBinary: String? = nil,
                 periodFrom: Int, periodTo: Int, durationMs: Int? = nil, sampledMs: Int? = nil, sessionID: String? = nil,
                 hangT: Int? = nil, stackTrim: StackTrim = .none, stack: SessionJSON, meta: [String: SessionJSON]? = nil) {
+        self.init(id: id, type: SessionDiagnosticType(kind), installID: installID, platform: platform, appVersion: appVersion, build: build,
+                  osVersion: osVersion, deviceModel: deviceModel, sdkVersion: sdkVersion, appBinary: appBinary,
+                  periodFrom: periodFrom, periodTo: periodTo, durationMs: durationMs, sampledMs: sampledMs, sessionID: sessionID,
+                  hangT: hangT, stackTrim: stackTrim, stack: stack, meta: meta)
+    }
+
+    public init(id: String, type: SessionDiagnosticType, installID: String, platform: SessionPlatform = .ios, appVersion: String, build: String,
+                osVersion: String, deviceModel: String, sdkVersion: String = SessionsSDK.version, appBinary: String? = nil,
+                periodFrom: Int, periodTo: Int, durationMs: Int? = nil, sampledMs: Int? = nil, sessionID: String? = nil,
+                hangT: Int? = nil, stackTrim: StackTrim = .none, stack: SessionJSON, meta: [String: SessionJSON]? = nil) {
         self.id = id
-        self.kind = kind
+        self.type = type
         self.installID = installID
         self.platform = platform
         self.appVersion = appVersion
@@ -100,7 +136,8 @@ public struct SessionDiagnostic: Sendable, Equatable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, platform, build, stack, meta
+        case id, platform, build, stack, meta
+        case type = "kind"
         case installID = "install_id"
         case appVersion = "app_version"
         case osVersion = "os_version"
@@ -124,7 +161,11 @@ public struct SessionDiagnostic: Sendable, Equatable, Codable {
 }
 
 public struct SessionDiagnosticDraft: Sendable, Equatable {
-    public var kind: SessionDiagnostic.Kind
+    public var type: SessionDiagnosticType
+    public var kind: SessionDiagnostic.Kind {
+        get { type.kind ?? .hang }
+        set { type = SessionDiagnosticType(newValue) }
+    }
     public var periodFrom: Int
     public var periodTo: Int
     public var durationMs: Int?
@@ -139,7 +180,14 @@ public struct SessionDiagnosticDraft: Sendable, Equatable {
     public init(kind: SessionDiagnostic.Kind, periodFrom: Int, periodTo: Int, durationMs: Int? = nil, sampledMs: Int? = nil,
                 appVersion: String? = nil, build: String? = nil, osVersion: String? = nil, deviceModel: String? = nil,
                 stack: SessionJSON, meta: [String: SessionJSON]? = nil) {
-        self.kind = kind
+        self.init(type: SessionDiagnosticType(kind), periodFrom: periodFrom, periodTo: periodTo, durationMs: durationMs, sampledMs: sampledMs,
+                  appVersion: appVersion, build: build, osVersion: osVersion, deviceModel: deviceModel, stack: stack, meta: meta)
+    }
+
+    public init(type: SessionDiagnosticType, periodFrom: Int, periodTo: Int, durationMs: Int? = nil, sampledMs: Int? = nil,
+                appVersion: String? = nil, build: String? = nil, osVersion: String? = nil, deviceModel: String? = nil,
+                stack: SessionJSON, meta: [String: SessionJSON]? = nil) {
+        self.type = type
         self.periodFrom = periodFrom
         self.periodTo = periodTo
         self.durationMs = durationMs
@@ -196,6 +244,22 @@ extension SessionRules {
         }
         tree["callStacks"] = .array([])
         return (.object(tree), .dropped)
+    }
+
+    public static let crashMetaTextMax = 200
+
+    public static func crashMeta(exceptionType: Int?, exceptionCode: Int?, signal: Int?, terminationReason: String?,
+                                 exceptionName: String?, exceptionClassName: String?) -> [String: SessionJSON] {
+        var out: [String: SessionJSON] = [:]
+        if let exceptionType { out["exceptionType"] = .int(Int64(exceptionType)) }
+        if let exceptionCode { out["exceptionCode"] = .int(Int64(exceptionCode)) }
+        if let signal { out["signal"] = .int(Int64(signal)) }
+        let texts = ["terminationReason": terminationReason, "exceptionName": exceptionName, "exceptionClassName": exceptionClassName]
+        for (key, value) in texts {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { out[key] = .string(String(trimmed.prefix(crashMetaTextMax))) }
+        }
+        return out
     }
 
     public static func osVersionNumber(_ text: String) -> String {

@@ -2,7 +2,7 @@ import AppGrowStackCore
 import Foundation
 import SessionsCore
 
-public struct AppGrowStackSessionSink: SessionSink {
+public struct AppGrowStackSessionSink: SessionSink, SessionDiagnosticSink {
     let stack: AppGrowStack
 
     public struct Failure: Error, Equatable {
@@ -31,6 +31,10 @@ public struct AppGrowStackSessionSink: SessionSink {
         case .retryLater:
             throw Failure(status: response.statusCode)
         }
+    }
+
+    public func send(_ diagnostic: SessionDiagnostic) async throws -> SessionDiagnosticReply {
+        try await AppGrowStackDiagnosticSink(stack: stack).send(diagnostic)
     }
 
     struct Answer: Decodable {
