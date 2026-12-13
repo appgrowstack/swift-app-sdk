@@ -52,10 +52,14 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
-        var configuration = UIButton.Configuration.plain()
-        configuration.image = UIImage(systemName: "xmark.circle.fill")
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 28, weight: .regular)
-        configuration.baseForegroundColor = .secondaryLabel
+        var configuration = UIButton.Configuration.filled()
+        configuration.image = UIImage(systemName: "xmark")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+        configuration.baseForegroundColor = .white
+        configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.35)
+        configuration.cornerStyle = .capsule
+        configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        configuration.contentInsets = .zero
         closeButton.configuration = configuration
         closeButton.accessibilityLabel = String(localized: "Close")
         closeButton.translatesAutoresizingMaskIntoConstraints = false
