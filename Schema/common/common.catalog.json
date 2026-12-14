@@ -1742,6 +1742,42 @@
       ]
     },
     {
+      "name": "media_failed",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "key",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}",
+          "maxLength": 64
+        },
+        {
+          "key": "reason",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "unknown_key",
+            "no_variant",
+            "download_failed",
+            "hash_mismatch",
+            "not_entitled",
+            "kind_mismatch"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "catalog_version",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
+    },
+    {
       "name": "app_updated",
       "kind": "outcome",
       "dedup": "always",

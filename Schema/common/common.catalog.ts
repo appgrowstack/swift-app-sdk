@@ -69,6 +69,8 @@ export const RemoteScreenCloseHow = ["close_button", "swipe", "action", "purchas
 export type RemoteScreenCloseHow = (typeof RemoteScreenCloseHow)[number];
 export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mismatch", "timeout", "bridge_error", "no_products"] as const;
 export type RemoteScreenFailure = (typeof RemoteScreenFailure)[number];
+export const MediaFailedReason = ["unknown_key", "no_variant", "download_failed", "hash_mismatch", "not_entitled", "kind_mismatch"] as const;
+export type MediaFailedReason = (typeof MediaFailedReason)[number];
 export const LinkOpenedKind = ["short", "store_page"] as const;
 export type LinkOpenedKind = (typeof LinkOpenedKind)[number];
 
@@ -438,6 +440,14 @@ export const EVENTS = {
       ms: { type: "count", origin: "common" },
     },
   },
+  media_failed: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      key: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}", maxLength: 64 },
+      reason: { type: "enum", origin: "common", values: MediaFailedReason, extensible: false },
+      catalog_version: { type: "count", origin: "common" },
+    },
+  },
   app_updated: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -458,7 +468,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "media_failed", "app_updated", "link_opened"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -504,6 +514,7 @@ export interface EventProps {
   paywall_purchase_abandoned: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   paywall_purchase_failed: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   sdk_start: { sdk: string; ms: number };
+  media_failed: { key: string; reason: MediaFailedReason; catalog_version: number };
   app_updated: { from_version: string; to_version: string };
   link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string };
 }

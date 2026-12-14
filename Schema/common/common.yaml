@@ -912,6 +912,25 @@ events:
         type: count
         description: 起動から用意を終えるまでのミリ秒
 
+  - name: media_failed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: メディアの SDK が配る物を出せず、アプリに入れた既定の物を出した。キー・理由・カタログのバージョンごとに1起動で1回だけ
+    parameters:
+      key:
+        type: token
+        type_name: MediaKey
+        pattern: "[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3}"
+        description: メディアの論理の名前（home.hero）
+      reason:
+        type: enum
+        type_name: MediaFailedReason
+        values: [unknown_key, no_variant, download_failed, hash_mismatch, not_entitled, kind_mismatch]
+      catalog_version:
+        type: count
+        description: その時に使っていたカタログのバージョン。カタログが無ければ 0
+
   - name: app_updated
     kind: outcome
     dedup: always

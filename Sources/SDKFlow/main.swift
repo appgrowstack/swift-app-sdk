@@ -5,6 +5,8 @@ import ConfigAppGrowStack
 import ConfigCore
 import ConfigTesting
 import Foundation
+import MediaAppGrowStack
+import MediaCore
 import SessionsAppGrowStack
 import SessionsCore
 import SessionsTesting
@@ -23,6 +25,8 @@ final class Env: @unchecked Sendable {
     let stackStorage = MemoryAppGrowStackStorage()
     let configStorage = MemoryConfigStorage()
     let sessionStore = InMemorySessionStateStore()
+    let mediaStorage = MemoryMediaCatalogStorage()
+    let mediaDirectory = FileManager.default.temporaryDirectory.appending(path: "sdk-flow-media-\(UUID().uuidString)", directoryHint: .isDirectory)
 
     var now: Date { Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000) }
 
@@ -257,9 +261,76 @@ final class SessionsStore: Store {
 }
 
 @MainActor
+final class MediaStore: Store {
+    let env: Env
+    var media: MediaLibrary?
+    var lastPick: J = .null
+    var lastFile: J = .null
+    var lastRefresh: J = .null
+    init(env: Env) { self.env = env }
+    let name = "media"
+    let operations = ["launch", "refresh", "pick", "file"]
+
+    var state: J {
+        var stored: J = .null
+        if let saved = env.mediaStorage.load() {
+            stored = .object(["etag": saved.etag.map(J.string) ?? .null, "version": J.parse(saved.data)?["version"] ?? .null])
+        }
+        return .object(["stored": stored, "country": env.mediaStorage.country.map(J.string) ?? .null,
+                        "catalog_version": .int(media?.catalogVersion ?? 0), "last_refresh": lastRefresh,
+                        "last_pick": lastPick, "last_file": lastFile])
+    }
+
+    func run(_ op: String, _ args: J) async throws {
+        switch op {
+        case "launch":
+            let env = self.env
+            media = env.stack(firstSeenMs: nil).startMedia(
+                storage: env.mediaStorage, files: MediaFileStore(directory: env.mediaDirectory), now: { env.now },
+                record: { failure in
+                    env.record(failure.name, .object(["key": .string(failure.key), "reason": .string(failure.reason.rawValue),
+                                                      "catalog_version": .int(failure.catalogVersion)]))
+                })
+            lastPick = .null
+            lastFile = .null
+            lastRefresh = .null
+        case "refresh":
+            lastRefresh = .object(["saved": .bool(try await require().refresh())])
+        case "pick":
+            let (key, appearance, width, scale) = try read(args)
+            switch try require().pick(key, appearance: appearance, displayWidth: width, scale: scale) {
+            case .success(let pick): lastPick = .object(["variant": .int(pick.variant), "sha256": .string(pick.file.sha256)])
+            case .failure(let reason): lastPick = .object(["reason": .string(reason.rawValue)])
+            }
+        case "file":
+            let (key, appearance, width, scale) = try read(args)
+            switch try await require().file(key, appearance: appearance, displayWidth: width, scale: scale) {
+            case .file(let url): lastFile = .object(["name": .string(url.lastPathComponent)])
+            case .fallback(let reason): lastFile = .object(["reason": .string(reason.rawValue)])
+            }
+        default:
+            throw FlowError(code: "unknown_op", message: op)
+        }
+    }
+
+    private func read(_ args: J) throws -> (String, MediaAppearance?, Double?, Double?) {
+        guard let key = args["key"]?.string else { throw FlowError(code: "bad_args", message: "key") }
+        let appearance = args["appearance"]?.string.flatMap(MediaAppearance.init(rawValue:))
+        let width = args["display_width"]?.int.map(Double.init)
+        let scale = args["scale"]?.int.map(Double.init)
+        return (key, appearance, width, scale)
+    }
+
+    private func require() throws -> MediaLibrary {
+        guard let media else { throw FlowError(code: "op_failed", message: "launch first") }
+        return media
+    }
+}
+
+@MainActor
 func serve() async {
     let env = Env()
-    let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env)]
+    let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env), MediaStore(env: env)]
     func write(_ value: J) {
         FileHandle.standardOutput.write(Data((value.text + "\n").utf8))
     }
