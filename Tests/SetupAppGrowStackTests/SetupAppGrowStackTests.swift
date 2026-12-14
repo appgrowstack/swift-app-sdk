@@ -1,6 +1,7 @@
 import AnalyticsCore
 import AppEnvironment
 import AppGrowStackCore
+import AppLinks
 import CampaignCore
 import Foundation
 import SessionsCore
@@ -80,6 +81,29 @@ struct AppGrowStackSetupTests {
         #expect(seen.names == ["habit_checked"])
         #expect(s.stack?.activity.events.map(\.name) == ["habit_checked"])
         #expect(s.stack?.activity.events.first?.props["count"] == .int(3))
+    }
+
+    @Test func linksOpenedIntoTheAppReachCampaignsButStorePagesDoNot() {
+        let s = setup()
+        let seen = SeenEvents()
+        s.connect(seen)
+        s.tap.track(TestEvent(name: "link_opened", parameters: ["kind": .text("store_page")]))
+        s.tap.track(TestEvent(name: "link_opened", parameters: ["kind": .text("app"), "route": .text("rewards")]))
+        s.tap.track(TestEvent(name: "link_opened", parameters: ["kind": .text("deferred"), "route": .text("rewards")]))
+        #expect(seen.names == ["link_opened", "link_opened"])
+    }
+
+    @Test func linksTrackTheirEventsAndGiveCampaignFacts() {
+        let s = setup(stack: false)
+        let tracked = Tracked()
+        let routes = AppRoutes(webDomain: "gohobishukan.com", routes: [AppRoute(id: "rewards", path: "rewards")])
+        let links = s.links(routes: routes, track: tracked.track, storage: MemoryAppLinksStorage())
+        links.register(route: "rewards") { _ in }
+        #expect(links.handle(url: URL(string: "https://gohobishukan.com/app/rewards?c=Ab3dEf7h")!))
+        #expect(s.links === links)
+        #expect(tracked.all.map(\.name) == ["link_opened"])
+        #expect(tracked.all.first?.parameters == ["kind": .text("app"), "code": .text("Ab3dEf7h"), "route": .text("rewards")])
+        #expect(links.campaignFacts["last_link_route"] == .string("rewards"))
     }
 
     @Test func attributionIsOnlyForStoreBuildsWithAKey() {

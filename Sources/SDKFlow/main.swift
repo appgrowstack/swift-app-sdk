@@ -1,5 +1,6 @@
 import AppEnvironment
 import AppGrowStackCore
+import AppLinks
 import CampaignCore
 import ConfigAppGrowStack
 import ConfigCore
@@ -328,9 +329,84 @@ final class MediaStore: Store {
 }
 
 @MainActor
+final class LinksStore: Store {
+    let env: Env
+    let storage = MemoryAppLinksStorage()
+    var links: AppLinks?
+    var opened: [J] = []
+    var starts = 0
+    init(env: Env) { self.env = env }
+    let name = "links"
+    let operations = ["launch", "handle", "ready", "deliver"]
+
+    var state: J {
+        let facts = (links?.facts ?? [:]).mapValues { value -> J in
+            switch value {
+            case .string(let text): .string(text)
+            case .int(let count): .int(count)
+            }
+        }
+        return .object(["opened": .array(opened), "starts": .int(starts),
+                        "pending": links?.pendingDestination.map(Self.json) ?? .null, "facts": .object(facts)])
+    }
+
+    static func json(_ destination: AppRouteDestination) -> J {
+        .object(["route": .string(destination.route), "params": .object(destination.params.mapValues(J.string))])
+    }
+
+    func run(_ op: String, _ args: J) async throws {
+        switch op {
+        case "launch":
+            guard let domain = args["web_domain"]?.string, let file = args["routes"] else { throw FlowError(code: "bad_args", message: "web_domain and routes") }
+            let routes = AppRoutes(webDomain: domain, file: try AppRoutesFile(data: file.data))
+            let env = self.env
+            opened = []
+            starts = 0
+            let links = AppLinks(routes: routes, storage: storage, clipboard: NoClipboard(),
+                                 openStart: { [weak self] in self?.starts += 1 },
+                                 record: { event in
+                                     env.record(event.name, .object(event.parameters.mapValues { value in
+                                         switch value {
+                                         case .string(let text): .string(text)
+                                         case .bool(let flag): .bool(flag)
+                                         }
+                                     }))
+                                 },
+                                 now: { env.now })
+            self.links = links
+            for route in args["register"]?.array ?? routes.routes.map({ .string($0.id) }) {
+                guard let id = route.string else { continue }
+                links.register(route: id) { [weak self] in self?.opened.append(Self.json($0)) }
+            }
+        case "handle":
+            guard let text = args["url"]?.string, let url = URL(string: text) else { throw FlowError(code: "bad_args", message: "url") }
+            _ = try require().handle(url: url)
+        case "ready":
+            guard let need = args["need"]?.string.flatMap(AppRouteNeed.init(rawValue:)) else { throw FlowError(code: "bad_args", message: "need") }
+            try require().markReady(need)
+        case "deliver":
+            let answer = try JSONDecoder().decode(Attribution.self, from: (args["answer"] ?? .null).data)
+            try require().deliver(answer)
+        default:
+            throw FlowError(code: "unknown_op", message: op)
+        }
+    }
+
+    private func require() throws -> AppLinks {
+        guard let links else { throw FlowError(code: "op_failed", message: "launch first") }
+        return links
+    }
+}
+
+struct NoClipboard: LinkClipboard {
+    func hasWebURL() async -> Bool { false }
+}
+
+@MainActor
 func serve() async {
     let env = Env()
-    let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env), MediaStore(env: env)]
+    let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env), MediaStore(env: env),
+                               LinksStore(env: env)]
     func write(_ value: J) {
         FileHandle.standardOutput.write(Data((value.text + "\n").utf8))
     }

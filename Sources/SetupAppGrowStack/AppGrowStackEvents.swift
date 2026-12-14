@@ -1,5 +1,6 @@
 import AnalyticsCore
 import AppGrowStackCore
+import AppLinks
 import CampaignCore
 import Foundation
 import SessionsCore
@@ -34,6 +35,35 @@ public struct RemoteScreenAnalyticsEvent: AnalyticsEvent {
     public var dedup: DedupScope { .always }
 }
 
+public struct LinkAnalyticsEvent: AnalyticsEvent {
+    public let name: String
+    public let parameters: [String: AnalyticsValue]
+
+    public init(_ event: LinkEvent) {
+        name = event.name
+        parameters = event.parameters.mapValues {
+            switch $0 {
+            case .string(let text): .text(text)
+            case .bool(let flag): .flag(flag)
+            }
+        }
+    }
+
+    public var kind: EventKind { AppGrowStackEventKinds.kind(of: name) }
+    public var dedup: DedupScope { .always }
+}
+
+extension AppLinks {
+    public var campaignFacts: [String: CampaignValue] {
+        facts.mapValues {
+            switch $0 {
+            case .string(let text): .string(text)
+            case .int(let count): .int(count)
+            }
+        }
+    }
+}
+
 public enum AppGrowStackEventKinds {
     static let impressions: Set<String> = ["campaign_shown", "screen_shown", "paywall_shown"]
     static let interactions: Set<String> = [
@@ -49,6 +79,12 @@ public enum AppGrowStackEventKinds {
     public static func isMadeBySDK(_ name: String) -> Bool {
         name.hasPrefix("campaign") || name.hasPrefix("survey_") || name.hasPrefix("screen_") || name == "sdk_start"
             || name == "app_updated" || name == "link_opened"
+    }
+
+    public static func isMadeBySDK(_ event: any AnalyticsEvent) -> Bool {
+        guard event.name == "link_opened" else { return isMadeBySDK(event.name) }
+        guard case .text(let kind)? = event.parameters["kind"] else { return true }
+        return kind != "app" && kind != "deferred"
     }
 }
 
@@ -87,7 +123,7 @@ public final class AppGrowStackEventTap: AnalyticsClient, @unchecked Sendable {
             observer?.observe(event.name, props)
             return
         }
-        guard !AppGrowStackEventKinds.isMadeBySDK(event.name) else { return }
+        guard !AppGrowStackEventKinds.isMadeBySDK(event) else { return }
         observer?.observe(event.name, props)
         activity?.record(AppGrowStackActivity.Event(name: event.name, at: Date(), props: props.mapValues(AppGrowStackActivity.Value.init)))
     }

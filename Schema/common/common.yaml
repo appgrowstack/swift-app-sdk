@@ -952,12 +952,12 @@ events:
     kind: outcome
     dedup: always
     sent_by: sdk
-    description: キャンペーンの SDK が製品ページを開いた（kind=store_page）。短いリンクが押されたこと（kind=short）はサーバーが数える
+    description: キャンペーンの SDK が製品ページを開いた（kind=store_page）・入れているアプリが /app/ のリンクで開いた（kind=app）・入れた後に元の行き先を開いた（kind=deferred）。短いリンクが押されたこと（kind=short）はサーバーが数える
     parameters:
       kind:
         type: enum
         type_name: LinkOpenedKind
-        values: [short, store_page]
+        values: [short, store_page, app, deferred]
       target:
         type: token
         type_name: LinkTarget
@@ -975,4 +975,30 @@ events:
         type_name: LinkCode
         pattern: "[A-Za-z0-9]{8}|[A-Za-z0-9]{16}|[a-z0-9][a-z0-9-]{1,39}"
         optional: true
-        description: 短いリンクの code（kind=short のとき）
+        description: リンクの code（kind=short・app・deferred のとき）
+      route:
+        type: token
+        type_name: AppRouteId
+        pattern: "[a-z][a-z0-9_]{0,47}"
+        optional: true
+        description: 開いた行き先の id（kind=app・deferred）。アプリが知らない行き先なら無い
+      unknown_route:
+        type: flag
+        optional: true
+        description: アプリがその行き先を知らず、始めの画面を開いた
+
+  - name: link_paste_offered
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: iOS の最初の起動で、クリップボードに Web の URL があり、アプリが貼り付けのボタン（LinkPasteButton）を出した
+
+  - name: link_paste_tapped
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 本人が貼り付けのボタンをタップした
+    parameters:
+      matched:
+        type: flag
+        description: 受け取った中身が製品のドメインの /app/ の URL だった（その時だけ SDK が pasted_url として送る）

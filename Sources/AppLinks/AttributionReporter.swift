@@ -4,6 +4,7 @@ import Foundation
 public final class AttributionReporter {
     public static let defaultURLGrace: Duration = .seconds(3)
     public static let defaultMaxAttempts = 20
+    public static let defaultPasteHold: Duration = .seconds(600)
 
     private let installID: String
     private let appVersion: String
@@ -11,9 +12,13 @@ public final class AttributionReporter {
     private let storage: any AttributionStorage
     private let appleAds: any AppleAdsTokenSource
     private let urlGrace: Duration
+    private let pasteHold: Duration
     private let maxAttempts: Int
     private let sleep: @Sendable (Duration) async -> Void
     private var waiter: CheckedContinuation<Void, Never>?
+    private var pasteWaiter: CheckedContinuation<Void, Never>?
+    private var pasteHeld = false
+    private var pastedURL: String?
     private var inFlight = false
 
     public let isFirstLaunch: Bool
@@ -26,6 +31,7 @@ public final class AttributionReporter {
         appleAds: any AppleAdsTokenSource = AdServicesTokenSource(),
         firstOpenAt: Date? = nil,
         urlGrace: Duration = AttributionReporter.defaultURLGrace,
+        pasteHold: Duration = AttributionReporter.defaultPasteHold,
         maxAttempts: Int = AttributionReporter.defaultMaxAttempts,
         now: () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
@@ -36,6 +42,7 @@ public final class AttributionReporter {
         self.storage = storage
         self.appleAds = appleAds
         self.urlGrace = urlGrace
+        self.pasteHold = pasteHold
         self.maxAttempts = max(1, maxAttempts)
         self.sleep = sleep
         let stored = storage.firstOpenAt
@@ -53,6 +60,28 @@ public final class AttributionReporter {
         else { return }
         storage.openedURL = url.absoluteString
         resumeWaiter()
+    }
+
+    public var isWaitingForPaste: Bool { pasteHeld }
+
+    public func holdForPaste() {
+        guard isFirstLaunch, !storage.isFinished, pastedURL == nil else { return }
+        pasteHeld = true
+    }
+
+    public func notePastedURL(_ url: URL) {
+        guard isFirstLaunch, !storage.isFinished, url.scheme == "https", url.absoluteString.utf8.count <= 2048 else {
+            releasePaste()
+            return
+        }
+        pastedURL = url.absoluteString
+        releasePaste()
+    }
+
+    public func releasePaste() {
+        pasteHeld = false
+        pasteWaiter?.resume()
+        pasteWaiter = nil
     }
 
     @discardableResult
@@ -74,11 +103,24 @@ public final class AttributionReporter {
             }
         }
 
+        if pasteHeld {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                pasteWaiter = continuation
+                let hold = pasteHold
+                let sleep = sleep
+                Task { @MainActor [weak self] in
+                    await sleep(hold)
+                    self?.releasePaste()
+                }
+            }
+        }
+
         let request = AttributionRequest(
             installID: installID,
             appVersion: appVersion,
             firstOpenAt: storage.firstOpenAt ?? 0,
             openedURL: storage.openedURL,
+            pastedURL: pastedURL,
             appleAdsToken: await appleAds.token()
         )
         switch await resolver.resolve(request) {

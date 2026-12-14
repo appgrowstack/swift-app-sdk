@@ -27,6 +27,7 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored private let assignmentID: @MainActor () -> String?
     @ObservationIgnored private let isInternalDevice: @MainActor () -> Bool
     @ObservationIgnored private let segments: @MainActor () -> Set<String>
+    @ObservationIgnored private let deviceFacts: @MainActor () -> [String: CampaignValue]
     @ObservationIgnored private let params: CampaignParams
     @ObservationIgnored private let publicKeys: [CampaignSigningKey]
     @ObservationIgnored private let facts: [String: CampaignFact]
@@ -73,6 +74,7 @@ public final class CampaignEngine: CampaignEventObserving {
         assignmentID: @escaping @MainActor () -> String? = { nil },
         isInternalDevice: @escaping @MainActor () -> Bool = { false },
         segments: @escaping @MainActor () -> Set<String> = { [] },
+        deviceFacts: @escaping @MainActor () -> [String: CampaignValue] = { [:] },
         params: CampaignParams = .none,
         placements: [any CampaignPlacement.Type],
         facts: [CampaignFact] = [],
@@ -94,6 +96,7 @@ public final class CampaignEngine: CampaignEventObserving {
         self.assignmentID = assignmentID
         self.isInternalDevice = isInternalDevice
         self.segments = segments
+        self.deviceFacts = deviceFacts
         self.params = params
         self.facts = Dictionary(facts.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         self.actions = Dictionary(actions.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
@@ -448,7 +451,8 @@ public final class CampaignEngine: CampaignEventObserving {
             sessionSeconds: max(0, Int(now.timeIntervalSince(launchedAt))),
             history: state.history, sessionShown: sessionShown,
             launchEvents: launchEvents.filter { CampaignRules.remembersInLaunch(set, $0) }, event: event, texts: texts,
-            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), params: params, preview: preview
+            imagesReady: imageCache.ready, sides: state.sides, segments: segments(), params: params, preview: preview,
+            deviceFacts: deviceFacts()
         )
     }
 

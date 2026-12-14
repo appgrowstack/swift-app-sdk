@@ -107,7 +107,8 @@ struct SharedCasesTests {
             imagesReady: Set((json["images_ready"]?.array ?? []).compactMap { $0.string.flatMap(URL.init(string:)) }),
             sides: (json["sides"]?.object ?? [:]).compactMapValues { $0.string.flatMap(CampaignSide.init(rawValue:)) },
             segments: Set((json["segments"]?.array ?? []).compactMap(\.string)),
-            params: CampaignParams(read: { key, _ in params[key] }, expose: { _ in })
+            params: CampaignParams(read: { key, _ in params[key] }, expose: { _ in }),
+            deviceFacts: (json["device_facts"]?.object ?? [:]).compactMapValues(\.scalar)
         )
 
         let decision = await CampaignRules.decide(input) { facts[$0] }

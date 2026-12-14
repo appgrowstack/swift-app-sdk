@@ -19,6 +19,7 @@ public final class AppGrowStackSetup {
     public let attribution: AttributionReporter?
     public let noCaptureScreens: Set<String>
     public private(set) var started = false
+    public private(set) weak var links: AppLinks?
     #if canImport(UIKit)
     public let capture: SessionCapture
     public let replay: SessionReplayRecorder?
@@ -76,16 +77,30 @@ public final class AppGrowStackSetup {
         capture.start()
         if let replay { capture.startReplay(replay, live: live, configuration: .init(noCaptureScreens: noCaptureScreens)) }
         #endif
-        if let attribution { Task { _ = await attribution.reportIfNeeded() } }
+        if let attribution { Task { await report(attribution) } }
     }
 
     public func refresh() async {
         guard started, let attribution else { return }
-        _ = await attribution.reportIfNeeded()
+        await report(attribution)
     }
 
     public func noteOpenedURL(_ url: URL) {
         attribution?.noteOpenedURL(url)
+    }
+
+    public func links(routes: AppRoutes, track: @escaping @Sendable (any AnalyticsEvent) -> Void,
+                      storage: any AppLinksStorage = UserDefaultsAppLinksStorage(),
+                      openStart: @escaping @MainActor () -> Void = {}) -> AppLinks {
+        let links = AppLinks(routes: routes, attribution: attribution, storage: storage, openStart: openStart,
+                             record: { track(LinkAnalyticsEvent($0)) })
+        self.links = links
+        return links
+    }
+
+    private func report(_ attribution: AttributionReporter) async {
+        let answer = await attribution.reportIfNeeded()
+        links?.deliver(answer)
     }
 
     static func deviceInfo(environment: AppEnvironment, uid: @escaping @MainActor () -> String?, installID: String)

@@ -73,7 +73,7 @@ export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mism
 export type RemoteScreenFailure = (typeof RemoteScreenFailure)[number];
 export const MediaFailedReason = ["unknown_key", "no_variant", "download_failed", "hash_mismatch", "not_entitled", "kind_mismatch"] as const;
 export type MediaFailedReason = (typeof MediaFailedReason)[number];
-export const LinkOpenedKind = ["short", "store_page"] as const;
+export const LinkOpenedKind = ["short", "store_page", "app", "deferred"] as const;
 export type LinkOpenedKind = (typeof LinkOpenedKind)[number];
 
 export const EVENTS = {
@@ -465,6 +465,18 @@ export const EVENTS = {
       target: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9-]{1,63}", maxLength: 64 },
       campaign: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_-]{1,64}", maxLength: 64 },
       code: { type: "token", origin: "common", optional: true, pattern: "[A-Za-z0-9]{8}|[A-Za-z0-9]{16}|[a-z0-9][a-z0-9-]{1,39}", maxLength: 64 },
+      route: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,47}", maxLength: 64 },
+      unknown_route: { type: "flag", origin: "common", optional: true },
+    },
+  },
+  link_paste_offered: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {},
+  },
+  link_paste_tapped: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      matched: { type: "flag", origin: "common" },
     },
   },
   entry_saved: {
@@ -479,7 +491,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "media_failed", "app_updated", "link_opened"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -527,6 +539,8 @@ export interface EventProps {
   sdk_start: { sdk: string; ms: number };
   media_failed: { key: string; reason: MediaFailedReason; catalog_version: number };
   app_updated: { from_version: string; to_version: string };
-  link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string };
+  link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string; route?: string; unknown_route?: boolean };
+  link_paste_offered: Record<string, never>;
+  link_paste_tapped: { matched: boolean };
   entry_saved: { screen: ScreenName; words: "0" | "1_49" | "50_199" | "200_plus"; streak?: "0" | "1" | "2_9" | "10+" };
 }

@@ -50,6 +50,17 @@ struct LinksAppGrowStackTests {
         #expect(Set(body.keys) == ["install_id", "platform", "app_version", "first_open_at", "opened_url", "apple_ads_token"])
     }
 
+    @Test func thePastedURLGoesInTheBodyAndTheDestinationComesBack() async throws {
+        let http = FakeHTTP([.success((200, #"{"matched_by":"pasted_url","source":"x_post","medium":"social","campaign":null,"code":"Ab3dEf7h","ad":null,"destination":{"route":"habit_template","params":{"template":"reading"}}}"#))])
+        let pasted = AttributionRequest(installID: "ignored", appVersion: "3.3.0", firstOpenAt: 1,
+                                        pastedURL: "https://gohobishukan.com/app/habits/new/reading?c=Ab3dEf7h")
+        let answer = await stack(http).attributionResolver().resolve(pasted)
+        #expect(answer == .decided(Attribution(matchedBy: .pastedURL, source: "x_post", medium: "social", code: "Ab3dEf7h",
+                                               destination: AppRouteDestination(route: "habit_template", params: ["template": "reading"]))))
+        let body = try #require(try JSONSerialization.jsonObject(with: http.requests.first?.httpBody ?? Data()) as? [String: Any])
+        #expect(body["pasted_url"] as? String == "https://gohobishukan.com/app/habits/new/reading?c=Ab3dEf7h")
+    }
+
     @Test func statusesMapToResolutions() async {
         #expect(await stack(FakeHTTP([.success((400, #"{"error":{"code":"invalid","message":"x"}}"#))])).attributionResolver().resolve(clues) == .rejected)
         #expect(await stack(FakeHTTP([.success((404, ""))])).attributionResolver().resolve(clues) == .rejected)

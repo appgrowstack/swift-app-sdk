@@ -114,7 +114,7 @@ let package = Package(
             "SessionsCapture", "SessionsCore",
         ]),
         .executableTarget(name: "SDKFlow", dependencies: [
-            "AppEnvironment", "AppGrowStackCore", "CampaignCore", "ConfigCore", "ConfigTesting", "ConfigAppGrowStack", "MediaAppGrowStack", "MediaCore",
+            "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "ConfigCore", "ConfigTesting", "ConfigAppGrowStack", "MediaAppGrowStack", "MediaCore",
             "SessionsCore", "SessionsTesting", "SessionsAppGrowStack"
         ]),
 
@@ -156,7 +156,7 @@ let package = Package(
         .testTarget(name: "SessionsAppGrowStackTests", dependencies: ["AppEnvironment", "SessionsAppGrowStack", "AppGrowStackCore", "SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SupportAppGrowStackTests", dependencies: ["AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "SetupAppGrowStackTests", dependencies: [
-            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
+            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
         ])
     ]
 )

@@ -16,7 +16,7 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
   `Info.plist` (`APPGROWSTACK_PUBLIC_KEY`, ignored unless it starts with `pk_`), the session record and its recording, and the
   attribution reporter (not on sandbox builds). Its `tap` passes the app's events to the campaigns, `stack.activity` and the
   session record. `campaignRecord(_:)` and `remoteScreenRecord(_:)` turn the SDK's events into `AnalyticsEvent`s and remember the
-  campaigns shown in `stack.activity`. `start()` starts the recording and the attribution once
+  campaigns shown in `stack.activity`. `start()` starts the recording and the attribution once. `links(routes:track:)` makes the `AppLinks` that shares the attribution reporter: the server's destination goes to it, and `links.campaignFacts` gives the campaigns the link values
 - **Shared context.** The install id is lowercased in one place, the first-seen date is the earliest
   one known (kept in `UserDefaults` by default), and recent events and campaigns shown are kept in
   `stack.activity` for the support connector
@@ -54,8 +54,8 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 |---|---|---|
 | `AppGrowStackCore` | none | `AppGrowStack` (its `firstSeenAt` defaults to `AppGrowStack.installedAt()`, the creation date of the app's Library folder), `AppGrowStack.publicKey(bundle:)`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`). `stack.attributionReporter()`: the `AttributionReporter` with the stack's install id, version and `firstSeenAt`, or `nil` on sandbox builds |
-| `SetupAppGrowStack` | Analytics, campaigns, links, session records | `AppGrowStackSetup`: the stack, the session record, the recording and the attribution reporter in one value. `AppGrowStackEventTap`, `CampaignAnalyticsEvent` and `RemoteScreenAnalyticsEvent` |
 | `MediaAppGrowStack` | Media | `stack.startMedia(...)`: the `MediaLibrary` that reads the catalog (`GET /v1/media/catalogs/:key` with the ETag, the environment and the `AppGrowStack-Country` answer header), downloads public files from the catalog's `base_url` and premium files with signed URLs (`POST /v1/media/private-urls` with the user token in `AppGrowStack-User`). Pass `publicKeys:` to drop catalogs whose signature does not match |
+| `SetupAppGrowStack` | Analytics, campaigns, links, session records | `AppGrowStackSetup`: the stack, the session record, the recording and the attribution reporter in one value. `AppGrowStackEventTap`, `CampaignAnalyticsEvent`, `RemoteScreenAnalyticsEvent` and `LinkAnalyticsEvent`. The tap passes `link_opened` with `kind` `app` or `deferred` to the campaigns |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
 | `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `RemoteConfigValues.current`. `stack.campaignRuntime(campaigns:host:assignment:facts:storefront:)`: the `CampaignRuntime` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.campaignPricing(assignment:storefront:)`: that pricing alone. `stack.remoteScreenHost(…)` and `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
@@ -67,6 +67,7 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 
 ```swift
 import AnalyticsCore
+import AppLinks
 import CampaignCore
 import SetupAppGrowStack
 
@@ -78,16 +79,21 @@ import SetupAppGrowStack
 let stack = setup.stack                   // nil when Info.plist has no APPGROWSTACK_PUBLIC_KEY
 
 let analytics = MultiplexAnalytics([sink, setup.tap])
+let links = setup.links(                  // before start(), so the first answer can wait for the paste button
+    routes: AppRoutes(webDomain: "example.com", file: try AppRoutesFile()),
+    track: analytics.track
+)
 let campaigns = CampaignEngine(
     fetcher: fetcher,
     context: campaignContext,
     person: { installID },
+    deviceFacts: { links.campaignFacts },  // acq_*, last_link_* and days_since_link_open
     placements: [],
     record: setup.campaignRecord(analytics.track)
 )
 setup.connect(campaigns)
 setup.start()                             // recording and attribution, once
-setup.noteOpenedURL(url)                  // every URL the app opens
+links.handle(url: url)                    // every URL the app opens (also tells the attribution)
 Task { await setup.refresh() }
 ```
 

@@ -114,6 +114,7 @@ public struct CampaignDecisionInput: Sendable {
     public var segments: Set<String>
     public var params: CampaignParams
     public var preview: CampaignPreview
+    public var deviceFacts: [String: CampaignValue]
 
     public init(set: CampaignSet, registry: CampaignRegistry, fetchedAt: Date, now: Date, context: CampaignContext,
                 internalDevice: Bool = false, person: String, assignmentID: String? = nil, daysSinceFirstSeen: Int, sessionSeconds: Int = 0,
@@ -121,7 +122,7 @@ public struct CampaignDecisionInput: Sendable {
                 event: CampaignObservedEvent,
                 texts: @escaping @Sendable (String) -> String? = { _ in nil },
                 imagesReady: Set<URL> = [], sides: [String: CampaignSide] = [:], segments: Set<String> = [],
-                params: CampaignParams = .none, preview: CampaignPreview = .none) {
+                params: CampaignParams = .none, preview: CampaignPreview = .none, deviceFacts: [String: CampaignValue] = [:]) {
         self.set = set
         self.registry = registry
         self.fetchedAt = fetchedAt
@@ -142,6 +143,7 @@ public struct CampaignDecisionInput: Sendable {
         self.segments = segments
         self.params = params
         self.preview = preview
+        self.deviceFacts = deviceFacts
     }
 }
 
@@ -642,7 +644,7 @@ private actor FactReader {
         case "version_age_days":
             return CampaignRules.versionAgeDays(input.set, platform: context.platform, appVersion: context.appVersion, now: input.now)
                 .map(CampaignValue.int)
-        default: return nil
+        default: return input.deviceFacts[name]
         }
     }
 }

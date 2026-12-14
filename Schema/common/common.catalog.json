@@ -1813,7 +1813,9 @@
           "type": "enum",
           "values": [
             "short",
-            "store_page"
+            "store_page",
+            "app",
+            "deferred"
           ],
           "extensible": false,
           "appValues": []
@@ -1841,6 +1843,42 @@
           "pattern": "[A-Za-z0-9]{8}|[A-Za-z0-9]{16}|[a-z0-9][a-z0-9-]{1,39}",
           "maxLength": 64,
           "optional": true
+        },
+        {
+          "key": "route",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,47}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "unknown_route",
+          "origin": "common",
+          "type": "flag",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "link_paste_offered",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": []
+    },
+    {
+      "name": "link_paste_tapped",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "matched",
+          "origin": "common",
+          "type": "flag"
         }
       ]
     }

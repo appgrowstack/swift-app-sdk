@@ -10,7 +10,7 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 
 - **つなぐ値は1つ。** `AppGrowStack` に公開キー・環境・install idを1回渡すと、どのコネクタもそこから読みます。機能にキーやURLを渡しません
 - **コネクタは機能ごとに1つ。** 使う機能のproductに加えて、その機能のコネクタのproductを足します
-- **よく使う配線は1つの初期化で。** `AppGrowStackSetup`（`SetupAppGrowStack`）が、`Info.plist` の公開キー（`APPGROWSTACK_PUBLIC_KEY`・`pk_` で始まらなければ使わない）から値を作り、行動の記録と録画、流入元の報告（sandboxのビルドでは作らない）を作ります。`tap` はアプリの出来事をキャンペーン・`stack.activity`・行動の記録に渡します。`campaignRecord(_:)` と `remoteScreenRecord(_:)` はSDKの出来事を `AnalyticsEvent` にし、出したキャンペーンを `stack.activity` に残します。`start()` は録画と流入元の報告を1回だけ始めます
+- **よく使う配線は1つの初期化で。** `AppGrowStackSetup`（`SetupAppGrowStack`）が、`Info.plist` の公開キー（`APPGROWSTACK_PUBLIC_KEY`・`pk_` で始まらなければ使わない）から値を作り、行動の記録と録画、流入元の報告（sandboxのビルドでは作らない）を作ります。`tap` はアプリの出来事をキャンペーン・`stack.activity`・行動の記録に渡します。`campaignRecord(_:)` と `remoteScreenRecord(_:)` はSDKの出来事を `AnalyticsEvent` にし、出したキャンペーンを `stack.activity` に残します。`start()` は録画と流入元の報告を1回だけ始めます。`links(routes:track:)` は流入元の報告を共にする `AppLinks` を作ります。サーバーの答えの行き先はこれに渡り、`links.campaignFacts` がリンクの値をキャンペーンに渡します
 - **共通の情報。** install idの小文字への揃えは1か所で行います。初回の日付は知っている中で一番早い物にします（指定しなければ `UserDefaults` に保存）。直近の出来事と出したキャンペーンは、問い合わせのコネクタのために `stack.activity` に持ちます
 - **環境。** `.production`・`.staging`・`.local(URL)`。どのリクエストにも公開キーと `AppGrowStack-Client` のヘッダーを付けます
 - **本人の端末。**どのリクエストにも`AppGrowStack-Device`（`stack.deviceHash`）と`AppGrowStack-Install`（install id）のヘッダーも付けます。appgrowstackはこれで本人の端末を数から外し、利用者だけを数えます。端末のidは最初に1回作る乱数で、キーチェーンに置きます（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`・iCloudに同期しない）。アプリを消して入れ直しても、アカウントを作り直しても変わりません。送るのは`sha256(公開キー+ ":" +端末のid)`だけで、端末のidそのものは端末の外に出ません。本人は、appgrowstackのconsoleの本人のリンク（`https://<製品のドメイン>/app/owner-claim/<token>`）をその端末で開き、端末に1回だけマークを付けます。アプリはユニバーサルリンクで受けたURLを`stack.claimOwner(url)`に渡します。tokenを1回送り、サーバーが受けたら`true`を返します。本人のリンクとアプリのリンクの見分けは`AppGrowStack.ownerClaimToken(in:)`でします。キーチェーンが使えないときは`UserDefaults`に置きます（そのときは入れ直すと変わります）。テストは`deviceStore: MemoryAppGrowStackDeviceStore()`を渡します
@@ -25,8 +25,8 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 |---|---|---|
 | `AppGrowStackCore` | なし | `AppGrowStack`（`firstSeenAt` の既定は `AppGrowStack.installedAt()`＝アプリのLibraryのフォルダを作った日）・`AppGrowStack.publicKey(bundle:)`・`AppGrowStackApp`・`AppGrowStackServer`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
 | `LinksAppGrowStack` | リンク | `stack.attributionResolver()`: インストールの流入元をサーバーで決める（`POST /v1/links/attributions`）。`stack.attributionReporter()`: install id・バージョン・`firstSeenAt` を渡した `AttributionReporter`。sandboxのビルドでは `nil` |
-| `SetupAppGrowStack` | 計測・キャンペーン・リンク・行動の記録 | `AppGrowStackSetup`: 値・行動の記録・録画・流入元の報告を1つにまとめる。`AppGrowStackEventTap`・`CampaignAnalyticsEvent`・`RemoteScreenAnalyticsEvent` |
 | `MediaAppGrowStack` | メディア | `stack.startMedia(...)`: カタログを読み（`GET /v1/media/catalogs/:key`。ETag・環境・答えの頭 `AppGrowStack-Country`）、公開の物はカタログの `base_url` から、有料の物は署名付きのURL（`POST /v1/media/private-urls`。ユーザーのトークンは頭 `AppGrowStack-User`）で取る `MediaLibrary`。`publicKeys:` を渡すと署名の合わないカタログを捨てる |
+| `SetupAppGrowStack` | 計測・キャンペーン・リンク・行動の記録 | `AppGrowStackSetup`: 値・行動の記録・録画・流入元の報告を1つにまとめる。`AppGrowStackEventTap`・`CampaignAnalyticsEvent`・`RemoteScreenAnalyticsEvent`・`LinkAnalyticsEvent`。`tap` は `kind` が `app` か `deferred` の `link_opened` をキャンペーンに渡す |
 | `NoticesAppGrowStack` | お知らせ | `stack.noticeSource()`: このインストールの言語・OS・アプリのバージョンに合うお知らせを取り（`GET /v1/notices`）、既読にする（`POST /v1/notices/read`） |
 | `SupportAppGrowStack` | 問い合わせ | `stack.supportTransport(uid:tokens:)`: スクリーンショット付きの問い合わせ・そのインストールの問い合わせと返事（オーナーのトークンはKeychain）・ヘルプの記事をサーバーで扱う。`stack.supportContext(isPremium:sessionID:)`: 直近の出来事と出したキャンペーンを含む情報 |
 | `CampaignAppGrowStack` | キャンペーン | `stack.campaignSource(fallback:)`: 組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う。`CampaignParams.config()`: キャンペーンの`{ "param": … }`を`RemoteConfigValues.current`から読む。`stack.campaignRuntime(campaigns:host:assignment:facts:storefront:)`: その人の値段の段階のOfferingを売る`CampaignRuntime`（EU・英国と `install_id` では既定の段階）。`stack.campaignPricing(assignment:storefront:)`: その値段の部分だけ。`stack.remoteScreenHost(…)`・`stack.screenBundles()`: sha256でバンドルを取る（`GET /v1/screens/bundles/:public_key/:sha256`） |
@@ -38,6 +38,7 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 
 ```swift
 import AnalyticsCore
+import AppLinks
 import CampaignCore
 import SetupAppGrowStack
 
@@ -49,16 +50,21 @@ import SetupAppGrowStack
 let stack = setup.stack                   // nil when Info.plist has no APPGROWSTACK_PUBLIC_KEY
 
 let analytics = MultiplexAnalytics([sink, setup.tap])
+let links = setup.links(                  // before start(), so the first answer can wait for the paste button
+    routes: AppRoutes(webDomain: "example.com", file: try AppRoutesFile()),
+    track: analytics.track
+)
 let campaigns = CampaignEngine(
     fetcher: fetcher,
     context: campaignContext,
     person: { installID },
+    deviceFacts: { links.campaignFacts },  // acq_*, last_link_* and days_since_link_open
     placements: [],
     record: setup.campaignRecord(analytics.track)
 )
 setup.connect(campaigns)
 setup.start()                             // recording and attribution, once
-setup.noteOpenedURL(url)                  // every URL the app opens
+links.handle(url: url)                    // every URL the app opens (also tells the attribution)
 Task { await setup.refresh() }
 ```
 
