@@ -5,14 +5,14 @@
 
 # swift-app-sdk
 
-iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・起動の画面を持つ。機能ごとに別のライブラリのproductで、それぞれ単独で動く。`*AppGrowStack` のproductは、機能をAppGrowStackのサーバーにつなぐ。
+iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・リモートの設定・リモートの画面・行動の記録・問い合わせ・リンク・通知・レビューの依頼・購入と権利・デバッグのメニュー・起動の画面を持つ。機能ごとに別のライブラリのproductで、それぞれ単独で動く。`*AppGrowStack` のproductは、機能をAppGrowStackのサーバーにつなぐ。
 
 [English](README.md)
 
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.25.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.26.0")
 ```
 
 ```swift
@@ -34,11 +34,14 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | 通知 | `RemoteNotifications` | [docs/notifications.ja.md](docs/notifications.ja.md) |
 | レビューの依頼 | `ReviewCore`・`ReviewSwiftUI` | [docs/review.ja.md](docs/review.ja.md) |
 | サインイン | `Authentication`・`AuthenticationSession`・`AuthenticationUI`・`AuthenticationApple`・`AuthenticationGoogle`・`AuthenticationFirebase` | [docs/auth.ja.md](docs/auth.ja.md) |
+| ペイウォールとオファーの期間 | `CampaignCore`・`CampaignSwiftUI`・`CampaignWebKit`・`CampaignTesting` | [docs/paywall.ja.md](docs/paywall.ja.md) |
+| 購入と権利 | `PurchasesCore`・`PurchasesStoreKit`・`PurchasesRevenueCat`・`PurchasesTesting` | [docs/purchases.ja.md](docs/purchases.ja.md) |
+| デバッグのメニュー | `DebugCore`・`DebugSwiftUI` | [docs/debug.ja.md](docs/debug.ja.md) |
 | お知らせ | `NoticesCore`・`NoticesSwiftUI` | [docs/notices.ja.md](docs/notices.ja.md) |
 | メディア | `MediaCore`・`MediaSwiftUI` | [docs/media.ja.md](docs/media.ja.md) |
 | 起動の順番 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
 | ビルドの環境 | `AppEnvironment` | [docs/environment.ja.md](docs/environment.ja.md) |
-| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`MediaAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
+| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`MediaAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`PurchasesAppGrowStack`・`DebugAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
 
 ## 動く環境
 

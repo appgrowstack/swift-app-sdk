@@ -1,6 +1,8 @@
 import CampaignCore
 import CampaignTesting
 import Foundation
+import PurchasesCore
+import PurchasesTesting
 import Testing
 
 private let pageA = Data("<html>a</html>".utf8)
@@ -9,7 +11,7 @@ private let hashA = RemoteScreenBundles.sha256(pageA)
 private let hashB = RemoteScreenBundles.sha256(pageB)
 private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)
 
-private func screen(_ id: String, _ sha: String, fallback: String = "app") -> RemoteScreenSpec {
+private func screen(_ id: String, _ sha: String, fallback: String = "skip") -> RemoteScreenSpec {
     RemoteScreenSpec(id: id, sha256: sha, kind: .paywall, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback(fallback)!)
 }
 
@@ -28,7 +30,7 @@ private struct ScreenHarness {
     init(stored: [String: Data] = [hashA: pageA, hashB: pageB]) {
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
         let haptics = haptics
-        opener = RemoteScreenOpener(bundles: bundles, purchasing: FakeRemoteScreenPurchasing(products: ["default": [annual]]), lang: "ja",
+        opener = RemoteScreenOpener(bundles: bundles, purchasing: FakePurchasing(screens: ["default": [annual]]), lang: "ja",
                                     region: "JP", platform: RemoteScreenPlatform(haptic: { haptics.played.append($0) }), clock: clock,
                                     record: sink.record)
     }
@@ -163,15 +165,15 @@ struct RemoteScreenHeldRunTests {
             surface = made
             return made
         })
-        run.update(facts: [:], products: [annual])
+        run.update(facts: [:], packages: [annual.package(offering: "default")])
         #expect(surface?.pushes.isEmpty == true)
-        run.update(facts: ["habit_name": .string("散歩"), "other": .int(1)], products: [annual])
+        run.update(facts: ["habit_name": .string("散歩"), "other": .int(1)], packages: [annual.package(offering: "default")])
         let push = try #require(surface?.pushes.last?.object)
         #expect(push["push"] == .string("update"))
         #expect(push["context"]?.object?["facts"] == .object(ScreenObject([("habit_name", .string("散歩"))])))
-        run.update(facts: ["habit_name": .string("散歩"), "other": .int(2)], products: [annual])
+        run.update(facts: ["habit_name": .string("散歩"), "other": .int(2)], packages: [annual.package(offering: "default")])
         #expect(surface?.pushes.count == 1)
-        run.update(facts: ["habit_name": .string("散歩")], products: [])
+        run.update(facts: ["habit_name": .string("散歩")], packages: [])
         #expect(surface?.pushes.count == 2)
     }
 

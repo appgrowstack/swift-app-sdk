@@ -1,4 +1,4 @@
-version: 14
+version: 15
 name: common
 dialect: envelope
 
@@ -164,6 +164,26 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         optional: true
         description: リモート画面を出したプレースメント（アプリの画面なら付けない）
+      gate:
+        type: enum
+        type_name: PaywallGate
+        extensible: true
+        values: [purchase, none]
+        optional: true
+        description: 件の paywall.gate（リモート画面の件の時だけ）。purchase は買うか復元するまで先に進めない、none は閉じても先に進む
+      close_button:
+        type: enum
+        type_name: PaywallCloseButton
+        extensible: true
+        values: [always, never, if_follow_up]
+        optional: true
+        description: 件の paywall.close_button（リモート画面の件の時だけ）
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 流れの段階の id（件が flow の時だけ）
 
   - name: paywall_loaded
     kind: outcome
@@ -222,6 +242,26 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         optional: true
         description: リモート画面を出したプレースメント（アプリの画面なら付けない）
+      gate:
+        type: enum
+        type_name: PaywallGate
+        extensible: true
+        values: [purchase, none]
+        optional: true
+        description: 件の paywall.gate（リモート画面の件の時だけ）。purchase は買うか復元するまで先に進めない、none は閉じても先に進む
+      close_button:
+        type: enum
+        type_name: PaywallCloseButton
+        extensible: true
+        values: [always, never, if_follow_up]
+        optional: true
+        description: 件の paywall.close_button（リモート画面の件の時だけ）
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 流れの段階の id（件が flow の時だけ）
 
   - name: paywall_purchase_result
     kind: outcome
@@ -243,6 +283,26 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         optional: true
         description: リモート画面を出したプレースメント（アプリの画面なら付けない）
+      gate:
+        type: enum
+        type_name: PaywallGate
+        extensible: true
+        values: [purchase, none]
+        optional: true
+        description: 件の paywall.gate（リモート画面の件の時だけ）。purchase は買うか復元するまで先に進めない、none は閉じても先に進む
+      close_button:
+        type: enum
+        type_name: PaywallCloseButton
+        extensible: true
+        values: [always, never, if_follow_up]
+        optional: true
+        description: 件の paywall.close_button（リモート画面の件の時だけ）
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 流れの段階の id（件が flow の時だけ）
 
   - name: paywall_backgrounded
     kind: outcome
@@ -284,6 +344,26 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         optional: true
         description: リモート画面を出したプレースメント（アプリの画面なら付けない）
+      gate:
+        type: enum
+        type_name: PaywallGate
+        extensible: true
+        values: [purchase, none]
+        optional: true
+        description: 件の paywall.gate（リモート画面の件の時だけ）。purchase は買うか復元するまで先に進めない、none は閉じても先に進む
+      close_button:
+        type: enum
+        type_name: PaywallCloseButton
+        extensible: true
+        values: [always, never, if_follow_up]
+        optional: true
+        description: 件の paywall.close_button（リモート画面の件の時だけ）
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 流れの段階の id（件が flow の時だけ）
 
   - name: purchase_completed
     kind: outcome
@@ -914,6 +994,202 @@ events:
         values: [yearly, monthly, weekly, lifetime]
         description: 買おうとしたプラン
 
+
+  - name: paywall_step_shown
+    kind: impression
+    dedup: always
+    sent_by: sdk
+    description: ペイウォールの流れ（件の flow）の段階を出した。始めの段階も送る
+    parameters:
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 型 screen の件の id
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: アプリが register したプレースメント
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        description: 出した段階の id
+      screen:
+        type: token
+        type_name: RemoteScreenId
+        pattern: "[a-z0-9_]{1,60}"
+        description: 段階の画面の id
+      from_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 前の段階の id（始めの段階なら無い）
+      via:
+        type: token
+        type_name: ScreenFlowResult
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        optional: true
+        description: 前の段階の結果（close・purchased・failed・画面が next で渡した名前・オファーの帯から開いた時は banner）。始めの段階なら無い
+
+  - name: paywall_gate_resolved
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: register・present が終わり、アプリの続きを呼ぶかが決まった
+    parameters:
+      placement:
+        type: token
+        type_name: CampaignPlacementName
+        pattern: "[a-z0-9_]{1,40}"
+        description: アプリが register したプレースメント
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        optional: true
+        description: 出した件の id（件を出さなかった時は無い）
+      outcome:
+        type: enum
+        type_name: PaywallOutcome
+        values: [entitled, purchased, restored, closed, skipped]
+        description: entitled は権利があった、purchased は買った、restored は復元した、closed は買わずに閉じた、skipped は画面を出さなかった
+      feature_called:
+        type: flag
+        description: アプリの続き（feature）を呼んだか
+      ms:
+        type: count
+        description: register・present を呼んでから終わるまでのミリ秒
+
+  - name: purchase_restored
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: SDK の購入の復元（restorePurchases）が終わった
+    parameters:
+      result:
+        type: enum
+        type_name: PurchaseRestoreResult
+        values: [restored, nothing, failed]
+        description: restored は権利が戻った、nothing は戻す購入が無かった、failed は失敗した
+      count:
+        type: count
+        description: 戻した購入の数
+      failure:
+        type: token
+        type_name: PurchaseRestoreFailure
+        pattern: "[a-z0-9_]{1,40}"
+        optional: true
+        description: 失敗の種類（result が failed の時だけ）
+
+  - name: entitlement_changed
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: SDK の権利の答えが変わった（updates に流した時）
+    parameters:
+      from:
+        type: flag
+        description: 前の答えの isPremium
+      to:
+        type: flag
+        description: 新しい答えの isPremium
+      state:
+        type: enum
+        type_name: EntitlementStatus
+        values: [active, grace, billing_retry, expired, revoked, none]
+        description: 新しい答えの状態
+      source:
+        type: enum
+        type_name: EntitlementSource
+        values: [store, grant, override, local]
+        description: 新しい答えを決めた物
+      plan:
+        type: enum
+        type_name: PurchasePlan
+        values: [annual, monthly, weekly, lifetime, pass]
+        optional: true
+        description: 新しい答えの商品のプラン（無ければ付けない）
+
+  - name: offer_window_started
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: オファーの期間（pricing/offers.json の window_minutes を持つオファー）を開いた
+    parameters:
+      offer:
+        type: token
+        type_name: PricingOfferId
+        pattern: "[a-z][a-z0-9_]{0,39}"
+        description: オファーの id
+      ends_at:
+        type: number
+        description: 期間が終わる時刻（エポックのミリ秒）
+      campaign:
+        type: token
+        type_name: CampaignId
+        pattern: "_set|_invalid|[a-z0-9-]{3,40}"
+        description: 期間を開いた件の id
+      flow_step:
+        type: token
+        type_name: ScreenFlowStepId
+        pattern: "[a-z][a-z0-9_]{0,31}"
+        description: 期間を開いた段階の id
+
+  - name: debug_menu_opened
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: デバッグのメニューを開いた
+    parameters:
+      via:
+        type: enum
+        type_name: DebugMenuVia
+        values: [shake, tap, link, launch]
+        description: shake は振った、tap は隠しのタップ、link はデバッグのリンク、launch は起動の引数
+
+  - name: debug_override_changed
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: デバッグのメニューで上書きを変えた
+    parameters:
+      kind:
+        type: enum
+        type_name: DebugOverrideKind
+        values: [entitlement, purchase, clock, experiment, source]
+        description: 変えた上書きの種類（context.debug の種類と同じ）
+      value:
+        type: token
+        type_name: DebugOverrideValue
+        pattern: "[A-Za-z0-9_.:+-]{1,200}"
+        description: 新しい値。商品の id・日数・案の名前だけで、自由な文字を入れない。外した時は off
+
+  - name: debug_reset
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: デバッグのメニューで状態を戻した
+    parameters:
+      id:
+        type: token
+        type_name: DebugResetId
+        pattern: "[a-z][a-z0-9_.]{0,63}"
+        description: 戻した項目の id（debug.reset.onboarding など）
+
+  - name: debug_scenario_applied
+    kind: interaction
+    dedup: always
+    sent_by: sdk
+    description: デバッグのメニューで場面（いくつかの上書きの組）を当てた
+    parameters:
+      id:
+        type: token
+        type_name: DebugScenarioId
+        pattern: "[a-z][a-z0-9_.]{0,63}"
+        description: 当てた場面の id
 
   - name: sdk_start
     kind: outcome

@@ -189,7 +189,7 @@ struct PreviewScreenOpeningTests {
         let opening = try await Self.preview(http).opening(project.screens[0], in: project, lang: "fr")
         #expect(opening.lang == "ja")
         #expect(opening.request.inlineHeight == RemoteScreenFixtureSetup.inlineHeight)
-        #expect(opening.request.screen.fallback == .app)
+        #expect(opening.request.screen.fallback == .skip)
         let run = try await Self.opened(opening)
         let expected = opening.setup
         #expect(run.setup.plan == expected.plan)

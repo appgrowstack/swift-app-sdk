@@ -1,6 +1,7 @@
 import CampaignCore
 import CampaignTesting
 import Foundation
+import PurchasesCore
 import Testing
 
 private let bundleA = Data("<html>a</html>".utf8)
@@ -64,7 +65,10 @@ private func setup(_ json: ScreenObject) throws -> RemoteScreenHostSetup {
         lang: try #require(json["lang"]?.string), region: try #require(json["region"]?.string),
         actions: actions, urlHosts: Set(manifest["url_hosts"]?.array?.compactMap(\.string) ?? []),
         products: json["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [],
-        screenFacts: json["screen_facts"]?.array?.compactMap(\.string) ?? [], facts: facts)
+        screenFacts: json["screen_facts"]?.array?.compactMap(\.string) ?? [], facts: facts,
+        step: json["step"]?.object.map { step in
+            RemoteScreenFlowStep(next: Set(step["next"]?.array?.compactMap(\.string) ?? []), offerBanner: step["offer_banner"]?.bool ?? false)
+        }, offer: RemoteScreenOffer(json: json["offer"]), closable: json["closable"]?.bool)
 }
 
 private func input(_ json: ScreenObject) throws -> RemoteScreenHostInput {
@@ -120,7 +124,7 @@ struct BridgeCaseTests {
     }
 
     @Test func everyRefusalHasAName() {
-        #expect(RemoteScreenBridgeError.allCases.count == 9)
+        #expect(RemoteScreenBridgeError.allCases.count == 10)
     }
 
     @Test func aBridgeErrorBeforeReadyFallsBack() {
@@ -139,7 +143,8 @@ struct FixtureSetupCaseTests {
         let fixture = try #require(RemoteScreenFixture(json: .object(try Cases.load("screens/fixtures", fixtureName))))
         let kind = try #require(json["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:)))
         let got = RemoteScreenFixtureSetup.setup(screen: try #require(json["screen"]?.string), sha256: try #require(json["sha256"]?.string),
-                                                 kind: kind, fixture: fixture, lang: try #require(json["lang"]?.string))
+                                                 kind: kind, fixture: fixture, lang: try #require(json["lang"]?.string),
+                                                 now: Date(timeIntervalSince1970: Double(json["now"]?.int ?? 0) / 1000))
         let expectJSON = try #require(json["expect"]?.object)
         let want = try setup(expectJSON)
         #expect(got.plan == want.plan, "\(name): plan")
@@ -147,6 +152,7 @@ struct FixtureSetupCaseTests {
         #expect(got.products == want.products, "\(name): products")
         #expect(Set(got.screenFacts) == Set(want.screenFacts) && got.screenFacts.count == want.screenFacts.count, "\(name): screen_facts")
         #expect(got.facts == want.facts, "\(name): facts")
+        #expect(got.offer == want.offer && got.closable == want.closable, "\(name): offer と closable")
         #expect(got.actions.isEmpty && got.urlHosts.isEmpty, "\(name): manifest")
         let store = try #require(expectJSON["store"]?.object)
         #expect(store["purchase"]?.string == "cancelled" && store["restore"]?.string == "nothing", "\(name): store")
@@ -155,9 +161,11 @@ struct FixtureSetupCaseTests {
     @MainActor @Test func purchasingAlwaysCancelsAndRestoresNothing() async throws {
         let fixture = try #require(RemoteScreenFixture(json: .object(try Cases.load("screens/fixtures", "gohobi"))))
         let purchasing = RemoteScreenFixturePurchasing(fixture: fixture)
-        #expect(await purchasing.products(offering: nil) == fixture.products)
-        #expect(await purchasing.purchase(packageID: "$rc_annual", offering: nil) == .cancelled)
-        #expect(await purchasing.restore() == .nothing)
+        let offering = try await purchasing.offering("default")
+        #expect(offering.packages.map(\.id) == fixture.products.map(\.packageID))
+        #expect(offering.packages.map(\.productID) == fixture.products.map(\.productID))
+        #expect(await purchasing.purchase(offering.packages[0], option: nil) == .cancelled)
+        #expect(await purchasing.restore() == .nothingToRestore)
     }
 }
 
@@ -175,7 +183,7 @@ struct SelectCaseTests {
                 return kept == sha ? .matches : .mismatch
             }
         let expect = try #require(json["expect"]?.object)
-        #expect((outcome.shown ?? "app") == expect["shown"]?.string, "\(name)")
+        #expect((outcome.shown ?? "skip") == expect["shown"]?.string, "\(name)")
         #expect((outcome.sha256.map(ScreenJSON.string) ?? .null) == expect["sha256"], "\(name)")
         let failed = expect["failed"]?.array?.compactMap { item -> RemoteScreenSelection.Failed? in
             guard let screen = item.object?["screen"]?.string,

@@ -1,6 +1,7 @@
 import AppGrowStackCore
 import CampaignCore
 import Foundation
+import PurchasesAppGrowStack
 #if canImport(StoreKit)
 import StoreKit
 #endif
@@ -66,12 +67,13 @@ extension AppGrowStack {
 #if canImport(WebKit)
 extension AppGrowStack {
     @MainActor
-    public func remoteScreenHost(purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
+    public func remoteScreenHost(purchases: AppGrowStackPurchases?, actions: [RemoteScreenAppAction] = [],
                                  urlHosts: Set<String> = [], store: any RemoteScreenBundleStore = FileRemoteScreenBundleStore(),
                                  paywallCount: (@MainActor () -> Int)? = nil,
                                  record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> RemoteScreenHost {
         record(startEvent)
-        return RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchasing, actions: actions, urlHosts: urlHosts,
+        return RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchases?.purchasing, entitlements: purchases?.entitlements,
+                                actions: actions, urlHosts: urlHosts,
                                 paywallCount: paywallCount, record: record)
     }
 

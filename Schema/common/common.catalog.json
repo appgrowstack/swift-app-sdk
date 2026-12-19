@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 14,
+  "catalogVersion": 15,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -298,6 +298,39 @@
           "pattern": "[a-z0-9_]{1,40}",
           "maxLength": 64,
           "optional": true
+        },
+        {
+          "key": "gate",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "purchase",
+            "none"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "close_button",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "always",
+            "never",
+            "if_follow_up"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -477,6 +510,39 @@
           "pattern": "[a-z0-9_]{1,40}",
           "maxLength": 64,
           "optional": true
+        },
+        {
+          "key": "gate",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "purchase",
+            "none"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "close_button",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "always",
+            "never",
+            "if_follow_up"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -542,6 +608,39 @@
           "origin": "common",
           "type": "token",
           "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "gate",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "purchase",
+            "none"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "close_button",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "always",
+            "never",
+            "if_follow_up"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
           "maxLength": 64,
           "optional": true
         }
@@ -656,6 +755,39 @@
           "origin": "common",
           "type": "token",
           "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "gate",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "purchase",
+            "none"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "close_button",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "always",
+            "never",
+            "if_follow_up"
+          ],
+          "extensible": true,
+          "appValues": [],
+          "optional": true
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
           "maxLength": 64,
           "optional": true
         }
@@ -1739,6 +1871,322 @@
           ],
           "extensible": true,
           "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "paywall_step_shown",
+      "kind": "impression",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64
+        },
+        {
+          "key": "screen",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,60}",
+          "maxLength": 64
+        },
+        {
+          "key": "from_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "via",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64,
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "paywall_gate_resolved",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "placement",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "outcome",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "entitled",
+            "purchased",
+            "restored",
+            "closed",
+            "skipped"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "feature_called",
+          "origin": "common",
+          "type": "flag"
+        },
+        {
+          "key": "ms",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
+    },
+    {
+      "name": "purchase_restored",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "result",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "restored",
+            "nothing",
+            "failed"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "count",
+          "origin": "common",
+          "type": "count"
+        },
+        {
+          "key": "failure",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64,
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "entitlement_changed",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "from",
+          "origin": "common",
+          "type": "flag"
+        },
+        {
+          "key": "to",
+          "origin": "common",
+          "type": "flag"
+        },
+        {
+          "key": "state",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "active",
+            "grace",
+            "billing_retry",
+            "expired",
+            "revoked",
+            "none"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "source",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "store",
+            "grant",
+            "override",
+            "local"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "plan",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "annual",
+            "monthly",
+            "weekly",
+            "lifetime",
+            "pass"
+          ],
+          "extensible": false,
+          "appValues": [],
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "offer_window_started",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "offer",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,39}",
+          "maxLength": 64
+        },
+        {
+          "key": "ends_at",
+          "origin": "common",
+          "type": "number"
+        },
+        {
+          "key": "campaign",
+          "origin": "common",
+          "type": "token",
+          "pattern": "_set|_invalid|[a-z0-9-]{3,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "flow_step",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,31}",
+          "maxLength": 64
+        }
+      ]
+    },
+    {
+      "name": "debug_menu_opened",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "via",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "shake",
+            "tap",
+            "link",
+            "launch"
+          ],
+          "extensible": false,
+          "appValues": []
+        }
+      ]
+    },
+    {
+      "name": "debug_override_changed",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "kind",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "entitlement",
+            "purchase",
+            "clock",
+            "experiment",
+            "source"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "value",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9_.:+-]{1,200}",
+          "maxLength": 64
+        }
+      ]
+    },
+    {
+      "name": "debug_reset",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "id",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_.]{0,63}",
+          "maxLength": 64
+        }
+      ]
+    },
+    {
+      "name": "debug_scenario_applied",
+      "kind": "interaction",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "id",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_.]{0,63}",
+          "maxLength": 64
         }
       ]
     },

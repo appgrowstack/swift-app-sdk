@@ -127,3 +127,20 @@ public struct FlushReport: Sendable, Equatable {
 
     public let remaining: Int
 }
+
+public struct EnvelopeDebug: Sendable, Hashable, Codable {
+    public var kinds: [String]
+    public var clockOffsetSeconds: Int?
+
+    public init(kinds: [String], clockOffsetSeconds: Int?) {
+        self.kinds = kinds
+        self.clockOffsetSeconds = clockOffsetSeconds
+    }
+
+    var wire: WireValue {
+        .object([
+            "overrides": .array(kinds.map(WireValue.string)),
+            "clock_offset_s": clockOffsetSeconds.map(WireValue.int) ?? .null,
+        ])
+    }
+}

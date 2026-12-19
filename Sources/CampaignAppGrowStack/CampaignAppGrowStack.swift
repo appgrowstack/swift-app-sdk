@@ -56,3 +56,21 @@ extension CampaignParams {
         )
     }
 }
+
+public struct AppGrowStackCampaignClock: CampaignClock {
+    let clock: AppGrowStackClock
+
+    public init(_ clock: AppGrowStackClock) {
+        self.clock = clock
+    }
+
+    public var now: Date { clock.now() }
+
+    public func sleep(seconds: Double) async throws {
+        try await Task.sleep(for: .seconds(seconds))
+    }
+}
+
+extension AppGrowStack {
+    public var campaignClock: AppGrowStackCampaignClock { AppGrowStackCampaignClock(clock) }
+}

@@ -5,14 +5,14 @@
 
 # swift-app-sdk
 
-On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts, notices and the launch order. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
+On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote screens, session records, support, links, notifications, review prompts, notices, purchases and entitlements, the debug menu, and the launch order. Each feature is a separate library product that works on its own. The `*AppGrowStack` products connect a feature to an AppGrowStack server.
 
 [Japanese](README.ja.md)
 
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.25.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.26.0")
 ```
 
 ```swift
@@ -34,11 +34,14 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 | Notifications | `RemoteNotifications` | [docs/notifications.md](docs/notifications.md) |
 | Review prompts | `ReviewCore`, `ReviewSwiftUI` | [docs/review.md](docs/review.md) |
 | Sign-in | `Authentication`, `AuthenticationSession`, `AuthenticationUI`, `AuthenticationApple`, `AuthenticationGoogle`, `AuthenticationFirebase` | [docs/auth.md](docs/auth.md) |
+| Paywall and offer windows | `CampaignCore`, `CampaignSwiftUI`, `CampaignWebKit`, `CampaignTesting` | [docs/paywall.md](docs/paywall.md) |
+| Purchases and entitlements | `PurchasesCore`, `PurchasesStoreKit`, `PurchasesRevenueCat`, `PurchasesTesting` | [docs/purchases.md](docs/purchases.md) |
+| Debug menu | `DebugCore`, `DebugSwiftUI` | [docs/debug.md](docs/debug.md) |
 | Notices | `NoticesCore`, `NoticesSwiftUI` | [docs/notices.md](docs/notices.md) |
 | Media | `MediaCore`, `MediaSwiftUI` | [docs/media.md](docs/media.md) |
 | Launch order | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
 | Build environment | `AppEnvironment` | [docs/environment.md](docs/environment.md) |
-| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `MediaAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
+| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `MediaAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `PurchasesAppGrowStack`, `DebugAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
 
 ## Requirements
 

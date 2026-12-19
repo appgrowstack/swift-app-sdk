@@ -1,0 +1,47 @@
+# Paywall
+
+The app calls a placement by name and the SDK shows the paywall the campaign set chose, buys, follows the campaign's gate and calls the app's next step. The app keeps only the placement names, the next steps, its facts and its actions.
+
+[Japanese](paywall.ja.md)
+
+## Products
+
+| Product | Contents | Depends on |
+|---|---|---|
+| `CampaignCore` | `Paywall`, `PaywallOutcome`, `PaywallPreview`, `PaywallRules`, `ScreenFlow`, `OfferWindows`, `OfferWindowRules`, `PaywallPresenting`, `MinimalPaywallModel`, `PaywallBundledFile` | `PurchasesCore` |
+| `CampaignSwiftUI` | `MinimalPaywall` (the native paywall shown when nothing can be read) | `CampaignCore` |
+| `CampaignWebKit` | `RemoteScreenHost` as the `PaywallPresenting` | `CampaignCore` |
+| `CampaignTesting` | `FakePaywallPresenter`, `FakeOfferWindowServer` | `CampaignCore` |
+| `CampaignAppGrowStack` | `stack.paywall(...)`, `stack.offerWindows()`, `AppGrowStackOfferWindowServer`, `AppGrowStack.bundledCampaigns()` | `AppGrowStackCore` |
+
+## Calling a placement
+
+```swift
+let purchases = stack.purchases(.storeKit, catalog: { catalog })
+let host = stack.remoteScreenHost(purchases: purchases, record: record)
+let paywall = stack.paywall(runtime: runtime, host: host, purchases: purchases, record: record)
+
+paywall.register("feature_locked") { openInsights() }
+let outcome = await paywall.present("onboarding_end")
+let preview = await paywall.presentationResult("onboarding_end")
+```
+
+`register` calls the next step when the gate allows it. `present` returns `PaywallOutcome` (`entitled`, `purchased`, `restored`, `closed`, `skipped`). A person who is already Premium skips the paywall, except on the placements in `Paywall.forEntitledPlacements`. With `gate: purchase` the next step runs only after buying or restoring; with `gate: none` it also runs after closing. `close_button: never` hides the close button and `if_follow_up` shows it only when a follow-up campaign (`after_decline`) would open. When the entitlement arrives while the paywall is shown, the paywall closes. An app with its own paywall reports its close with `reportClosed(_:)`.
+
+## Flows and offer windows
+
+A screen campaign has either `screen` or `flow`. The SDK walks the flow with `PaywallRules.flowStep` (the shared table `paywall/flow`): the step's result (`close`, `purchased`, `restored`, `failed`, `expired`) or the name the screen passed to `next(name)` picks the next step. When a follow-up flow over a `gate: purchase` paywall ends without buying, the original paywall comes back with the offer banner, and `openOffer()` opens the step of the open offer again.
+
+The first time a step with an `offer` is shown, `OfferWindows` opens the window on the device, sends `PUT /v1/pricing/offer-windows/:offer` and resends at the next `sync()` when it could not be sent. The earlier start wins, windows from other devices are added at `sync()`, and a purchase of the offer's offering marks the window used. The screen's context has `offer` (`id`, `state`, `ends_at`) while the window is open and `closable: false` when the close button is hidden. The rules follow the shared table `paywall/offer-window`.
+
+## When nothing can be read
+
+The order is the last set read, then the bundled file `appgrowstack-campaigns.json`, then `MinimalPaywall`. The bundled file is `{"set": <signed set>, "bundles": {"<sha256>": "<base64>"}}`; the set's signature is checked with the app's public keys and each bundle with its hash. `MinimalPaywall` shows the app name, the `default` Offering, buy, restore and the set's `legal` links, and is shown only for `gate: purchase` or a placement whose `fallback_gate` is `purchase`.
+
+## The debug menu
+
+`debugPlacements()`, `debugScreens()`, `presentIgnoringConditions(placement:)`, `present(screen:placement:)` and `explain(placement:)` on `Paywall`, and `debugOfferWindows()` and `clearOfferWindows(includingServer:)` on `OfferWindows`, are what the debug menu reads.
+
+## Testing
+
+`FakePaywallPresenter` records each step (screen, flow step, close button, offer banner) and ends it with `end(_:)` or `purchase(_:)`. `FakeOfferWindowServer` answers the offer window API in memory.

@@ -28,3 +28,14 @@ public struct CampaignOffer<Placement: CampaignPlacement>: Identifiable {
 
     public var id: UUID { presentation.id }
 }
+
+public enum CampaignResetPart: String, Sendable, Hashable, CaseIterable {
+    case counts, sides, set
+}
+
+public struct CampaignLoadedSet: Sendable, Hashable {
+    public let version: Int
+    public let result: String
+    public let fetchedAt: Date?
+    public let etag: String?
+}

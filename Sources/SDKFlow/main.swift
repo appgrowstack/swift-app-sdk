@@ -42,13 +42,13 @@ final class Env: @unchecked Sendable {
         }
     }
 
-    func stack(firstSeenMs: Int?) -> AppGrowStack {
+    func stack(firstSeenMs: Int?, reason: AppEnvironment.Reason = .simulator) -> AppGrowStack {
         AppGrowStack(
             publicKey: "pk_flow",
             server: .staging,
             installID: "flow-install",
             firstSeenAt: firstSeenMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-            app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", environment: AppEnvironment(reason: .simulator), lang: "ja", region: "JP"),
+            app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", environment: AppEnvironment(reason: reason), lang: "ja", region: "JP"),
             storage: stackStorage,
             deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "flow-device"),
             http: FakeHTTP(env: self),
@@ -406,7 +406,7 @@ struct NoClipboard: LinkClipboard {
 func serve() async {
     let env = Env()
     let stores: [any Store] = [EnvStore(env: env), ConfigStore(env: env), BundledStore(), SessionsStore(env: env), MediaStore(env: env),
-                               LinksStore(env: env)]
+                               LinksStore(env: env), PurchasesStore(env: env), DebugStore(env: env), PaywallStore(env: env)]
     func write(_ value: J) {
         FileHandle.standardOutput.write(Data((value.text + "\n").utf8))
     }

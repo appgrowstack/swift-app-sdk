@@ -1,4 +1,5 @@
 import Foundation
+import PurchasesCore
 
 public protocol RemoteScreenClock: Sendable {
     func nowMs() -> Int
@@ -85,6 +86,15 @@ extension RemoteScreenSurface {
     public var isGone: Bool { false }
 }
 
+public enum RemoteScreenStepEnd: Sendable, Hashable {
+    case closed(RemoteScreenCloseHow)
+    case purchased
+    case restored
+    case failed
+    case next(String)
+    case openOffer
+}
+
 public struct RemoteScreenPlatform: Sendable {
     public var openURL: @MainActor @Sendable (URL) -> Void
     public var haptic: @MainActor @Sendable (RemoteScreenHaptic) -> Void
@@ -104,7 +114,9 @@ public final class RemoteScreenRun {
     public private(set) var timings: RemoteScreenTimings
     public private(set) var readyHeight: Double?
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
+    public var onStepEnd: ((RemoteScreenStepEnd) -> Void)?
     public var onGone: (() -> Void)?
+    public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     public private(set) var paywallClose: CampaignPaywallClose?
     public var surface: (any RemoteScreenSurface)?
 
@@ -116,7 +128,8 @@ public final class RemoteScreenRun {
 
     private var machine: RemoteScreenHostMachine
     private var paywall: RemoteScreenPaywallRecorder
-    private let purchasing: (any RemoteScreenPurchasing)?
+    private let purchases: ScreenPurchases?
+    public private(set) var packages: [PurchasePackage]
     private let actions: [String: RemoteScreenAppAction]
     private let platform: RemoteScreenPlatform
     private let clock: any RemoteScreenClock
@@ -131,14 +144,16 @@ public final class RemoteScreenRun {
     private var restored = false
     private var waitingForPurchase: [Int]?
 
-    public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any RemoteScreenPurchasing)?,
+    public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
+                entitlements: EntitlementResolver? = nil, packages: [PurchasePackage] = [],
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
                 timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 }, held: [RemoteScreenEvent]? = nil,
                 record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.request = request
         self.held = held
         self.paywallCount = paywallCount
-        self.purchasing = purchasing
+        self.purchases = purchasing.map { ScreenPurchases(purchasing: $0, entitlements: entitlements) }
+        self.packages = packages
         self.actions = actions
         self.platform = platform
         self.clock = clock
@@ -193,11 +208,24 @@ public final class RemoteScreenRun {
         return ready
     }
 
-    public func update(facts: [String: RemoteScreenFact], products: [RemoteScreenProduct]) {
+    public func update(facts: [String: RemoteScreenFact], packages: [PurchasePackage]) {
+        self.packages = packages
+        update(facts: facts, products: packages.map { RemoteScreenProduct(package: $0) })
+    }
+
+    public func restep(_ step: RemoteScreenFlowStep?, facts: [String: RemoteScreenFact]) {
+        machine.restep(step)
+        update(facts: facts, products: machine.setup.products)
+    }
+
+    func update(facts: [String: RemoteScreenFact], products: [RemoteScreenProduct]) {
         var next = machine.setup
         next.facts = facts
         next.products = products
+        next.offer = request.paywall?.offer
+        next.closable = request.paywall?.closable
         guard next.context != machine.setup.context || next.products != machine.setup.products else { return }
+        machine.reoffer(next.offer, closable: next.closable)
         handle(machine.step(.update(atMs: now, facts: facts, products: products)))
     }
 
@@ -209,6 +237,7 @@ public final class RemoteScreenRun {
     public func retarget(_ request: RemoteScreenRequest) {
         self.request = request
         machine.retarget(RemoteScreenPlan(request))
+        machine.restep(request.paywall?.step)
         paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
     }
 
@@ -337,16 +366,18 @@ public final class RemoteScreenRun {
         switch call {
         case .purchase(_, let packageID):
             let product = machine.setup.products.first { $0.packageID == packageID }
-            guard let purchasing, let product else {
+            guard let purchases, let product, let package = packages.first(where: { $0.id == packageID }) else {
                 answer = .purchase(.failed)
                 break
             }
             paywall.purchaseTapped(product, at: Date()).forEach(record)
-            let result = await purchasing.purchase(packageID: packageID, offering: request.offering)
+            let outcome = await purchases.purchase(package, option: request.paywall?.purchaseOption)
+            let result = RemoteScreenPurchaseResult(outcome)
+            if case .purchased(let transaction) = outcome { onPurchased?(transaction) }
             paywall.purchaseResult(product, result, at: Date()).forEach(record)
             answer = .purchase(result)
         case .restore:
-            let result = await purchasing?.restore() ?? .failed
+            let result: RemoteScreenRestoreResult = if let purchases { RemoteScreenRestoreResult(await purchases.restore()) } else { .failed }
             restored = result == .restored
             answer = .restore(result)
         }
@@ -358,7 +389,10 @@ public final class RemoteScreenRun {
         handle(machine.settle(call, answer, at: now))
         guard case .purchase(let result) = answer else { return }
         for id in sameAnswer { surface?.deliver(RemoteScreenHostRules.reply(id, result: .string(result.rawValue))) }
+        if result == .failed, request.paywall?.step != nil { onStepEnd?(.failed) }
     }
+
+    public var wasRestored: Bool { restored }
 
     private func perform(_ effect: RemoteScreenHostEffect) {
         switch effect {
@@ -372,6 +406,11 @@ public final class RemoteScreenRun {
             paywall.closed(how, restored: restored, at: now).forEach(record)
             paywallClose = paywall.close(how, at: now)
             onEnd?(how)
+            onStepEnd?(how == .purchased ? (restored ? .restored : .purchased) : .closed(how))
+        case .next(let name):
+            onStepEnd?(.next(name))
+        case .openOffer:
+            onStepEnd?(.openOffer)
         case .purchase, .restore:
             break
         case .action(let name, let args):
@@ -387,7 +426,9 @@ public final class RemoteScreenRun {
 @MainActor
 public final class RemoteScreenOpener {
     public let bundles: RemoteScreenBundles
-    private let purchasing: (any RemoteScreenPurchasing)?
+    private let purchasing: (any StorePurchasing)?
+    private let entitlements: EntitlementResolver?
+    public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     private let actions: [String: RemoteScreenAppAction]
     private let urlHosts: Set<String>
     public let lang: String
@@ -397,7 +438,8 @@ public final class RemoteScreenOpener {
     private let paywallCount: @MainActor () -> Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
 
-    public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
+    public init(bundles: RemoteScreenBundles, purchasing: (any StorePurchasing)?, entitlements: EntitlementResolver? = nil,
+                actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String, region: String, platform: RemoteScreenPlatform = .init(),
                 clock: any RemoteScreenClock = SystemRemoteScreenClock(), paywallCount: (@MainActor () -> Int)? = nil,
                 record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
@@ -405,6 +447,7 @@ public final class RemoteScreenOpener {
         self.paywallCount = paywallCount ?? { shownPaywalls.next() }
         self.bundles = bundles
         self.purchasing = purchasing
+        self.entitlements = entitlements
         self.actions = Dictionary(actions.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         self.urlHosts = urlHosts
         self.lang = lang
@@ -414,8 +457,9 @@ public final class RemoteScreenOpener {
         self.record = record
     }
 
-    public func products(for request: RemoteScreenRequest) async -> [RemoteScreenProduct] {
-        request.screen.kind.isInline ? [] : await purchasing?.products(offering: request.offering) ?? []
+    public func packages(for request: RemoteScreenRequest) async -> [PurchasePackage] {
+        guard !request.screen.kind.isInline, let purchasing else { return [] }
+        return (try? await purchasing.offering(OfferingID(rawValue: request.offering ?? "default")).packages) ?? []
     }
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
@@ -434,10 +478,11 @@ public final class RemoteScreenOpener {
         }
         var screens = request.screens
         screens[request.screen.id] = request.screen
-        let products = await products(for: request)
+        let packages = await packages(for: request)
+        let products = packages.map { RemoteScreenProduct(package: $0) }
         var tried: Set<String> = []
         var next = request.screen.id
-        while next != "app", tried.insert(next).inserted, let spec = screens[next] {
+        while next != "skip", tried.insert(next).inserted, let spec = screens[next] {
             next = spec.fallback.text
             let stored = fetchesMissing ? await bundles.storedOrFetched(sha256: spec.sha256) : await bundles.stored(sha256: spec.sha256)
             if let reason = RemoteScreenSelection.failure(spec, stored: stored.hash) {
@@ -454,9 +499,12 @@ public final class RemoteScreenOpener {
             let shown = request.with(screen: spec)
             let setup = RemoteScreenHostSetup(
                 plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
-                products: products, screenFacts: spec.facts, facts: request.facts)
-            let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, actions: actions, platform: platform,
-                                      clock: clock, timings: timings, paywallCount: paywallCount, held: held, record: record)
+                products: products, screenFacts: spec.facts, facts: request.facts, step: request.paywall?.step, offer: request.paywall?.offer,
+                closable: request.paywall?.closable)
+            let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, entitlements: entitlements, packages: packages,
+                                      actions: actions, platform: platform, clock: clock, timings: timings, paywallCount: paywallCount,
+                                      held: held, record: record)
+            run.onPurchased = { [weak self] transaction in self?.onPurchased?(transaction) }
             let surface = makeSurface(shown, data, setup.context)
             guard waits else {
                 run.start(on: surface, webViewAtMs: clock.nowMs())

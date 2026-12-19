@@ -58,10 +58,19 @@ let package = Package(
         .library(name: "PreviewAppGrowStack", targets: ["PreviewAppGrowStack"]),
         .library(name: "SessionsAppGrowStack", targets: ["SessionsAppGrowStack"]),
         .library(name: "SetupAppGrowStack", targets: ["SetupAppGrowStack"]),
-        .library(name: "SupportAppGrowStack", targets: ["SupportAppGrowStack"])
+        .library(name: "SupportAppGrowStack", targets: ["SupportAppGrowStack"]),
+        .library(name: "PurchasesCore", targets: ["PurchasesCore"]),
+        .library(name: "PurchasesStoreKit", targets: ["PurchasesStoreKit"]),
+        .library(name: "PurchasesRevenueCat", targets: ["PurchasesRevenueCat"]),
+        .library(name: "PurchasesTesting", targets: ["PurchasesTesting"]),
+        .library(name: "PurchasesAppGrowStack", targets: ["PurchasesAppGrowStack"]),
+        .library(name: "DebugCore", targets: ["DebugCore"]),
+        .library(name: "DebugSwiftUI", targets: ["DebugSwiftUI"]),
+        .library(name: "DebugAppGrowStack", targets: ["DebugAppGrowStack"])
     ],
     dependencies: [
-        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", .upToNextMajor(from: "9.0.0"))
+        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", .upToNextMajor(from: "9.0.0")),
+        .package(url: "https://github.com/RevenueCat/purchases-ios-spm.git", .upToNextMajor(from: "5.114.0"))
     ],
     targets: [
         .target(name: "AppEnvironment"),
@@ -70,10 +79,10 @@ let package = Package(
         .target(name: "AnalyticsBatchSink", dependencies: ["AnalyticsCore", "AppEnvironment"]),
         .target(name: "AnalyticsTesting", dependencies: ["AnalyticsCore"]),
         .target(name: "ExperimentCore"),
-        .target(name: "CampaignCore", dependencies: ["ExperimentCore"]),
-        .target(name: "CampaignSwiftUI", dependencies: ["CampaignCore"]),
-        .target(name: "CampaignWebKit", dependencies: ["CampaignCore"]),
-        .target(name: "CampaignTesting", dependencies: ["CampaignCore"]),
+        .target(name: "CampaignCore", dependencies: ["ExperimentCore", "PurchasesCore"]),
+        .target(name: "CampaignSwiftUI", dependencies: ["CampaignCore", "PurchasesCore"]),
+        .target(name: "CampaignWebKit", dependencies: ["CampaignCore", "CampaignSwiftUI", "PurchasesCore"]),
+        .target(name: "CampaignTesting", dependencies: ["CampaignCore", "PurchasesCore", "PurchasesTesting"]),
         .target(name: "ConfigCore", dependencies: ["ExperimentCore"]),
         .target(name: "ConfigSwiftUI", dependencies: ["ConfigCore"]),
         .target(name: "ConfigTesting", dependencies: ["ConfigCore"]),
@@ -99,23 +108,39 @@ let package = Package(
         .target(name: "AuthenticationApple", dependencies: ["Authentication"]),
         .target(name: "AuthenticationGoogle", dependencies: ["Authentication", .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS")]),
         .target(name: "AuthenticationFirebase", dependencies: ["Authentication"]),
+        .target(name: "PurchasesCore"),
+        .target(name: "PurchasesStoreKit", dependencies: ["PurchasesCore"]),
+        .target(name: "PurchasesRevenueCat", dependencies: [
+            "PurchasesCore", "PurchasesStoreKit", .product(name: "RevenueCat", package: "purchases-ios-spm"),
+        ]),
+        .target(name: "PurchasesTesting", dependencies: ["PurchasesCore"]),
+        .target(name: "DebugCore", dependencies: ["AppEnvironment"]),
+        .target(name: "DebugSwiftUI", dependencies: ["DebugCore"]),
         .target(name: "AppGrowStackCore", dependencies: ["AppEnvironment", "ConfigCore"]),
-        .target(name: "CampaignAppGrowStack", dependencies: ["AppGrowStackCore", "CampaignCore", "CampaignWebKit", "ConfigCore"]),
+        .target(name: "CampaignAppGrowStack", dependencies: [
+            "AppGrowStackCore", "CampaignCore", "CampaignWebKit", "ConfigCore", "PurchasesAppGrowStack", "PurchasesCore",
+        ]),
         .target(name: "ConfigAppGrowStack", dependencies: ["AppGrowStackCore", "ConfigCore"]),
         .target(name: "LinksAppGrowStack", dependencies: ["AppGrowStackCore", "AppLinks"]),
         .target(name: "MediaAppGrowStack", dependencies: ["AppGrowStackCore", "ConfigCore", "MediaCore"]),
         .target(name: "NotificationsAppGrowStack", dependencies: ["AppGrowStackCore", "RemoteNotifications"]),
         .target(name: "NoticesAppGrowStack", dependencies: ["AppGrowStackCore", "NoticesCore"]),
-        .target(name: "PreviewAppGrowStack", dependencies: ["AppEnvironment", "AppGrowStackCore", "PreviewCore", "CampaignCore", "CampaignWebKit"]),
+        .target(name: "PreviewAppGrowStack", dependencies: ["AppEnvironment", "AppGrowStackCore", "PreviewCore", "CampaignCore", "CampaignWebKit", "PurchasesCore"]),
         .target(name: "SessionsAppGrowStack", dependencies: ["AppGrowStackCore", "SessionsCore"]),
         .target(name: "SupportAppGrowStack", dependencies: ["AppGrowStackCore", "SupportCore"]),
+        .target(name: "PurchasesAppGrowStack", dependencies: ["AppGrowStackCore", "PurchasesCore"]),
+        .target(name: "DebugAppGrowStack", dependencies: [
+            "AnalyticsBatchSink", "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "CampaignAppGrowStack", "CampaignCore", "ConfigCore",
+            "DebugCore", "PurchasesAppGrowStack", "PurchasesCore", "SessionsCore",
+        ]),
         .target(name: "SetupAppGrowStack", dependencies: [
             "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "LinksAppGrowStack", "SessionsAppGrowStack",
             "SessionsCapture", "SessionsCore",
         ]),
         .executableTarget(name: "SDKFlow", dependencies: [
             "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "ConfigCore", "ConfigTesting", "ConfigAppGrowStack", "MediaAppGrowStack", "MediaCore",
-            "SessionsCore", "SessionsTesting", "SessionsAppGrowStack"
+            "SessionsCore", "SessionsTesting", "SessionsAppGrowStack", "PurchasesCore", "PurchasesTesting", "PurchasesAppGrowStack",
+            "AnalyticsCore", "DebugCore", "DebugAppGrowStack", "CampaignAppGrowStack",
         ]),
 
         .testTarget(name: "AppEnvironmentTests", dependencies: ["AppEnvironment"]),
@@ -123,7 +148,9 @@ let package = Package(
         .testTarget(name: "AnalyticsSwiftUITests", dependencies: ["AnalyticsSwiftUI", "AnalyticsTesting"]),
         .testTarget(name: "AnalyticsBatchSinkTests", dependencies: ["AnalyticsBatchSink", "AnalyticsCore", "AppEnvironment"]),
         .testTarget(name: "ExperimentCoreTests", dependencies: ["ExperimentCore"]),
-        .testTarget(name: "CampaignCoreTests", dependencies: ["CampaignCore", "CampaignTesting", "ExperimentCore"]),
+        .testTarget(name: "CampaignCoreTests", dependencies: [
+            "CampaignCore", "CampaignTesting", "ExperimentCore", "PurchasesCore", "PurchasesTesting",
+        ]),
         .testTarget(name: "CampaignSwiftUITests", dependencies: ["CampaignSwiftUI", "CampaignTesting"]),
         .testTarget(name: "ConfigCoreTests", dependencies: ["ConfigCore", "ConfigTesting", "ExperimentCore"]),
         .testTarget(name: "ConfigSwiftUITests", dependencies: ["ConfigSwiftUI", "ConfigCore", "ConfigTesting"]),
@@ -146,15 +173,32 @@ let package = Package(
         .testTarget(name: "AuthenticationAppleTests", dependencies: ["AuthenticationApple"]),
         .testTarget(name: "AuthenticationFirebaseTests", dependencies: ["AuthenticationFirebase", "Authentication"]),
         .testTarget(name: "AppGrowStackCoreTests", dependencies: ["AppEnvironment", "AppGrowStackCore", "ConfigCore", "ConfigTesting"]),
-        .testTarget(name: "CampaignAppGrowStackTests", dependencies: ["AppEnvironment", "CampaignAppGrowStack", "AppGrowStackCore", "CampaignCore", "CampaignTesting", "CampaignWebKit", "ConfigCore", "ConfigTesting"]),
+        .testTarget(name: "CampaignAppGrowStackTests", dependencies: [
+            "AppEnvironment", "CampaignAppGrowStack", "AppGrowStackCore", "CampaignCore", "CampaignTesting", "CampaignWebKit", "ConfigCore",
+            "ConfigTesting", "PurchasesCore", "PurchasesTesting",
+        ]),
         .testTarget(name: "ConfigAppGrowStackTests", dependencies: ["AppEnvironment", "ConfigAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "LinksAppGrowStackTests", dependencies: ["AppEnvironment", "LinksAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "MediaAppGrowStackTests", dependencies: ["AppEnvironment", "AppGrowStackCore", "ConfigCore", "MediaAppGrowStack", "MediaCore"]),
         .testTarget(name: "NotificationsAppGrowStackTests", dependencies: ["AppEnvironment", "NotificationsAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "NoticesAppGrowStackTests", dependencies: ["AppEnvironment", "NoticesAppGrowStack", "NoticesCore", "AppGrowStackCore"]),
-        .testTarget(name: "PreviewAppGrowStackTests", dependencies: ["AppEnvironment", "PreviewAppGrowStack", "PreviewCore", "AppGrowStackCore", "CampaignCore", "CampaignTesting"]),
+        .testTarget(name: "PreviewAppGrowStackTests", dependencies: [
+            "AppEnvironment", "PreviewAppGrowStack", "PreviewCore", "AppGrowStackCore", "CampaignCore", "CampaignTesting", "PurchasesCore",
+        ]),
         .testTarget(name: "SessionsAppGrowStackTests", dependencies: ["AppEnvironment", "SessionsAppGrowStack", "AppGrowStackCore", "SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SupportAppGrowStackTests", dependencies: ["AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"]),
+        .testTarget(name: "PurchasesCoreTests", dependencies: ["PurchasesCore", "PurchasesTesting"]),
+        .testTarget(name: "PurchasesStoreKitTests", dependencies: ["PurchasesCore", "PurchasesStoreKit"]),
+        .testTarget(name: "PurchasesRevenueCatTests", dependencies: ["PurchasesCore", "PurchasesRevenueCat", "PurchasesStoreKit"]),
+        .testTarget(name: "PurchasesAppGrowStackTests", dependencies: [
+            "AppEnvironment", "AppGrowStackCore", "PurchasesAppGrowStack", "PurchasesCore", "PurchasesTesting",
+        ]),
+        .testTarget(name: "DebugCoreTests", dependencies: ["AppEnvironment", "DebugCore"]),
+        .testTarget(name: "DebugSwiftUITests", dependencies: ["DebugCore", "DebugSwiftUI"]),
+        .testTarget(name: "DebugAppGrowStackTests", dependencies: [
+            "AnalyticsBatchSink", "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "CampaignAppGrowStack", "CampaignCore", "CampaignTesting",
+            "ConfigCore", "DebugAppGrowStack", "DebugCore", "PurchasesAppGrowStack", "PurchasesCore", "PurchasesTesting",
+        ]),
         .testTarget(name: "SetupAppGrowStackTests", dependencies: [
             "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
         ])

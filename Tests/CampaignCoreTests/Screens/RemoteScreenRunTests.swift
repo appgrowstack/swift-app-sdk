@@ -1,6 +1,8 @@
 import CampaignCore
 import CampaignTesting
 import Foundation
+import PurchasesCore
+import PurchasesTesting
 import Testing
 
 private let pageA = Data("<html>a</html>".utf8)
@@ -10,32 +12,46 @@ private let hashB = RemoteScreenBundles.sha256(pageB)
 
 private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)
 
-private func screen(_ id: String, _ sha: String, kind: RemoteScreenKind = .paywall, fallback: String = "app", minHost: String = "0.1.0") -> RemoteScreenSpec {
+private func screen(_ id: String, _ sha: String, kind: RemoteScreenKind = .paywall, fallback: String = "skip", minHost: String = "0.1.0") -> RemoteScreenSpec {
     RemoteScreenSpec(id: id, sha256: sha, kind: kind, minHost: ["ios": minHost], fallback: RemoteScreenFallback(fallback)!)
 }
 
-@MainActor
-private final class HeldPurchasing: RemoteScreenPurchasing {
+private final class HeldPurchasing: StorePurchasing, @unchecked Sendable {
     let products: [RemoteScreenProduct]
-    private(set) var purchases = 0
-    private var held: CheckedContinuation<RemoteScreenPurchaseResult, Never>?
+    private let lock = NSLock()
+    private var count = 0
+    private var held: CheckedContinuation<PurchaseOutcome, Never>?
 
     init(_ products: [RemoteScreenProduct]) { self.products = products }
 
-    var isHolding: Bool { held != nil }
+    var isHolding: Bool { lock.withLock { held != nil } }
+    var purchases: Int { lock.withLock { count } }
 
-    func products(offering: String?) async -> [RemoteScreenProduct] { products }
-
-    func purchase(packageID: String, offering: String?) async -> RemoteScreenPurchaseResult {
-        purchases += 1
-        return await withCheckedContinuation { held = $0 }
+    func offering(_ id: OfferingID) async throws(PurchaseFailure) -> PurchaseOffering {
+        PurchaseOffering(id: id, packages: products.map { $0.package(offering: id) })
     }
 
-    func restore() async -> RemoteScreenRestoreResult { .nothing }
+    func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                count += 1
+                held = continuation
+            }
+        }
+    }
 
-    func finish(_ result: RemoteScreenPurchaseResult) {
-        held?.resume(returning: result)
-        held = nil
+    func restore() async -> RestoreOutcome { .nothingToRestore }
+    func currentTransactions() async -> [StoreTransaction] { [] }
+    func transactionUpdates() -> AsyncStream<StoreTransaction> { AsyncStream { $0.finish() } }
+    func storeEntitlement() async -> StoreEntitlement? { nil }
+
+    func finish(_ outcome: PurchaseOutcome) {
+        let waiting = lock.withLock {
+            let waiting = held
+            held = nil
+            return waiting
+        }
+        waiting?.resume(returning: outcome)
     }
 }
 
@@ -51,7 +67,7 @@ private struct ScreenHarness {
     let opener: RemoteScreenOpener
 
     init(stored: [String: Data] = [hashA: pageA, hashB: pageB],
-         purchasing: (any RemoteScreenPurchasing)? = FakeRemoteScreenPurchasing(products: [nil: [annual]])) {
+         purchasing: (any StorePurchasing)? = FakePurchasing(screens: ["default": [annual]])) {
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: clock, record: sink.record)
     }
@@ -89,14 +105,14 @@ struct RemoteScreenRunTests {
     }
 
     @Test func withoutAPriceTierTheHostIsAskedForItsOwnOffering() async throws {
-        let purchasing = FakeRemoteScreenPurchasing(products: [nil: [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
+        let purchasing = FakePurchasing(screens: ["default": [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
         let harness = ScreenHarness(purchasing: purchasing)
         _ = try #require(await harness.open(["a": .ready(height: nil)]))
-        #expect(purchasing.offeringsAsked == [nil])
+        #expect(purchasing.offeringsAsked == ["default"])
     }
 
     @Test func aPaywallWithoutProductsIsNeverOpenedAndEndsInTheApp() async {
-        let harness = ScreenHarness(purchasing: FakeRemoteScreenPurchasing(products: [:]))
+        let harness = ScreenHarness(purchasing: FakePurchasing(screens: [:]))
         var made = 0
         let run = await harness.open(["a": .ready(height: nil), "b": .ready(height: nil)]) { _ in made += 1 }
         #expect(run == nil)
@@ -112,7 +128,7 @@ struct RemoteScreenRunTests {
     }
 
     @Test func aPaywallWithoutProductsFallsBackToAScreenThatSellsNothing() async throws {
-        let harness = ScreenHarness(purchasing: FakeRemoteScreenPurchasing(products: [:]))
+        let harness = ScreenHarness(purchasing: FakePurchasing(screens: [:]))
         let run = try #require(await harness.open(["a": .ready(height: nil), "b": .ready(height: nil)], bKind: .fullscreen))
         #expect(run.request.screen.id == "b")
         #expect(harness.failures() == ["a:no_products"])
@@ -166,11 +182,11 @@ struct RemoteScreenRunTests {
     }
 
     @Test func aCardOpensWithoutAskingForPrices() async throws {
-        let purchasing = FakeRemoteScreenPurchasing(products: [nil: [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
+        let purchasing = FakePurchasing(screens: ["default": [RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)]])
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore([hashA: pageA]))
         let opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
                                         record: RecordingRemoteScreenSink().record)
-        let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("app")!)
+        let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("skip")!)
         _ = try #require(await opener.open(RemoteScreenRequest(screen: card, placement: "home_top")) { _, _, _ in FakeRemoteScreenSurface(.ready(height: 80)) })
         #expect(purchasing.offeringsAsked.isEmpty)
     }

@@ -2,7 +2,7 @@ import Foundation
 
 public enum AppGrowStackSDK {
     public static let name = "swift-appgrowstack"
-    public static let version = "0.25.1"
+    public static let version = "0.26.0"
 }
 
 public struct AppGrowStackSegmentMembership: Sendable, Hashable, Codable {
@@ -58,7 +58,7 @@ extension AppGrowStack {
 
     @discardableResult
     public func refreshSegments(force: Bool = false, assignment: AppGrowStackAssignment? = nil, storefront: String? = nil) async -> Bool {
-        let now = clock()
+        let now = clock.now()
         if !force, let saved = segmentStore.membership, now.timeIntervalSince(saved.fetchedAt) < Self.segmentsMaxAge,
            now >= saved.fetchedAt { return false }
         var request = request("GET", "/v1/people/me/segments", sdk: AppGrowStackSDK.name, version: AppGrowStackSDK.version)
@@ -69,7 +69,7 @@ extension AppGrowStack {
         guard let (data, response) = try? await send(request), AppGrowStackAnswer(status: response.statusCode) == .accepted,
               let answer = Self.segmentsAnswer(data) else { return false }
         segmentStore.membership = AppGrowStackSegmentMembership(ids: answer.ids, priceTier: answer.priceTier,
-                                                                priceExperiment: answer.priceExperiment, fetchedAt: clock())
+                                                                priceExperiment: answer.priceExperiment, fetchedAt: clock.now())
         return true
     }
 

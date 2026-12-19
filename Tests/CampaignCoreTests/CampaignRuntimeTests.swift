@@ -15,8 +15,8 @@ nonisolated(unsafe) private let runtimeSet = Fixture.set([], extra: [
         "screen": "card_a", "layer": "card_home", "holdout": NSNull(), "review": ["review_by": "2026-12-26"],
     ]],
     "screens": [
-        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "app", "facts": ["habit_count"]],
-        "card_a": ["sha256": sha, "kind": "card", "fallback": "app"],
+        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]],
+        "card_a": ["sha256": sha, "kind": "card", "fallback": "skip"],
     ],
     "pricing": ["tiers": [["id": "t4800", "offering": "tier_4800"], ["id": "t6000", "offering": "no_trial", "default": true]]],
 ])
@@ -191,10 +191,10 @@ struct CampaignRuntimeTests {
 
     @Test func mapsTheScreenAndThePriceTier() throws {
         let script = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-        let screen = CampaignScreen(id: "paywall_a", sha256: sha, kind: "paywall", minHost: "0.1.0", fallback: "app", facts: ["n"],
+        let screen = CampaignScreen(id: "paywall_a", sha256: sha, kind: "paywall", minHost: "0.1.0", fallback: "skip", facts: ["n"],
                                     bytes: 1000, scriptSHA256: script)
         let spec = try #require(CampaignScreenMapping.spec(screen))
-        #expect(spec.kind == .paywall && spec.fallback == .app && spec.minHost == ["ios": "0.1.0"] && spec.swipeToClose)
+        #expect(spec.kind == .paywall && spec.fallback == .skip && spec.minHost == ["ios": "0.1.0"] && spec.swipeToClose)
         #expect(spec.scriptSHA256 == script && spec.bytes == 1000)
         #expect(spec.presentation == .full)
         let sheet = CampaignScreen(id: "paywall_b", sha256: sha, kind: "paywall", presentation: "sheet")
@@ -237,27 +237,26 @@ struct CampaignRuntimeTests {
         #expect(CampaignScreenMapping.spec(CampaignScreen(id: "a", sha256: sha, kind: "paywall"))?.close == nil)
     }
 
-    @Test func aPlacementWithItsOwnOfferingSellsThatOfferingInsteadOfThePersonsTier() throws {
+    @Test func aCampaignWithItsOwnOfferingSellsThatOfferingInsteadOfThePersonsTier() throws {
         let json = """
         {"schema_version":1,"project":"p","version":3,"campaigns":[],"targets":{},
          "screens":{"paywall_a":{"sha256":"\(sha)","kind":"paywall","bytes":1000,"close":"end"}},
-         "pricing":{"version":1,"tiers":[{"id":"t4800","offering":"tier_4800"},{"id":"t6000","offering":"no_trial","default":true}]},
-         "placement_offerings":{"after_close":"offer_after_close"}}
+         "pricing":{"version":1,"tiers":[{"id":"t4800","offering":"tier_4800"},{"id":"t6000","offering":"no_trial","default":true}]}}
         """
         guard case .loaded(let set, _) = CampaignSetLoader.load(Data(json.utf8), registry: CampaignRegistry(placements: [], actions: [:], facts: [:], assets: []))
         else { Issue.record("set not loaded"); return }
         let screen = try #require(set.screens["paywall_a"])
-        func request(_ placement: String) -> RemoteScreenRequest? {
-            CampaignScreenMapping.request(CampaignScreenChoice(campaign: "c1", screen: screen, setVersion: 3, placement: placement), set: set,
-                                           facts: [:], personTier: "t4800", assignmentSource: "app_transaction", storefront: "JPN")
+        func request(_ paywall: CampaignPaywall?) -> RemoteScreenRequest? {
+            CampaignScreenMapping.request(CampaignScreenChoice(campaign: "c1", screen: screen, setVersion: 3, placement: "after_close", paywall: paywall),
+                                           set: set, facts: [:], personTier: "t4800", assignmentSource: "app_transaction", storefront: "JPN")
         }
-        let afterClose = try #require(request("after_close"))
-        #expect(afterClose.offering == "offer_after_close")
-        #expect(afterClose.priceTier == nil)
-        #expect(afterClose.screen.close == .end)
-        let locked = try #require(request("locked_feature"))
-        #expect(locked.offering == "tier_4800")
-        #expect(locked.priceTier == "t4800")
+        let pinned = try #require(request(CampaignPaywall(offering: "offer_after_close")))
+        #expect(pinned.offering == "offer_after_close")
+        #expect(pinned.priceTier == nil)
+        #expect(pinned.screen.close == .end)
+        let tiered = try #require(request(nil))
+        #expect(tiered.offering == "tier_4800")
+        #expect(tiered.priceTier == "t4800")
     }
 }
 

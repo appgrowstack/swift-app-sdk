@@ -331,12 +331,14 @@ public final class CampaignEngine: CampaignEventObserving {
         return ruling.decision
     }
 
-    public func peekScreen(placement: String, facts: [String: CampaignValue] = [:]) async -> CampaignScreenDecision {
+    public func peekScreen(placement: String, facts: [String: CampaignValue] = [:], signal: [String: CampaignValue] = [:]) async
+        -> CampaignScreenDecision {
         await prepare()
         if let launchFetch { await launchFetch.value }
         guard let state, let set, state.fetchedAt != nil else { return .none }
-        let input = makeInput(set: set, state: state, now: clock.now, event: CampaignObservedEvent(name: placement, props: facts),
+        var input = makeInput(set: set, state: state, now: clock.now, event: CampaignObservedEvent(name: placement, props: facts.merging(signal) { $1 }),
                               internalDevice: isInternalDevice(), launchEvents: launchEvents)
+        if CampaignDeclineSignal.followUpPlacements.contains(placement) { input.history.lastPopupAt = popupBeforeLast }
         let registered = self.facts
         return await CampaignRules.decideScreen(input, placement: placement) { name in
             if let value = facts[name] { return value }
@@ -399,6 +401,23 @@ public final class CampaignEngine: CampaignEventObserving {
         await storage.saveState(state)
         return signal
     }
+
+    public func forcedScreen(placement: String, campaign id: String? = nil) async -> CampaignScreenChoice? {
+        await prepare()
+        if let launchFetch { await launchFetch.value }
+        guard let set else { return nil }
+        let candidates = set.campaigns
+            .filter { $0.type == .screen && $0.status == "active" && $0.placements.contains(placement) && (id == nil || $0.id == id) }
+            .sorted(by: CampaignRules.ranksBefore)
+        for campaign in candidates {
+            guard let ref = campaign.screen, let (screen, params) = CampaignRules.screen(ref, set: set, params: params) else { continue }
+            return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement, params: params,
+                                        paywall: campaign.paywall, flow: campaign.flow)
+        }
+        return nil
+    }
+
+    public var campaignParams: CampaignParams { params }
 
     public var paywallDeclines: Int { state?.paywallDeclines ?? 0 }
 
@@ -520,7 +539,8 @@ public final class CampaignEngine: CampaignEventObserving {
     private func showScreen(_ selection: CampaignDecision.Selection, screen: CampaignScreen, setVersion: Int) async {
         guard let presentScreen else { return }
         let choice = CampaignScreenChoice(campaign: selection.campaign.id, screen: screen, setVersion: setVersion,
-                                          placement: CampaignRules.onEvent, params: selection.params, trigger: selection.trigger)
+                                          placement: CampaignRules.onEvent, params: selection.params, trigger: selection.trigger,
+                                          paywall: selection.campaign.paywall, flow: selection.campaign.flow)
         showingScreen = true
         await presentScreen(choice)
         showingScreen = false
@@ -673,6 +693,24 @@ public final class CampaignEngine: CampaignEventObserving {
         return true
     }
 
+    public func resetState(_ parts: Set<CampaignResetPart>) async {
+        await prepare()
+        guard var state else { return }
+        if parts.contains(.counts) {
+            state.history = .init()
+            state.paywallDeclines = 0
+        }
+        if parts.contains(.sides) { state.sides = [:] }
+        if parts.contains(.set) {
+            state.etag = nil
+            state.fetchedAt = nil
+            set = nil
+            await storage.saveSet(Data())
+        }
+        self.state = state
+        await storage.saveState(state)
+    }
+
     public func carryOverDismissal(campaign: String, at date: Date) async {
         await prepare()
         guard var state else { return }
@@ -681,6 +719,11 @@ public final class CampaignEngine: CampaignEventObserving {
         state.history.campaigns[campaign, default: CampaignRecord()].dismissedAt = date
         self.state = state
         await storage.saveState(state)
+    }
+
+    public var loadedSet: CampaignLoadedSet? {
+        guard let lastLoad else { return nil }
+        return CampaignLoadedSet(version: lastLoad.version, result: lastLoad.result.rawValue, fetchedAt: state?.fetchedAt, etag: state?.etag)
     }
 
     public var history: CampaignHistory { state?.history ?? .init() }

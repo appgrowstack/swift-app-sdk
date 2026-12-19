@@ -493,15 +493,24 @@ public struct CampaignScreenChoice: Sendable, Equatable, Hashable {
     public let placement: String
     public let params: [String]
     public let trigger: String
+    public let paywall: CampaignPaywall?
+    public let flow: ScreenFlow?
 
     public init(campaign: String, screen: CampaignScreen, setVersion: Int, placement: String, params: [String] = [],
-                trigger: String? = nil) {
+                trigger: String? = nil, paywall: CampaignPaywall? = nil, flow: ScreenFlow? = nil) {
         self.campaign = campaign
         self.screen = screen
         self.setVersion = setVersion
         self.placement = placement
         self.params = params
         self.trigger = trigger ?? placement
+        self.paywall = paywall
+        self.flow = flow
+    }
+
+    public func with(screen: CampaignScreen, params extra: [String] = []) -> CampaignScreenChoice {
+        CampaignScreenChoice(campaign: campaign, screen: screen, setVersion: setVersion, placement: placement, params: params + extra,
+                             trigger: trigger, paywall: paywall, flow: flow)
     }
 }
 
@@ -580,7 +589,7 @@ extension CampaignRules {
             } else {
                 ruling.outcomes[winner.id] = .show
                 ruling.decision = .show(CampaignScreenChoice(campaign: winner.id, screen: screen, setVersion: version,
-                                                             placement: placement, params: params))
+                                                             placement: placement, params: params, paywall: winner.paywall, flow: winner.flow))
             }
             for (loser, _, _) in candidates.dropFirst() { ruling.outcomes[loser.id] = .lowerPriority }
         } else if let top = heldOut.sorted(by: ranksBefore).first {
@@ -590,14 +599,16 @@ extension CampaignRules {
     }
 
     static func screen(of campaign: Campaign, _ input: CampaignDecisionInput) -> (CampaignScreen, [String])? {
-        switch campaign.screen {
-        case .id(let id)?:
-            return input.set.screens[id].map { ($0, []) }
-        case .param(let key)?:
-            guard let id = input.params.read(key, .string), let screen = input.set.screens[id] else { return nil }
+        campaign.screen.flatMap { screen($0, set: input.set, params: input.params) }
+    }
+
+    public static func screen(_ ref: CampaignScreenRef, set: CampaignSet, params: CampaignParams) -> (CampaignScreen, [String])? {
+        switch ref {
+        case .id(let id):
+            return set.screens[id].map { ($0, []) }
+        case .param(let key):
+            guard let id = params.read(key, .string), let screen = set.screens[id] else { return nil }
             return (screen, [key])
-        case nil:
-            return nil
         }
     }
 }

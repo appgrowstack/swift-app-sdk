@@ -1,5 +1,5 @@
 {
-  "originHash" : "40e880549a8493190e0f77c61fb1a28159c198355a14823518b41b1ac6b2f311",
+  "originHash" : "0a837099dc89597bad1c7d3bb9d6296634461e658fdfd0b869c840c0e1e9f74f",
   "pins" : [
     {
       "identity" : "app-check",
@@ -71,6 +71,15 @@
       "state" : {
         "revision" : "f4a19a3c313dc2616c70bb49d29a799fb16be837",
         "version" : "2.4.1"
+      }
+    },
+    {
+      "identity" : "purchases-ios-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RevenueCat/purchases-ios-spm.git",
+      "state" : {
+        "revision" : "f745267fbb8bc105f55f78585bcfd9d288b29c83",
+        "version" : "5.114.0"
       }
     }
   ],

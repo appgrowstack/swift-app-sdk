@@ -1,5 +1,5 @@
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 14 }] as const;
+export const INCLUDES = [{ name: "common", version: 15 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -15,6 +15,10 @@ export const SignInSource = ["onboarding", "settings", "gate"] as const;
 export type SignInSource = (typeof SignInSource)[number];
 export const PaywallSource = ["onboarding", "settings", "limit", "entry_limit"] as const;
 export type PaywallSource = (typeof PaywallSource)[number];
+export const PaywallGate = ["purchase", "none"] as const;
+export type PaywallGate = (typeof PaywallGate)[number];
+export const PaywallCloseButton = ["always", "never", "if_follow_up"] as const;
+export type PaywallCloseButton = (typeof PaywallCloseButton)[number];
 export const Variant = ["cards", "plain"] as const;
 export type Variant = (typeof Variant)[number];
 export const PaywallLoadResult = ["ok", "unavailable"] as const;
@@ -71,6 +75,20 @@ export const RemoteScreenCloseHow = ["close_button", "swipe", "action", "purchas
 export type RemoteScreenCloseHow = (typeof RemoteScreenCloseHow)[number];
 export const RemoteScreenFailure = ["host_too_old", "bundle_missing", "hash_mismatch", "timeout", "bridge_error", "no_products"] as const;
 export type RemoteScreenFailure = (typeof RemoteScreenFailure)[number];
+export const PaywallOutcome = ["entitled", "purchased", "restored", "closed", "skipped"] as const;
+export type PaywallOutcome = (typeof PaywallOutcome)[number];
+export const PurchaseRestoreResult = ["restored", "nothing", "failed"] as const;
+export type PurchaseRestoreResult = (typeof PurchaseRestoreResult)[number];
+export const EntitlementStatus = ["active", "grace", "billing_retry", "expired", "revoked", "none"] as const;
+export type EntitlementStatus = (typeof EntitlementStatus)[number];
+export const EntitlementSource = ["store", "grant", "override", "local"] as const;
+export type EntitlementSource = (typeof EntitlementSource)[number];
+export const PurchasePlan = ["annual", "monthly", "weekly", "lifetime", "pass"] as const;
+export type PurchasePlan = (typeof PurchasePlan)[number];
+export const DebugMenuVia = ["shake", "tap", "link", "launch"] as const;
+export type DebugMenuVia = (typeof DebugMenuVia)[number];
+export const DebugOverrideKind = ["entitlement", "purchase", "clock", "experiment", "source"] as const;
+export type DebugOverrideKind = (typeof DebugOverrideKind)[number];
 export const MediaFailedReason = ["unknown_key", "no_variant", "download_failed", "hash_mismatch", "not_entitled", "kind_mismatch"] as const;
 export type MediaFailedReason = (typeof MediaFailedReason)[number];
 export const LinkOpenedKind = ["short", "store_page", "app", "deferred"] as const;
@@ -144,6 +162,9 @@ export const EVENTS = {
       pw_id: { type: "token", origin: "common", pattern: "[a-f0-9]{8}", maxLength: 64 },
       nth: { type: "bucket", origin: "common", edges: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], values: ["0", "1_1", "2_2", "3_3", "4_4", "5_5", "6_6", "7_7", "8_8", "9_9", "10_10", "11_plus"] },
       placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      gate: { type: "enum", origin: "common", optional: true, values: PaywallGate, extensible: true },
+      close_button: { type: "enum", origin: "common", optional: true, values: PaywallCloseButton, extensible: true },
+      flow_step: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
       variant: { type: "enum", origin: "app", values: Variant, extensible: false },
     },
   },
@@ -180,6 +201,9 @@ export const EVENTS = {
       product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
       open_s: { type: "count", origin: "common" },
       placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      gate: { type: "enum", origin: "common", optional: true, values: PaywallGate, extensible: true },
+      close_button: { type: "enum", origin: "common", optional: true, values: PaywallCloseButton, extensible: true },
+      flow_step: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
     },
   },
   paywall_purchase_result: {
@@ -191,6 +215,9 @@ export const EVENTS = {
       result: { type: "enum", origin: "common", values: PurchaseResult, extensible: true },
       sheet_s: { type: "count", origin: "common" },
       placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      gate: { type: "enum", origin: "common", optional: true, values: PaywallGate, extensible: true },
+      close_button: { type: "enum", origin: "common", optional: true, values: PaywallCloseButton, extensible: true },
+      flow_step: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
     },
   },
   paywall_backgrounded: {
@@ -211,6 +238,9 @@ export const EVENTS = {
       product: { type: "enum", origin: "common", optional: true, values: PlanPeriod, extensible: true },
       open_s: { type: "count", origin: "common" },
       placement: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      gate: { type: "enum", origin: "common", optional: true, values: PaywallGate, extensible: true },
+      close_button: { type: "enum", origin: "common", optional: true, values: PaywallCloseButton, extensible: true },
+      flow_step: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
     },
   },
   purchase_completed: {
@@ -440,6 +470,79 @@ export const EVENTS = {
       product: { type: "enum", origin: "common", values: PlanPeriod, extensible: true },
     },
   },
+  paywall_step_shown: {
+    kind: "impression", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      campaign: { type: "token", origin: "common", pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      flow_step: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
+      screen: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,60}", maxLength: 64 },
+      from_step: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
+      via: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
+    },
+  },
+  paywall_gate_resolved: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      placement: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      campaign: { type: "token", origin: "common", optional: true, pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      outcome: { type: "enum", origin: "common", values: PaywallOutcome, extensible: false },
+      feature_called: { type: "flag", origin: "common" },
+      ms: { type: "count", origin: "common" },
+    },
+  },
+  purchase_restored: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      result: { type: "enum", origin: "common", values: PurchaseRestoreResult, extensible: false },
+      count: { type: "count", origin: "common" },
+      failure: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+    },
+  },
+  entitlement_changed: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      from: { type: "flag", origin: "common" },
+      to: { type: "flag", origin: "common" },
+      state: { type: "enum", origin: "common", values: EntitlementStatus, extensible: false },
+      source: { type: "enum", origin: "common", values: EntitlementSource, extensible: false },
+      plan: { type: "enum", origin: "common", optional: true, values: PurchasePlan, extensible: false },
+    },
+  },
+  offer_window_started: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      offer: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_]{0,39}", maxLength: 64 },
+      ends_at: { type: "number", origin: "common" },
+      campaign: { type: "token", origin: "common", pattern: "_set|_invalid|[a-z0-9-]{3,40}", maxLength: 64 },
+      flow_step: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_]{0,31}", maxLength: 64 },
+    },
+  },
+  debug_menu_opened: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      via: { type: "enum", origin: "common", values: DebugMenuVia, extensible: false },
+    },
+  },
+  debug_override_changed: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      kind: { type: "enum", origin: "common", values: DebugOverrideKind, extensible: false },
+      value: { type: "token", origin: "common", pattern: "[A-Za-z0-9_.:+-]{1,200}", maxLength: 64 },
+    },
+  },
+  debug_reset: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      id: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_.]{0,63}", maxLength: 64 },
+    },
+  },
+  debug_scenario_applied: {
+    kind: "interaction", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      id: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_.]{0,63}", maxLength: 64 },
+    },
+  },
   sdk_start: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -495,7 +598,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -508,14 +611,14 @@ export interface EventProps {
   onboarding_completed: { flow?: string; steps: number };
   signed_in: { provider: SignInProvider; source: SignInSource };
   experiment_assigned: { experiment: string; arm: string };
-  paywall_shown: { source: PaywallSource; pw_id: string; nth: "0" | "1_1" | "2_2" | "3_3" | "4_4" | "5_5" | "6_6" | "7_7" | "8_8" | "9_9" | "10_10" | "11_plus"; placement?: string; variant: Variant };
+  paywall_shown: { source: PaywallSource; pw_id: string; nth: "0" | "1_1" | "2_2" | "3_3" | "4_4" | "5_5" | "6_6" | "7_7" | "8_8" | "9_9" | "10_10" | "11_plus"; placement?: string; gate?: PaywallGate; close_button?: PaywallCloseButton; flow_step?: string; variant: Variant };
   paywall_loaded: { source: PaywallSource; pw_id: string; result: PaywallLoadResult; load_s: number };
   paywall_scrolled: { source: PaywallSource; pw_id: string; section: PaywallSection };
   paywall_plan_selected: { source: PaywallSource; pw_id: string; to: PlanPeriod };
-  paywall_purchase_tapped: { source: PaywallSource; pw_id: string; product: PlanPeriod; open_s: number; placement?: string };
-  paywall_purchase_result: { source: PaywallSource; pw_id: string; product: PlanPeriod; result: PurchaseResult; sheet_s: number; placement?: string };
+  paywall_purchase_tapped: { source: PaywallSource; pw_id: string; product: PlanPeriod; open_s: number; placement?: string; gate?: PaywallGate; close_button?: PaywallCloseButton; flow_step?: string };
+  paywall_purchase_result: { source: PaywallSource; pw_id: string; product: PlanPeriod; result: PurchaseResult; sheet_s: number; placement?: string; gate?: PaywallGate; close_button?: PaywallCloseButton; flow_step?: string };
   paywall_backgrounded: { source: PaywallSource; pw_id: string; open_s: number };
-  paywall_closed: { source: PaywallSource; pw_id: string; result: PaywallCloseResult; via: PaywallCloseVia; product?: PlanPeriod; open_s: number; placement?: string };
+  paywall_closed: { source: PaywallSource; pw_id: string; result: PaywallCloseResult; via: PaywallCloseVia; product?: PlanPeriod; open_s: number; placement?: string; gate?: PaywallGate; close_button?: PaywallCloseButton; flow_step?: string };
   purchase_completed: { source: PaywallSource; pw_id: string; product: PlanPeriod };
   restore_completed: { source: RestoreSource; result: RestoreResult };
   review_requested: { moment: ReviewMomentName };
@@ -540,6 +643,15 @@ export interface EventProps {
   paywall_declined: { placement: string; campaign?: string; screen?: string; plan_selected: boolean; seconds: number; via?: PaywallCloseVia };
   paywall_purchase_abandoned: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
   paywall_purchase_failed: { placement: string; campaign?: string; screen?: string; product: PlanPeriod };
+  paywall_step_shown: { campaign: string; placement: string; flow_step: string; screen: string; from_step?: string; via?: string };
+  paywall_gate_resolved: { placement: string; campaign?: string; outcome: PaywallOutcome; feature_called: boolean; ms: number };
+  purchase_restored: { result: PurchaseRestoreResult; count: number; failure?: string };
+  entitlement_changed: { from: boolean; to: boolean; state: EntitlementStatus; source: EntitlementSource; plan?: PurchasePlan };
+  offer_window_started: { offer: string; ends_at: number; campaign: string; flow_step: string };
+  debug_menu_opened: { via: DebugMenuVia };
+  debug_override_changed: { kind: DebugOverrideKind; value: string };
+  debug_reset: { id: string };
+  debug_scenario_applied: { id: string };
   sdk_start: { sdk: string; ms: number };
   media_failed: { key: string; reason: MediaFailedReason; catalog_version: number };
   app_updated: { from_version: string; to_version: string };

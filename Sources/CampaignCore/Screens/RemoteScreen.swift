@@ -1,4 +1,5 @@
 import Foundation
+import PurchasesCore
 
 public enum RemoteScreenKind: String, Sendable, Hashable, CaseIterable {
     case paywall
@@ -42,18 +43,18 @@ public enum RemoteScreenClose: String, Sendable, Hashable, CaseIterable {
 }
 
 public enum RemoteScreenFallback: Sendable, Hashable {
-    case app
+    case skip
     case screen(String)
 
     public init?(_ text: String) {
-        if text == "app" { self = .app; return }
+        if text == "skip" { self = .skip; return }
         guard RemoteScreenSpec.isID(text) else { return nil }
         self = .screen(text)
     }
 
     public var text: String {
         switch self {
-        case .app: "app"
+        case .skip: "skip"
         case .screen(let id): id
         }
     }
@@ -74,7 +75,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public let dismissAfterSeconds: Int?
 
     public init(id: String, sha256: String, kind: RemoteScreenKind, minHost: [String: String] = [:],
-                fallback: RemoteScreenFallback = .app, facts: [String] = [], swipeToClose: Bool = true,
+                fallback: RemoteScreenFallback = .skip, facts: [String] = [], swipeToClose: Bool = true,
                 presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil,
                 close: RemoteScreenClose? = nil, dismissAfterSeconds: Int? = nil) {
         self.id = id
@@ -95,7 +96,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         guard RemoteScreenSpec.isID(id), let object = json.object,
               let sha = object["sha256"]?.string, Self.isSHA256(sha),
               let kind = object["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:)),
-              let fallback = RemoteScreenFallback(object["fallback"]?.string ?? "app") else { return nil }
+              let fallback = RemoteScreenFallback(object["fallback"]?.string ?? "skip") else { return nil }
         var minHost: [String: String] = [:]
         for (platform, value) in object["min_host"]?.object?.entries ?? [] {
             if let text = value.string { minHost[platform] = text }
@@ -169,10 +170,13 @@ public struct RemoteScreenRequest: Sendable {
     public var assignmentSource: String?
     public var facts: [String: RemoteScreenFact]
     public var inlineHeight: ClosedRange<Double>?
+    public var paywall: RemoteScreenPaywallContext?
 
     public init(screen: RemoteScreenSpec, screens: [String: RemoteScreenSpec] = [:], placement: String, source: String? = nil, campaign: String? = nil,
                 priceTier: String? = nil, offering: String? = nil, setVersion: Int = 0,
-                assignmentSource: String? = nil, facts: [String: RemoteScreenFact] = [:], inlineHeight: ClosedRange<Double>? = nil) {
+                assignmentSource: String? = nil, facts: [String: RemoteScreenFact] = [:], inlineHeight: ClosedRange<Double>? = nil,
+                paywall: RemoteScreenPaywallContext? = nil) {
+        self.paywall = paywall
         self.screen = screen
         self.screens = screens
         self.placement = placement
@@ -190,6 +194,31 @@ public struct RemoteScreenRequest: Sendable {
         var copy = self
         copy.screen = screen
         return copy
+    }
+
+    public var showsCloseButton: Bool { paywall?.closeButton ?? true }
+}
+
+public struct RemoteScreenPaywallContext: Sendable, Hashable {
+    public var closable: Bool? { closeButton ? nil : false }
+
+    public var gate: PaywallGate
+    public var closeButtonSetting: PaywallCloseButton
+    public var closeButton: Bool
+    public var flowStep: String?
+    public var step: RemoteScreenFlowStep?
+    public var purchaseOption: PurchaseOption?
+    public var offer: RemoteScreenOffer?
+
+    public init(gate: PaywallGate = .none, closeButtonSetting: PaywallCloseButton = .always, closeButton: Bool = true, flowStep: String? = nil,
+                step: RemoteScreenFlowStep? = nil, purchaseOption: PurchaseOption? = nil, offer: RemoteScreenOffer? = nil) {
+        self.offer = offer
+        self.gate = gate
+        self.closeButtonSetting = closeButtonSetting
+        self.closeButton = closeButton
+        self.flowStep = flowStep
+        self.step = step
+        self.purchaseOption = purchaseOption
     }
 }
 

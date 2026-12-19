@@ -29,7 +29,7 @@ public struct PreviewScreenOpening: Sendable {
     }
 
     public static func request(_ spec: RemoteScreenSpec, fixture: RemoteScreenFixture) -> RemoteScreenRequest {
-        let shown = RemoteScreenSpec(id: spec.id, sha256: spec.sha256, kind: spec.kind, minHost: spec.minHost, fallback: .app,
+        let shown = RemoteScreenSpec(id: spec.id, sha256: spec.sha256, kind: spec.kind, minHost: spec.minHost, fallback: .skip,
                                      facts: fixture.facts.keys.sorted(), swipeToClose: spec.swipeToClose, presentation: spec.presentation,
                                      bytes: spec.bytes, scriptSHA256: spec.scriptSHA256, close: spec.close)
         return RemoteScreenRequest(screen: shown, screens: [shown.id: shown], placement: RemoteScreenFixtureSetup.placement,

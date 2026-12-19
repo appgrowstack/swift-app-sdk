@@ -14,9 +14,9 @@ public final class AppGrowStack: Sendable {
     public let deviceHash: String
     let http: any AppGrowStackHTTP
     let segmentStore: any AppGrowStackSegmentStore
-    let clock: @Sendable () -> Date
+    public let clock: AppGrowStackClock
     let storage: any AppGrowStackStorage
-    private let adopted: AppGrowStackAdoptedPerson
+    let adopted: AppGrowStackAdoptedPerson
     let previewBox = AppGrowStackPreviewBox()
     public let startMs: Int
 
@@ -37,7 +37,7 @@ public final class AppGrowStack: Sendable {
         self.segmentStore = segmentStore
         self.storage = storage
         self.adopted = AppGrowStackAdoptedPerson(storage.personID.flatMap(AppGrowStackIdentity.validPersonID))
-        self.clock = now
+        self.clock = AppGrowStackClock(device: now)
         self.publicKey = publicKey
         self.server = server
         self.installID = installID.lowercased()

@@ -44,6 +44,18 @@ enum JSONValue: Sendable, Hashable, Codable {
     var int: Int? { if case .int(let value) = self { value } else { nil } }
     var isNull: Bool { self == .null }
 
+    var foundation: Any {
+        switch self {
+        case .null: NSNull()
+        case .bool(let value): value
+        case .int(let value): value
+        case .double(let value): value
+        case .string(let value): value
+        case .array(let items): items.map(\.foundation)
+        case .object(let object): object.mapValues(\.foundation)
+        }
+    }
+
     var number: Double? {
         switch self {
         case .int(let value): Double(value)

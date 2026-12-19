@@ -1,5 +1,6 @@
 import ExperimentCore
 import Foundation
+import PurchasesCore
 
 package enum CampaignSetLoader {
     public static let schemaVersion = 1
@@ -33,24 +34,66 @@ package enum CampaignSetLoader {
             screenItems = array
         }
         let screens = screensOf(root["screens"])
+        let offers = offersOf(root["offers"])
         var campaigns: [Campaign] = []
         var rejections: [Rejection] = []
         var seen: Set<String> = []
         let tagged = items.map { ($0, false) } + screenItems.map { ($0, true) }
         for (item, isScreen) in tagged {
             do throws(CampaignRejection) {
-                let campaign = try parseCampaign(item, registry: registry, targets: targets, screens: screens, screen: isScreen)
+                let campaign = try parseCampaign(item, registry: registry, targets: targets, screens: screens, offers: offers, screen: isScreen)
                 guard seen.insert(campaign.id).inserted else { throw CampaignRejection.invalid }
                 campaigns.append(campaign)
             } catch {
                 rejections.append(Rejection(campaign: rejectedID(item), reason: error.reason))
             }
         }
-        return .loaded(CampaignSet(project: project, version: version, policy: policy(root["policy"]),
-                                   targets: targets, campaigns: campaigns,
-                                   releases: releasesOf(root["releases"]), screens: screens,
-                                   priceTiers: priceTiersOf(root["pricing"]),
-                                   placementOfferings: placementOfferingsOf(root["placement_offerings"])), rejections: rejections)
+        var set = CampaignSet(project: project, version: version, policy: policy(root["policy"]), targets: targets, campaigns: campaigns,
+                              releases: releasesOf(root["releases"]), screens: screens, priceTiers: priceTiersOf(root["pricing"]))
+        set.catalog = catalogOf(root)
+        set.legal = legalOf(root["legal"])
+        set.placements = placementsOf(root["placements"])
+        set.offers = offers
+        return .loaded(set, rejections: rejections)
+    }
+
+    private static func catalogOf(_ root: [String: JSONValue]) -> PurchaseCatalog {
+        var paywall: [String: Any] = [:]
+        if let offerings = root["offerings"] { paywall["offerings"] = offerings.foundation }
+        if let entitlement = root["entitlement"]?.string { paywall["entitlement"] = entitlement }
+        return (try? PurchaseCatalog(paywall: paywall)) ?? .empty
+    }
+
+    private static func legalOf(_ json: JSONValue?) -> CampaignLegal? {
+        guard let object = json?.object, let terms = object["terms"]?.string.flatMap(httpsURL),
+              let privacy = object["privacy"]?.string.flatMap(httpsURL) else { return nil }
+        return CampaignLegal(terms: terms, privacy: privacy)
+    }
+
+    private static func httpsURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    private static func placementsOf(_ json: JSONValue?) -> [String: PaywallGate] {
+        var placements: [String: PaywallGate] = [:]
+        for (name, value) in json?.object ?? [:] {
+            guard isName(name), let gate = value.object?["fallback_gate"]?.string.flatMap(PaywallGate.init(rawValue:)) else { continue }
+            placements[name] = gate
+        }
+        return placements
+    }
+
+    private static func offersOf(_ json: JSONValue?) -> [CampaignTimedOffer] {
+        (json?.array ?? []).compactMap { item in
+            guard let object = item.object, let id = object["id"]?.string, !id.isEmpty,
+                  let offering = object["offering"]?.string.map { OfferingID(rawValue: $0) }, offering.isValid,
+                  let minutes = object["window_minutes"]?.int, (1...10080).contains(minutes) else { return nil }
+            let store = object["store_offer"]?.object.map { raw in
+                CampaignTimedOffer.StoreOffer(ios: raw["ios"]?.string, android: raw["android"]?.string)
+            }
+            return CampaignTimedOffer(id: id, offering: offering, windowMinutes: minutes, storeOffer: store)
+        }
     }
 
     private static func screensOf(_ json: JSONValue?) -> [String: CampaignScreen] {
@@ -70,8 +113,8 @@ package enum CampaignSetLoader {
                     minHost = text
                 }
             }
-            let fallback = entry["fallback"]?.string ?? "app"
-            guard fallback == "app" || isName(fallback) else { continue }
+            let fallback = entry["fallback"]?.string ?? "skip"
+            guard fallback == "skip" || isName(fallback) else { continue }
             let facts = entry["facts"]?.array?.compactMap(\.string) ?? []
             let swipe = entry["dismiss"]?.object?["swipe"]?.bool ?? true
             let overlay = kind == "banner" && entry["presentation"]?.string == "overlay"
@@ -89,15 +132,6 @@ package enum CampaignSetLoader {
                                          dismissAfterSeconds: dismissAfter)
         }
         return screens
-    }
-
-    private static func placementOfferingsOf(_ json: JSONValue?) -> [String: String] {
-        var offerings: [String: String] = [:]
-        for (placement, value) in json?.object ?? [:] {
-            guard isName(placement), let offering = value.string, (1...100).contains(offering.count) else { continue }
-            offerings[placement] = offering
-        }
-        return offerings
     }
 
     private static func priceTiersOf(_ json: JSONValue?) -> [CampaignPriceTier] {
@@ -166,12 +200,12 @@ package enum CampaignSetLoader {
     }
 
     private static func parseCampaign(_ json: JSONValue, registry: CampaignRegistry, targets: [String: CampaignTarget],
-                                      screens: [String: CampaignScreen], screen: Bool) throws(CampaignRejection) -> Campaign {
+                                      screens: [String: CampaignScreen], offers: [CampaignTimedOffer], screen: Bool) throws(CampaignRejection) -> Campaign {
         guard let object = json.object else { throw .invalid }
         let isScreenType = object["type"]?.string == CampaignType.screen.rawValue
         guard isScreenType == screen else { throw .invalid }
         if isScreenType {
-            return try parseScreenCampaign(object, registry: registry, screens: screens)
+            return try parseScreenCampaign(object, registry: registry, screens: screens, offers: offers)
         }
         guard let schema = object["schema_version"]?.int else { throw .invalid }
         guard schema <= schemaVersion else { throw .init(.schemaTooNew) }
@@ -208,7 +242,7 @@ package enum CampaignSetLoader {
     }
 
     private static func parseScreenCampaign(_ object: [String: JSONValue], registry: CampaignRegistry,
-                                            screens: [String: CampaignScreen]) throws(CampaignRejection) -> Campaign {
+                                            screens: [String: CampaignScreen], offers: [CampaignTimedOffer]) throws(CampaignRejection) -> Campaign {
         if let schema = object["schema_version"] {
             guard let number = schema.int else { throw .invalid }
             guard number <= schemaVersion else { throw .init(.schemaTooNew) }
@@ -216,17 +250,18 @@ package enum CampaignSetLoader {
         guard let id = object["id"]?.string, isCampaignID(id) || isName(id),
               let status = object["status"]?.string, ["active", "paused", "draft"].contains(status),
               let placementItems = object["placements"]?.array, !placementItems.isEmpty,
-              let rawScreen = object["screen"] else { throw .invalid }
+              (object["screen"] == nil) != (object["flow"] == nil) else { throw .invalid }
         let placements = placementItems.compactMap(\.string)
         guard placements.count == placementItems.count, placements.allSatisfy(isName) else { throw .invalid }
+        let flow = try object["flow"].map { (raw: JSONValue) throws(CampaignRejection) -> ScreenFlow in try flowOf(raw, screens: screens, offers: offers) }
         let screen: CampaignScreenRef
-        if let key = CampaignParams.key(rawScreen) {
-            screen = .param(key)
+        if let flow {
+            guard let start = flow.steps[flow.start] else { throw .invalid }
+            screen = start.screen
         } else {
-            guard let id = rawScreen.string, isName(id) else { throw .invalid }
-            guard screens[id] != nil else { throw .init(.unknownScreen) }
-            screen = .id(id)
+            screen = try screenRefOf(object["screen"], screens: screens)
         }
+        let paywall = try object["paywall"].map { (raw: JSONValue) throws(CampaignRejection) -> CampaignPaywall in try paywallOf(raw) }
         guard let layer = object["layer"]?.string, ExperimentLayer.isName(layer),
               case .some(let holdout) = holdoutOf(object["holdout"]) else { throw .invalid }
         var priority = 0
@@ -275,8 +310,58 @@ package enum CampaignSetLoader {
             startsAt: object["starts_at"] == nil ? nil : try timestamp(object, "starts_at"),
             endsAt: object["ends_at"] == nil ? nil : try timestamp(object, "ends_at"),
             triggers: triggers, audience: audience, limits: limits, layer: layer, holdout: holdout, values: [:], textKey: nil,
-            onTap: .none, placements: placements, screen: screen, signalWhere: signalWhere
+            onTap: .none, placements: placements, screen: screen, signalWhere: signalWhere, paywall: paywall, flow: flow
         )
+    }
+
+    private static func screenRefOf(_ json: JSONValue?, screens: [String: CampaignScreen]) throws(CampaignRejection) -> CampaignScreenRef {
+        guard let json else { throw .invalid }
+        if let key = CampaignParams.key(json) { return .param(key) }
+        guard let id = json.string, isName(id) else { throw .invalid }
+        guard screens[id] != nil else { throw .init(.unknownScreen) }
+        return .id(id)
+    }
+
+    private static func paywallOf(_ json: JSONValue) throws(CampaignRejection) -> CampaignPaywall {
+        guard let object = json.object, Set(object.keys).isSubset(of: ["gate", "close_button", "offering"]) else { throw .invalid }
+        var paywall = CampaignPaywall()
+        if let raw = object["gate"] {
+            guard let gate = raw.string.flatMap(PaywallGate.init(rawValue:)) else { throw .init(.unknownValue) }
+            paywall.gate = gate
+        }
+        if let raw = object["close_button"] {
+            guard let button = raw.string.flatMap(PaywallCloseButton.init(rawValue:)) else { throw .init(.unknownValue) }
+            paywall.closeButton = button
+        }
+        if let raw = object["offering"] {
+            guard let offering = raw.string.map { OfferingID(rawValue: $0) }, offering.isValid else { throw .invalid }
+            paywall.offering = offering
+        }
+        return paywall
+    }
+
+    private static func flowOf(_ json: JSONValue, screens: [String: CampaignScreen], offers: [CampaignTimedOffer]) throws(CampaignRejection) -> ScreenFlow {
+        guard let object = json.object, let start = object["start"]?.string, let rawSteps = object["steps"]?.object,
+              !rawSteps.isEmpty, rawSteps.count <= ScreenFlow.maxSteps else { throw .invalid }
+        var steps: [String: ScreenFlowStep] = [:]
+        for (id, value) in rawSteps {
+            guard isName(id), let step = value.object else { throw .invalid }
+            let screen = try screenRefOf(step["screen"], screens: screens)
+            var next: [String: String] = [:]
+            for (result, target) in step["next"]?.object ?? [:] {
+                guard ScreenFlow.isBridgeName(result), let target = target.string else { throw .invalid }
+                next[result] = target
+            }
+            var offering: OfferingID?
+            if let raw = step["offering"] {
+                guard let name = raw.string.map { OfferingID(rawValue: $0) }, name.isValid else { throw .invalid }
+                offering = name
+            }
+            steps[id] = ScreenFlowStep(screen: screen, offering: offering, offer: step["offer"]?.string, next: next)
+        }
+        let flow = ScreenFlow(start: start, steps: steps)
+        guard flow.check(offers: offers).isEmpty else { throw .invalid }
+        return flow
     }
 
     private static func holdoutOf(_ json: JSONValue?) -> ExperimentBuckets?? {

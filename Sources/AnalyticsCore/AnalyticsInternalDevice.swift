@@ -20,7 +20,7 @@ public enum AnalyticsInternalDevice {
         return true
     }
 
-    static func reset(defaults: UserDefaults) {
+    public static func reset(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
     }
 }

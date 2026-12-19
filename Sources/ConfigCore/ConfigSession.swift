@@ -74,6 +74,15 @@ public final class ConfigSession: @unchecked Sendable {
 
     public var setVersion: Int { self.set?.version ?? 0 }
 
+    public var experimentVariants: [String: [String]] {
+        var out: [String: [String]] = [:]
+        for experiment in self.set?.experiments ?? [] {
+            guard let object = experiment.object, let id = object["id"]?.string, let variants = object["variants"]?.array else { continue }
+            out[id] = variants.compactMap { $0.object?["name"]?.string }
+        }
+        return out
+    }
+
     public var preview: ConfigPreview {
         get { lock.withLock { forced } }
         set { lock.withLock { forced = newValue } }

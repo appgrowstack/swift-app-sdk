@@ -39,7 +39,7 @@ extension AppGrowStack {
                             bundled: BundledConfigSetSource? = nil, facts: [String: ConfigJSON] = [:], assignment: ConfigAssignment,
                             publicKeys: [ConfigSigningKey] = [], record: @escaping @Sendable (ConfigEvent) -> Void) -> RemoteConfigValues {
         let config = RemoteConfigValues(source: source, storage: storage, bundled: bundled, context: configContext, facts: facts,
-                               assignment: assignment, segments: segments, isInternalDevice: isInternalDevice, now: clock(),
+                               assignment: assignment, segments: segments, isInternalDevice: isInternalDevice, now: clock.now(),
                                publicKeys: publicKeys, record: record)
         RemoteConfigValues.current = config
         return config

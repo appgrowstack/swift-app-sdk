@@ -42,15 +42,18 @@ public struct CampaignPreview: Sendable, Equatable, Hashable {
                   campaign.type == .screen, campaign.placements.contains(placement) else { continue }
             if let id = entry.screen {
                 guard let screen = set.screens[id] else { continue }
-                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement)
+                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement,
+                                            paywall: campaign.paywall, flow: campaign.flow)
             }
             switch campaign.screen {
             case .id(let id)?:
                 guard let screen = set.screens[id] else { continue }
-                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement)
+                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement,
+                                            paywall: campaign.paywall, flow: campaign.flow)
             case .param(let key)?:
                 guard let id = params.read(key, .string), let screen = set.screens[id] else { continue }
-                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement, params: [key])
+                return CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: placement, params: [key],
+                                            paywall: campaign.paywall, flow: campaign.flow)
             case nil:
                 continue
             }

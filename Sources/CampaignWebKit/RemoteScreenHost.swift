@@ -1,7 +1,10 @@
 import CampaignCore
+import CampaignSwiftUI
 import Foundation
+import PurchasesCore
 import WebKit
 #if canImport(UIKit)
+import SwiftUI
 import UIKit
 #endif
 
@@ -27,8 +30,17 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
     public private(set) var lastCloseHow: RemoteScreenCloseHow?
     public private(set) var lastPaywallClose: CampaignPaywallClose?
+    var paywallSteps: [Int: RemoteScreenPaywallStep] = [:]
+    var paywallOrder: [Int] = []
+    var nextPaywallStep = 0
 
-    public init(bundles: RemoteScreenBundles, purchasing: (any RemoteScreenPurchasing)?, actions: [RemoteScreenAppAction] = [],
+    public var onPurchased: (@MainActor (StoreTransaction) -> Void)? {
+        get { opener.onPurchased }
+        set { opener.onPurchased = newValue }
+    }
+
+    public init(bundles: RemoteScreenBundles, purchasing: (any StorePurchasing)?, entitlements: EntitlementResolver? = nil,
+                actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
                 region: String = Locale.current.region?.identifier ?? "US", clock: any RemoteScreenClock = SystemRemoteScreenClock(),
                 paywallCount: (@MainActor () -> Int)? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
@@ -39,8 +51,8 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 #endif
             },
             haptic: { RemoteScreenHaptics.play($0) })
-        opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, actions: actions, urlHosts: urlHosts, lang: lang, region: region,
-                                    platform: platform, clock: clock, paywallCount: paywallCount, record: record)
+        opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, entitlements: entitlements, actions: actions, urlHosts: urlHosts,
+                                    lang: lang, region: region, platform: platform, clock: clock, paywallCount: paywallCount, record: record)
         #if canImport(UIKit)
         memoryWarnings = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
@@ -77,7 +89,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         if let run = held.item(key) {
             if held.isLent(key) { return }
             if run.isUsable {
-                run.update(facts: request.facts, products: await opener.products(for: request))
+                run.update(facts: request.facts, packages: await opener.packages(for: request))
                 return
             }
             held.remove(key, as: .failed)?.tearDown()
@@ -113,7 +125,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         let lent = held.lend(key)
         if let run = lent.item, run.isUsable {
             run.retarget(request)
-            run.update(facts: request.facts, products: run.setup.products)
+            run.update(facts: request.facts, packages: run.packages)
             return (run, .prepared, .none)
         }
         if lent.item != nil {

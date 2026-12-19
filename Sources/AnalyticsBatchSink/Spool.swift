@@ -7,6 +7,9 @@ enum WireValue: Codable, Sendable, Equatable {
     case int(Int)
     case double(Double)
     case bool(Bool)
+    case null
+    case array([WireValue])
+    case object([String: WireValue])
 
     init(_ value: AnalyticsValue) {
         switch value {
@@ -19,10 +22,13 @@ enum WireValue: Codable, Sendable, Equatable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
+        if container.decodeNil() { self = .null; return }
         if let flag = try? container.decode(Bool.self) { self = .bool(flag); return }
         if let count = try? container.decode(Int.self) { self = .int(count); return }
         if let number = try? container.decode(Double.self) { self = .double(number); return }
-        self = .string(try container.decode(String.self))
+        if let text = try? container.decode(String.self) { self = .string(text); return }
+        if let list = try? container.decode([WireValue].self) { self = .array(list); return }
+        self = .object(try container.decode([String: WireValue].self))
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -32,6 +38,9 @@ enum WireValue: Codable, Sendable, Equatable {
         case let .int(count): try container.encode(count)
         case let .double(number): try container.encode(number)
         case let .bool(flag): try container.encode(flag)
+        case .null: try container.encodeNil()
+        case let .array(list): try container.encode(list)
+        case let .object(object): try container.encode(object)
         }
     }
 }
@@ -44,14 +53,16 @@ struct SpooledEvent: Codable, Sendable, Equatable {
     let appVersion: String
     let build: String
     let uid: String?
+    var debug: EnvelopeDebug? = nil
 
     struct Origin: Equatable {
         let appVersion: String
         let build: String
         let uid: String?
+        let debug: EnvelopeDebug?
     }
 
-    var origin: Origin { Origin(appVersion: appVersion, build: build, uid: uid) }
+    var origin: Origin { Origin(appVersion: appVersion, build: build, uid: uid, debug: debug) }
 }
 
 struct SpoolState: Sendable {
@@ -145,6 +156,7 @@ struct BatchLayout {
             "sent_at": .int(Self.milliseconds(sentAt)),
         ]
         if let uid = origin.uid { top["uid"] = .string(uid) }
+        if let debug = origin.debug { top["context"] = .object(["debug": debug.wire]) }
         return top
     }
 

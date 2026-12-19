@@ -151,7 +151,7 @@ public struct PreviewBundle: Sendable, Hashable, Codable {
         case scriptSHA256 = "script_sha256"
     }
 
-    public init(kind: String, minHost: [String: String] = [:], fallback: String = "app", facts: [String] = [], sha256: String, bytes: Int,
+    public init(kind: String, minHost: [String: String] = [:], fallback: String = "skip", facts: [String] = [], sha256: String, bytes: Int,
                 scriptSHA256: String, dismiss: Dismiss? = nil, presentation: String? = nil, close: String? = nil) {
         self.kind = kind
         self.minHost = minHost

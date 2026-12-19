@@ -1,5 +1,6 @@
 import ExperimentCore
 import Foundation
+import PurchasesCore
 
 public enum CampaignRejectReason: String, Sendable, Hashable, Codable, CaseIterable {
     case parseError = "parse_error"
@@ -33,7 +34,7 @@ public struct Campaign: Sendable, Equatable {
     public let title: String
     public let priority: Int
     public let placement: String
-    let status: String
+    public let status: String
     let platforms: [String]
     let appVersion: [String: ResolvedVersionRange]?
     let channels: [String]
@@ -47,12 +48,14 @@ public struct Campaign: Sendable, Equatable {
     let values: [String: JSONValue]
     let textKey: String?
     let onTap: CampaignTap
-    let placements: [String]
+    public let placements: [String]
     let screen: CampaignScreenRef?
     var signalWhere: CampaignCondition? = nil
+    public internal(set) var paywall: CampaignPaywall? = nil
+    public internal(set) var flow: ScreenFlow? = nil
 }
 
-public enum CampaignScreenRef: Sendable, Equatable {
+public enum CampaignScreenRef: Sendable, Hashable {
     case id(String)
     case param(String)
 }
@@ -100,7 +103,7 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
     public let close: String?
     public let dismissAfterSeconds: Int?
 
-    public init(id: String, sha256: String, kind: String, minHost: String? = nil, fallback: String = "app", facts: [String] = [],
+    public init(id: String, sha256: String, kind: String, minHost: String? = nil, fallback: String = "skip", facts: [String] = [],
                 swipe: Bool = true, presentation: String = "full", bytes: Int? = nil, scriptSHA256: String? = nil, close: String? = nil,
                 dismissAfterSeconds: Int? = nil) {
         self.id = id
@@ -224,7 +227,28 @@ public struct CampaignSet: Sendable, Equatable {
     public let releases: [String: [CampaignRelease]]
     public let screens: [String: CampaignScreen]
     public let priceTiers: [CampaignPriceTier]
-    public let placementOfferings: [String: String]
+    public var catalog: PurchaseCatalog = .empty
+    public var legal: CampaignLegal? = nil
+    public var placements: [String: PaywallGate] = [:]
+    public var offers: [CampaignTimedOffer] = []
+
+    public func fallbackGate(_ placement: String) -> PaywallGate {
+        placements[placement] ?? .none
+    }
+
+    public func offer(_ id: String) -> CampaignTimedOffer? {
+        offers.first { $0.id == id }
+    }
+}
+
+public struct CampaignLegal: Sendable, Hashable {
+    public let terms: URL
+    public let privacy: URL
+
+    public init(terms: URL, privacy: URL) {
+        self.terms = terms
+        self.privacy = privacy
+    }
 }
 
 public struct CampaignRelease: Sendable, Equatable {

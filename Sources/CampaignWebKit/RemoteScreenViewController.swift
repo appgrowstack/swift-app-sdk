@@ -5,15 +5,17 @@ import WebKit
 
 @MainActor
 final class RemoteScreenViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
-    let run: RemoteScreenRun
-    private let webView: WKWebView
+    private(set) var run: RemoteScreenRun
+    private var webView: WKWebView
     private let closeButton = UIButton(type: .system)
     private var contentReady: Bool
+    private var closeButtonShown: Bool
 
-    init(run: RemoteScreenRun, webView: WKWebView, contentReady: Bool) {
+    init(run: RemoteScreenRun, webView: WKWebView, contentReady: Bool, closeButton: Bool = true) {
         self.run = run
         self.webView = webView
         self.contentReady = contentReady
+        self.closeButtonShown = closeButton
         super.init(nibName: nil, bundle: nil)
         let spec = run.request.screen
         switch RemoteScreenModalStyle(spec) {
@@ -33,7 +35,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         case .pageSheet:
             modalPresentationStyle = .pageSheet
         }
-        isModalInPresentation = !spec.swipeToClose
+        isModalInPresentation = !spec.swipeToClose || !closeButton
         presentationController?.delegate = self
     }
 
@@ -43,15 +45,8 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        webView.translatesAutoresizingMaskIntoConstraints = false
         webView.alpha = contentReady ? 1 : 0
-        view.addSubview(webView)
-        NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: view.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-        ])
+        pin(webView)
         var configuration = UIButton.Configuration.filled()
         configuration.image = UIImage(systemName: "xmark")
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
@@ -64,6 +59,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         closeButton.accessibilityLabel = String(localized: "Close")
         closeButton.translatesAutoresizingMaskIntoConstraints = false
         closeButton.addAction(UIAction { [weak self] _ in self?.closeTapped() }, for: .primaryActionTriggered)
+        closeButton.isHidden = !closeButtonShown
         view.addSubview(closeButton)
         NSLayoutConstraint.activate([
             closeButton.widthAnchor.constraint(equalToConstant: 44),
@@ -73,6 +69,39 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
                 ? closeButton.leftAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leftAnchor, constant: 4)
                 : closeButton.rightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.rightAnchor, constant: -4),
         ])
+    }
+
+    private func pin(_ webView: WKWebView) {
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(webView, at: 0)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+    }
+
+    func setCloseButton(_ shown: Bool) {
+        closeButtonShown = shown
+        closeButton.isEnabled = true
+        closeButton.isHidden = !shown
+        isModalInPresentation = !run.request.screen.swipeToClose || !shown
+    }
+
+    func swap(run: RemoteScreenRun, webView next: WKWebView, closeButton shown: Bool) {
+        let previous = webView
+        self.run = run
+        webView = next
+        contentReady = true
+        next.alpha = 1
+        if isViewLoaded {
+            UIView.transition(with: view, duration: 0.25, options: [.transitionCrossDissolve, .allowAnimatedContent]) {
+                previous.removeFromSuperview()
+                self.pin(next)
+            }
+        }
+        setCloseButton(shown)
     }
 
     func showContent() {

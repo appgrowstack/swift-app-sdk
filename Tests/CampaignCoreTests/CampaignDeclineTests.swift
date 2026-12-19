@@ -16,8 +16,8 @@ nonisolated(unsafe) private let declineSet = Fixture.set([], extra: [
         "screen": "paywall_offer", "layer": "offer-after-decline", "holdout": NSNull(), "review": ["review_by": "2026-12-26"],
     ]],
     "screens": [
-        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "app"],
-        "paywall_offer": ["sha256": shaB, "kind": "paywall", "fallback": "app", "facts": ["paywall_declines"]],
+        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip"],
+        "paywall_offer": ["sha256": shaB, "kind": "paywall", "fallback": "skip", "facts": ["paywall_declines"]],
     ],
 ])
 

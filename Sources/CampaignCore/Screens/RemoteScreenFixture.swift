@@ -1,12 +1,30 @@
 import Foundation
+import PurchasesCore
 
 public struct RemoteScreenFixture: Sendable, Hashable {
     public var langs: [String]
     public var region: String
     public var facts: [String: RemoteScreenFact]
     public var products: [RemoteScreenProduct]
+    public var offer: Offer?
+    public var closable: Bool?
 
-    public init(langs: [String], region: String, facts: [String: RemoteScreenFact] = [:], products: [RemoteScreenProduct] = []) {
+    public struct Offer: Sendable, Hashable {
+        public var id: String
+        public var state: OfferWindowState
+        public var leftSeconds: Int
+
+        public init(id: String, state: OfferWindowState, leftSeconds: Int) {
+            self.id = id
+            self.state = state
+            self.leftSeconds = leftSeconds
+        }
+    }
+
+    public init(langs: [String], region: String, facts: [String: RemoteScreenFact] = [:], products: [RemoteScreenProduct] = [],
+                offer: Offer? = nil, closable: Bool? = nil) {
+        self.offer = offer
+        self.closable = closable
         self.langs = langs
         self.region = region
         self.facts = facts
@@ -20,7 +38,13 @@ public struct RemoteScreenFixture: Sendable, Hashable {
             if let fact = Self.fact(value) { facts[name] = fact }
         }
         self.init(langs: object["langs"]?.array?.compactMap(\.string) ?? [], region: region, facts: facts,
-                  products: object["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [])
+                  products: object["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [],
+                  offer: object["offer"]?.object.flatMap { offer in
+                      guard let id = offer["id"]?.string, let state = offer["state"]?.string.flatMap(OfferWindowState.init(rawValue:)),
+                            let left = offer["left_seconds"]?.int else { return nil }
+                      return Offer(id: id, state: state, leftSeconds: left)
+                  },
+                  closable: object["closable"]?.bool)
     }
 
     static func fact(_ json: ScreenJSON) -> RemoteScreenFact? {
@@ -42,22 +66,61 @@ public enum RemoteScreenFixtureSetup {
         kind == .card || kind == .banner
     }
 
-    public static func setup(screen: String, sha256: String, kind: RemoteScreenKind, fixture: RemoteScreenFixture, lang: String) -> RemoteScreenHostSetup {
+    public static func setup(screen: String, sha256: String, kind: RemoteScreenKind, fixture: RemoteScreenFixture, lang: String,
+                             now: Date = Date()) -> RemoteScreenHostSetup {
         RemoteScreenHostSetup(
             plan: RemoteScreenPlan(screen: screen, sha256: sha256, kind: kind, placement: placement, campaign: placement, priceTier: nil,
                                    setVersion: 0, inlineHeight: isInline(kind) ? inlineHeight : nil),
-            lang: lang, region: fixture.region, products: fixture.products, screenFacts: fixture.facts.keys.sorted(), facts: fixture.facts)
+            lang: lang, region: fixture.region, products: fixture.products, screenFacts: fixture.facts.keys.sorted(), facts: fixture.facts,
+            offer: fixture.offer.map { RemoteScreenOffer(id: $0.id, state: $0.state, endsAt: now.addingTimeInterval(TimeInterval($0.leftSeconds))) },
+            closable: fixture.closable)
     }
 }
 
-public struct RemoteScreenFixturePurchasing: RemoteScreenPurchasing {
+public struct RemoteScreenFixturePurchasing: StorePurchasing {
     public let fixture: RemoteScreenFixture
 
     public init(fixture: RemoteScreenFixture) {
         self.fixture = fixture
     }
 
-    @MainActor public func products(offering: String?) async -> [RemoteScreenProduct] { fixture.products }
-    @MainActor public func purchase(packageID: String, offering: String?) async -> RemoteScreenPurchaseResult { .cancelled }
-    @MainActor public func restore() async -> RemoteScreenRestoreResult { .nothing }
+    public func offering(_ id: OfferingID) async throws(PurchaseFailure) -> PurchaseOffering {
+        let packages = fixture.products.map { $0.package(offering: id) }
+        guard !packages.isEmpty else { throw .productNotFound }
+        return PurchaseOffering(id: id, packages: packages)
+    }
+
+    public func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome { .cancelled }
+    public func restore() async -> RestoreOutcome { .nothingToRestore }
+    public func currentTransactions() async -> [StoreTransaction] { [] }
+    public func transactionUpdates() -> AsyncStream<StoreTransaction> { AsyncStream { $0.finish() } }
+    public func storeEntitlement() async -> StoreEntitlement? { nil }
+}
+
+extension RemoteScreenProduct {
+    public func package(offering: OfferingID) -> PurchasePackage {
+        let plan: PurchasePlan = switch period {
+        case .year: .annual
+        case .month: .monthly
+        case .week: .weekly
+        case .lifetime: .lifetime
+        case .pass: .pass
+        }
+        let length = passLength.map { length in
+            PurchasePeriod(unit: PurchasePeriod.Unit(rawValue: length.unit.rawValue) ?? .day, value: length.count)
+        }
+        let intro = introOffer.map { offer in
+            let mode: PurchaseIntroOffer.PaymentMode = switch offer.paymentMode {
+            case .freeTrial: .freeTrial
+            case .payUpFront: .payUpFront
+            case .payAsYouGo: .payAsYouGo
+            }
+            return PurchaseIntroOffer(price: offer.price, period: PurchasePeriod(unit: PurchasePeriod.Unit(rawValue: offer.period.rawValue) ?? .day,
+                                                                                 value: offer.periodCount),
+                                      periodCount: offer.periodCount, cycles: offer.cycles, paymentMode: mode, renewalPrice: offer.renewalPrice)
+        }
+        return PurchasePackage(id: packageID, offering: offering, productID: productID, plan: plan, price: price, priceAmountMicros: priceAmountMicros,
+                               currencyCode: currencyCode, passLength: length, introOffer: intro, introEligible: hasIntroOffer,
+                               commitment: commitment.map { PurchaseCommitment(installments: $0.installments, totalPrice: $0.totalPrice) })
+    }
 }

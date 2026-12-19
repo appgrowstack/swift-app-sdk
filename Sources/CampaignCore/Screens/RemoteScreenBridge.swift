@@ -234,12 +234,6 @@ public enum RemoteScreenRestoreResult: String, Sendable, Hashable {
     case restored, nothing, failed
 }
 
-public protocol RemoteScreenPurchasing: Sendable {
-    @MainActor func products(offering: String?) async -> [RemoteScreenProduct]
-    @MainActor func purchase(packageID: String, offering: String?) async -> RemoteScreenPurchaseResult
-    @MainActor func restore() async -> RemoteScreenRestoreResult
-}
-
 public struct RemoteScreenAppAction: Sendable {
     public let name: String
     public let args: [String: RemoteScreenActionArg]
@@ -289,6 +283,7 @@ public enum RemoteScreenBridgeError: String, Sendable, Hashable, CaseIterable {
     case unknownHaptic = "unknown_haptic"
     case badTrack = "bad_track"
     case closed
+    case unknownStep = "unknown_step"
 }
 
 public struct RemoteScreenPlan: Sendable, Hashable {
@@ -301,9 +296,11 @@ public struct RemoteScreenPlan: Sendable, Hashable {
     public var priceTier: String?
     public var setVersion: Int
     public var inlineHeight: ClosedRange<Double>?
+    public var paywall: RemoteScreenPaywallContext?
 
     public init(screen: String, sha256: String, kind: RemoteScreenKind, placement: String, source: String? = nil, campaign: String,
-                priceTier: String? = nil, setVersion: Int = 0, inlineHeight: ClosedRange<Double>? = nil) {
+                priceTier: String? = nil, setVersion: Int = 0, inlineHeight: ClosedRange<Double>? = nil, paywall: RemoteScreenPaywallContext? = nil) {
+        self.paywall = paywall
         self.screen = screen
         self.sha256 = sha256
         self.kind = kind
@@ -318,12 +315,54 @@ public struct RemoteScreenPlan: Sendable, Hashable {
     public init(_ request: RemoteScreenRequest) {
         self.init(screen: request.screen.id, sha256: request.screen.sha256, kind: request.screen.kind, placement: request.placement,
                   source: request.source, campaign: request.campaign ?? "", priceTier: request.priceTier, setVersion: request.setVersion,
-                  inlineHeight: request.inlineHeight)
+                  inlineHeight: request.inlineHeight, paywall: request.paywall)
+    }
+}
+
+public struct RemoteScreenFlowStep: Sendable, Hashable {
+    public static let sdkResults: Set<String> = ["close", "purchased", "restored", "failed", "expired"]
+
+    public var next: Set<String>
+    public var offerBanner: Bool
+
+    public init(next: Set<String>, offerBanner: Bool = false) {
+        self.next = next
+        self.offerBanner = offerBanner
+    }
+}
+
+public struct RemoteScreenOffer: Sendable, Hashable {
+    public var id: String
+    public var state: OfferWindowState
+    public var endsAt: Date
+
+    public init(id: String, state: OfferWindowState, endsAt: Date) {
+        self.id = id
+        self.state = state
+        self.endsAt = endsAt
+    }
+
+    public init(_ window: OfferWindow, at now: Date) {
+        self.init(id: window.offerID, state: window.state(at: now), endsAt: window.endsAt)
+    }
+
+    public init?(json: ScreenJSON?) {
+        guard let object = json?.object, let id = object["id"]?.string,
+              let state = object["state"]?.string.flatMap(OfferWindowState.init(rawValue:)),
+              let endsAt = object["ends_at"]?.string.flatMap({ try? Date($0, strategy: Self.format) }) else { return nil }
+        self.init(id: id, state: state, endsAt: endsAt)
+    }
+
+    static let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+    public var json: ScreenJSON {
+        .object(ScreenObject([("id", .string(id)), ("state", .string(state.rawValue)), ("ends_at", .string(endsAt.formatted(Self.format)))]))
     }
 }
 
 public struct RemoteScreenHostSetup: Sendable {
     public var plan: RemoteScreenPlan
+    public var step: RemoteScreenFlowStep?
     public var lang: String
     public var region: String
     public var actions: [String: [String: RemoteScreenActionArg]]
@@ -331,11 +370,17 @@ public struct RemoteScreenHostSetup: Sendable {
     public var products: [RemoteScreenProduct]
     public var screenFacts: [String]
     public var facts: [String: RemoteScreenFact]
+    public var offer: RemoteScreenOffer?
+    public var closable: Bool?
 
     public init(plan: RemoteScreenPlan, lang: String, region: String, actions: [String: [String: RemoteScreenActionArg]] = [:],
                 urlHosts: Set<String> = [], products: [RemoteScreenProduct] = [], screenFacts: [String] = [],
-                facts: [String: RemoteScreenFact] = [:]) {
+                facts: [String: RemoteScreenFact] = [:], step: RemoteScreenFlowStep? = nil, offer: RemoteScreenOffer? = nil,
+                closable: Bool? = nil) {
+        self.offer = offer
+        self.closable = closable
         self.plan = plan
+        self.step = step
         self.lang = lang
         self.region = region
         self.actions = actions
@@ -348,11 +393,11 @@ public struct RemoteScreenHostSetup: Sendable {
     public var context: ScreenJSON {
         var facts = ScreenObject()
         for name in screenFacts { if let value = self.facts[name] { facts[name] = value.json } }
-        return .object(ScreenObject([
-            ("lang", .string(lang)), ("region", .string(region)), ("facts", .object(facts)),
-            ("products", .array(products.map(\.json))), ("placement", .string(plan.placement)),
-            ("screen", .string(plan.screen)),
-        ]))
+        var entries: [(String, ScreenJSON)] = [("lang", .string(lang)), ("region", .string(region)), ("facts", .object(facts))]
+        if let offer { entries.append(("offer", offer.json)) }
+        if let closable { entries.append(("closable", .bool(closable))) }
+        entries += [("products", .array(products.map(\.json))), ("placement", .string(plan.placement)), ("screen", .string(plan.screen))]
+        return .object(ScreenObject(entries))
     }
 }
 
@@ -403,11 +448,13 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
     case openURL(String)
     case haptic(RemoteScreenHaptic)
     case fallback(RemoteScreenFailure)
+    case next(String)
+    case openOffer
 
     public var waitsForSight: Bool {
         switch self {
         case .action, .openURL, .haptic: true
-        case .show, .purchase, .restore, .close, .fallback: false
+        case .show, .purchase, .restore, .close, .fallback, .next, .openOffer: false
         }
     }
 
@@ -421,6 +468,8 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
         case .openURL(let url): .object(ScreenObject([("do", .string("open_url")), ("url", .string(url))]))
         case .haptic(let kind): .object(ScreenObject([("do", .string("haptic")), ("kind", .string(kind.rawValue))]))
         case .fallback(let reason): .object(ScreenObject([("do", .string("fallback")), ("reason", .string(reason.rawValue))]))
+        case .next(let name): .object(ScreenObject([("do", .string("next")), ("name", .string(name))]))
+        case .openOffer: .object(ScreenObject([("do", .string("open_offer"))]))
         }
     }
 }
@@ -461,7 +510,7 @@ package enum RemoteScreenHostRules {
     public static let trackMaxProps = 5
     public static let trackMaxPropBytes = 64
     public static let trackReservedProps: Set<String> = ["screen", "action"]
-    public static let methods: Set<String> = ["ready", "purchase", "restore", "close", "action", "openURL", "haptic", "track"]
+    public static let methods: Set<String> = ["ready", "purchase", "restore", "close", "action", "openURL", "haptic", "track", "next", "openOffer"]
 
     public static func step(_ setup: RemoteScreenHostSetup, _ state: RemoteScreenHostState, _ input: RemoteScreenHostInput) -> RemoteScreenHostStep {
         switch input {
@@ -561,6 +610,13 @@ package enum RemoteScreenHostRules {
         (1...40).contains(text.count) && text.allSatisfy(nameCharacters.contains)
     }
 
+    private static let stepResultCharacters = Set("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+    private static func isStepResult(_ text: String) -> Bool {
+        guard let first = text.first, ("a"..."z").contains(first), text.count <= 32 else { return false }
+        return text.allSatisfy(stepResultCharacters.contains)
+    }
+
     private static func outcome(_ setup: RemoteScreenHostSetup, _ state: RemoteScreenHostState, at: Int, id: Int, method: String,
                                 args: ScreenObject) -> Outcome {
         let same = RemoteScreenHostStep(state: state)
@@ -607,6 +663,13 @@ package enum RemoteScreenHostRules {
         case "haptic":
             guard let kind = args["kind"]?.string.flatMap(RemoteScreenHaptic.init(rawValue:)) else { return .refused(.unknownHaptic) }
             return .ok(.init(state: state, effects: [.haptic(kind)]), result: .null)
+        case "next":
+            guard let name = args["name"]?.string, isStepResult(name) else { return .refused(.badArgs) }
+            guard !RemoteScreenFlowStep.sdkResults.contains(name), setup.step?.next.contains(name) == true else { return .refused(.unknownStep) }
+            return .ok(.init(state: state, effects: [.next(name)]), result: .null)
+        case "openOffer":
+            guard setup.step?.offerBanner == true else { return .refused(.unknownStep) }
+            return .ok(.init(state: state, effects: [.openOffer]), result: .null)
         case "track":
             guard let name = args["name"]?.string, isName(name),
                   let props = (present(args["props"]) ?? .object(ScreenObject())).object, props.count <= trackMaxProps else { return .refused(.badTrack) }
@@ -657,6 +720,15 @@ public struct RemoteScreenHostMachine: Sendable {
 
     public mutating func retarget(_ plan: RemoteScreenPlan) {
         setup.plan = plan
+    }
+
+    public mutating func restep(_ step: RemoteScreenFlowStep?) {
+        setup.step = step
+    }
+
+    public mutating func reoffer(_ offer: RemoteScreenOffer?, closable: Bool?) {
+        setup.offer = offer
+        setup.closable = closable
     }
 
     private mutating func apply(_ step: RemoteScreenHostStep) -> RemoteScreenHostStep {

@@ -54,6 +54,12 @@ public final class RemoteScreenBundles: Sendable {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    public func seed(_ bundles: [String: Data]) {
+        for (sha256, data) in bundles where RemoteScreenSpec.isSHA256(sha256) && data.count <= Self.maxBytes && Self.sha256(data) == sha256 {
+            if store.load(sha256: sha256) == nil { store.save(data, sha256: sha256) }
+        }
+    }
+
     @discardableResult
     public func prefetch(_ screens: [RemoteScreenSpec]) async -> Set<String> {
         let wanted = Set(screens.map(\.sha256).filter(RemoteScreenSpec.isSHA256))
@@ -143,7 +149,7 @@ public enum RemoteScreenSelection {
         var failed: [Failed] = []
         var seen: Set<String> = []
         var current = show
-        while current != "app", seen.insert(current).inserted, let spec = screens[current] {
+        while current != "skip", seen.insert(current).inserted, let spec = screens[current] {
             guard let reason = failure(spec, platform: platform, hostVersion: hostVersion, stored: stored(spec.sha256)) else {
                 return Outcome(shown: current, sha256: spec.sha256, failed: failed)
             }

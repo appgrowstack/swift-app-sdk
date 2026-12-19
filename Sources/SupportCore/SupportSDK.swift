@@ -1,4 +1,4 @@
 public enum SupportSDK {
     public static let name = "swift-app-support"
-    public static let version = "0.25.1"
+    public static let version = "0.26.0"
 }

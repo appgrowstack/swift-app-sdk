@@ -34,7 +34,7 @@ struct PreviewCatalogTests {
     {"org":"org_self000000000000","projects":[{"project":"gamification-app","name":"ごほうび習慣","public_key":null,
     "theme_css":{"base":":root{--a:#000}","variants":{"night":":root{--a:#111}"}},
     "stages":{"sandbox":{"version":2,"campaigns":[{"id":"paywall-test","title":"t","placements":["locked_feature"],"screen":{"param":"paywall.screen"}}]},"production":null},
-    "screens":[{"screen":"paywall_a","bundle":{"kind":"paywall","min_host":{"ios":"0.1.0","android":"0.1.0"},"fallback":"app","facts":[],"sha256":"\(String(repeating: "a", count: 64))","bytes":10,"script_sha256":"\(String(repeating: "A", count: 43))="},"pattern":"paywall_plan_cards","fixture":{"region":"JP","langs":["ja"],"facts":{"n":3,"r":"靴","x":1.5,"ok":true},"products":[]},"stages":["sandbox"]}],
+    "screens":[{"screen":"paywall_a","bundle":{"kind":"paywall","min_host":{"ios":"0.1.0","android":"0.1.0"},"fallback":"skip","facts":[],"sha256":"\(String(repeating: "a", count: 64))","bytes":10,"script_sha256":"\(String(repeating: "A", count: 43))="},"pattern":"paywall_plan_cards","fixture":{"region":"JP","langs":["ja"],"facts":{"n":3,"r":"靴","x":1.5,"ok":true},"products":[]},"stages":["sandbox"]}],
     "params":{"paywall.screen":"paywall_a"},
     "experiments":[{"id":"paywall-layout","variants":[{"name":"control","weight":1,"screens":{"paywall.screen":"paywall_a"}},{"name":"cards","weight":1,"screens":{"paywall.screen":"paywall_b"}}]}],
     "notices":[{"id":"winter_sale","kind":"announcement","importance":"important","text":{"ja":{"title":"冬","body":"今週"}}}]}],

@@ -1,0 +1,160 @@
+import Foundation
+import PurchasesCore
+
+public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
+    public struct Purchase: Sendable, Hashable {
+        public let package: PurchasePackage
+        public let option: PurchaseOption?
+    }
+
+    private let lock = NSLock()
+    private var storedOfferings: [OfferingID: PurchaseOffering]
+    private var storedPurchaseOutcome: PurchaseOutcome?
+    private var storedRestoreOutcome: RestoreOutcome
+    private var storedTransactions: [StoreTransaction]
+    private var storedEntitlement: StoreEntitlement?
+    private var storedPurchases: [Purchase] = []
+    private var storedRestores = 0
+    private var storedOfferingsAsked: [OfferingID] = []
+    private var continuations: [UUID: AsyncStream<StoreTransaction>.Continuation] = [:]
+
+    public init(offerings: [PurchaseOffering] = [], purchaseOutcome: PurchaseOutcome? = nil, restoreOutcome: RestoreOutcome = .nothingToRestore,
+                transactions: [StoreTransaction] = [], storeEntitlement: StoreEntitlement? = nil) {
+        storedOfferings = Dictionary(offerings.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        storedPurchaseOutcome = purchaseOutcome
+        storedRestoreOutcome = restoreOutcome
+        storedTransactions = transactions
+        storedEntitlement = storeEntitlement
+    }
+
+    public var offerings: [PurchaseOffering] {
+        get { lock.withLock { Array(storedOfferings.values) } }
+        set { lock.withLock { storedOfferings = Dictionary(newValue.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last }) } }
+    }
+
+    public var purchaseOutcome: PurchaseOutcome? {
+        get { lock.withLock { storedPurchaseOutcome } }
+        set { lock.withLock { storedPurchaseOutcome = newValue } }
+    }
+
+    public var restoreOutcome: RestoreOutcome {
+        get { lock.withLock { storedRestoreOutcome } }
+        set { lock.withLock { storedRestoreOutcome = newValue } }
+    }
+
+    public var transactions: [StoreTransaction] {
+        get { lock.withLock { storedTransactions } }
+        set { lock.withLock { storedTransactions = newValue } }
+    }
+
+    public var entitlement: StoreEntitlement? {
+        get { lock.withLock { storedEntitlement } }
+        set { lock.withLock { storedEntitlement = newValue } }
+    }
+
+    public var purchases: [Purchase] { lock.withLock { storedPurchases } }
+
+    public var restores: Int { lock.withLock { storedRestores } }
+
+    public var offeringsAsked: [OfferingID] { lock.withLock { storedOfferingsAsked } }
+
+    public func emit(_ transaction: StoreTransaction) {
+        let targets = lock.withLock { Array(continuations.values) }
+        targets.forEach { $0.yield(transaction) }
+    }
+
+    public func offering(_ id: OfferingID) async throws(PurchaseFailure) -> PurchaseOffering {
+        let offering = lock.withLock {
+            storedOfferingsAsked.append(id)
+            return storedOfferings[id]
+        }
+        guard let offering, !offering.packages.isEmpty else { throw .productNotFound }
+        return offering
+    }
+
+    public func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
+        lock.withLock {
+            storedPurchases.append(Purchase(package: package, option: option))
+            if let storedPurchaseOutcome { return storedPurchaseOutcome }
+            let transaction = StoreTransaction(store: .appStore, productID: package.productID, originalID: "fake-\(storedPurchases.count)",
+                                               purchasedAt: Date(), environment: .xcode, signed: "fake.\(package.productID).\(storedPurchases.count)")
+            return .purchased(transaction)
+        }
+    }
+
+    public func restore() async -> RestoreOutcome {
+        lock.withLock {
+            storedRestores += 1
+            return storedRestoreOutcome
+        }
+    }
+
+    public func currentTransactions() async -> [StoreTransaction] {
+        transactions
+    }
+
+    public func transactionUpdates() -> AsyncStream<StoreTransaction> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<StoreTransaction>.makeStream()
+        continuation.onTermination = { [weak self] _ in self?.lock.withLock { _ = self?.continuations.removeValue(forKey: id) } }
+        lock.withLock { continuations[id] = continuation }
+        return stream
+    }
+
+    public func storeEntitlement() async -> StoreEntitlement? {
+        entitlement
+    }
+}
+
+public final class FakeEntitlementServer: EntitlementServer, @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedAnswer: ServerEntitlement?
+    private var storedReads = 0
+    private var storedSent: [[StoreTransaction]] = []
+
+    public init(answer: ServerEntitlement? = nil) {
+        storedAnswer = answer
+    }
+
+    public var answer: ServerEntitlement? {
+        get { lock.withLock { storedAnswer } }
+        set { lock.withLock { storedAnswer = newValue } }
+    }
+
+    public var reads: Int { lock.withLock { storedReads } }
+
+    public var sent: [[StoreTransaction]] { lock.withLock { storedSent } }
+
+    public func read() async -> ServerEntitlement? {
+        lock.withLock {
+            storedReads += 1
+            return storedAnswer
+        }
+    }
+
+    public func send(_ transactions: [StoreTransaction]) async -> ServerEntitlement? {
+        lock.withLock {
+            guard let storedAnswer else { return nil }
+            storedSent.append(transactions)
+            return storedAnswer
+        }
+    }
+}
+
+public final class FakeEntitlementOverriding: EntitlementOverriding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: EntitlementOverride?
+
+    public init(_ value: EntitlementOverride? = nil) {
+        stored = value
+    }
+
+    public var value: EntitlementOverride? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+
+    public func entitlementOverride() -> EntitlementOverride? {
+        value
+    }
+}

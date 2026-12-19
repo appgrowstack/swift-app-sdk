@@ -130,19 +130,33 @@ public final class CampaignRuntime {
     }
 
     func peek(_ placement: String, source: String?, _ values: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
-        let decision = await engine.peekScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue))
-        guard case .show(let choice) = decision else { return nil }
-        return await request(choice, source: source, values)
+        await peekChoice(placement, source: source, values)?.request
     }
 
-    private func request(_ choice: CampaignScreenChoice, source: String?, _ values: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
-        guard let set = engine.set else { return nil }
+    func peekChoice(_ placement: String, source: String?, _ values: [String: RemoteScreenFact], signal: [String: CampaignValue] = [:]) async
+        -> (choice: CampaignScreenChoice, request: RemoteScreenRequest)? {
+        let decision = await engine.peekScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue), signal: signal)
+        guard case .show(let choice) = decision, let request = await request(choice, source: source, values) else { return nil }
+        return (choice, request)
+    }
+
+    func remember(_ choice: CampaignScreenChoice) {
+        choices[Self.key(choice.placement, choice.campaign)] = choice
+    }
+
+    func forget(_ choice: CampaignScreenChoice) {
+        choices[Self.key(choice.placement, choice.campaign)] = nil
+    }
+
+    func request(_ choice: CampaignScreenChoice, source: String?, _ values: [String: RemoteScreenFact], set given: CampaignSet? = nil,
+                 offering: String? = nil) async -> RemoteScreenRequest? {
+        guard let set = given ?? engine.set else { return nil }
         var values = values
         if choice.screen.facts.contains(Self.paywallDeclinesFact), values[Self.paywallDeclinesFact] == nil {
             values[Self.paywallDeclinesFact] = .int(engine.paywallDeclines)
         }
         return CampaignScreenMapping.request(choice, set: set, source: source, facts: values, personTier: pricing.personTier(),
-                                             assignmentSource: pricing.assignmentSource, storefront: await storefront())
+                                             assignmentSource: pricing.assignmentSource, storefront: await storefront(), offering: offering)
     }
 
     private func refreshVisible() async {
@@ -152,7 +166,7 @@ public final class CampaignRuntime {
         }
     }
 
-    private func shown(_ request: RemoteScreenRequest) {
+    func shown(_ request: RemoteScreenRequest) {
         guard let choice = choices[Self.key(request.placement, request.campaign)] else { return }
         if request.screen.kind == .paywall, let tier = request.priceTier, tier == pricing.personTier() { pricing.exposed(tier) }
         Task { @MainActor in await engine.screenShown(choice) }
@@ -212,9 +226,9 @@ public enum CampaignScreenMapping {
     }
 
     public static func request(_ choice: CampaignScreenChoice, set: CampaignSet, source: String? = nil, facts: [String: RemoteScreenFact],
-                               personTier: String?, assignmentSource: String?, storefront: String?) -> RemoteScreenRequest? {
+                               personTier: String?, assignmentSource: String?, storefront: String?, offering: String? = nil) -> RemoteScreenRequest? {
         guard let spec = spec(choice.screen) else { return nil }
-        let pinned = set.placementOfferings[choice.placement]
+        let pinned = offering ?? choice.paywall?.offering?.rawValue
         let tier = pinned == nil
             ? RemoteScreenPricing.tier(ladder(set.priceTiers), personTier: personTier, assignmentSource: assignmentSource, storefront: storefront)
             : nil

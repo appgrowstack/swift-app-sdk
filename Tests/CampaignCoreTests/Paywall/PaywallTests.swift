@@ -1,0 +1,362 @@
+import CampaignCore
+import CampaignTesting
+import Foundation
+import PurchasesCore
+import PurchasesTesting
+import Testing
+
+private let sha = String(repeating: "c", count: 64)
+
+private func screenCampaign(_ id: String, placements: [String], screen: String? = nil, flow: [String: Any]? = nil, paywall: [String: Any]? = nil,
+                            extra: [String: Any] = [:]) -> [String: Any] {
+    var campaign: [String: Any] = [
+        "id": id, "type": "screen", "status": "active", "placements": placements, "layer": id, "holdout": NSNull(),
+        "review": ["review_by": "2026-12-26"],
+    ]
+    if let screen { campaign["screen"] = screen }
+    if let flow { campaign["flow"] = flow }
+    if let paywall { campaign["paywall"] = paywall }
+    for (key, value) in extra { campaign[key] = value }
+    return campaign
+}
+
+nonisolated(unsafe) private let offerFlow: [String: Any] = [
+    "start": "envelope",
+    "steps": [
+        "envelope": ["screen": "offer_envelope", "next": ["open": "offer", "close": "end"]],
+        "offer": ["screen": "annual_offer", "offering": "annual_offer", "offer": "annual_first_year",
+                  "next": ["close": "confirm", "purchased": "end", "restored": "end"]],
+        "confirm": ["screen": "offer_confirm", "next": ["back": "offer", "close": "end"]],
+    ],
+]
+
+private func paywallSet(_ campaigns: [[String: Any]], placements: [String: Any] = [:]) -> Data {
+    Fixture.set([], extra: [
+        "screen_campaigns": campaigns,
+        "screens": [
+            "paywall_main": ["sha256": sha, "kind": "paywall", "fallback": "skip"],
+            "offer_envelope": ["sha256": sha, "kind": "fullscreen", "fallback": "skip"],
+            "annual_offer": ["sha256": sha, "kind": "paywall", "fallback": "skip"],
+            "offer_confirm": ["sha256": sha, "kind": "sheet", "fallback": "skip"],
+        ],
+        "offerings": [
+            "default": ["packages": [["id": "$rc_annual", "plan": "annual", "ios": "app_annual"]]],
+            "annual_offer": ["packages": [["id": "$rc_annual", "plan": "annual", "ios": "app_annual_offer"]]],
+        ],
+        "entitlement": "premium",
+        "legal": ["terms": "https://example.com/terms", "privacy": "https://example.com/privacy"],
+        "placements": placements,
+        "offers": [["id": "annual_first_year", "offering": "annual_offer", "window_minutes": 15, "store_offer": ["ios": "first_year"]]],
+    ])
+}
+
+nonisolated(unsafe) private let hardWithFollowUp = [
+    screenCampaign("onboarding-hard", placements: ["onboarding_end"], screen: "paywall_main",
+                   paywall: ["gate": "purchase", "close_button": "if_follow_up"]),
+    screenCampaign("offer-after-decline", placements: ["after_decline"], flow: offerFlow,
+                   extra: ["signal_where": ["prop": "placement", "in": ["onboarding_end"]]]),
+]
+
+private final class PaywallClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Fixture.start
+    var now: Date { lock.withLock { current } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+}
+
+@MainActor
+private final class PaywallHarness {
+    let harness = Harness()
+    let presenter = FakePaywallPresenter()
+    let purchasing = FakePurchasing(screens: ["default": [RemoteScreenProduct(packageID: "$rc_annual", productID: "app_annual", price: "¥6,000",
+                                                                             period: .year)]])
+    let server = FakeEntitlementServer()
+    let windowServer = FakeOfferWindowServer()
+    let sink = RecordingRemoteScreenSink()
+    let clock = PaywallClock()
+    let entitlements: EntitlementResolver
+    let windows: OfferWindows
+    var bundled: Data?
+    var keys: [CampaignSigningKey] = []
+
+    init() {
+        entitlements = EntitlementResolver(purchasing: purchasing, server: server)
+        let clock = clock
+        windows = OfferWindows(server: windowServer, now: { clock.now })
+    }
+
+    func paywall(_ set: Data?) async -> Paywall {
+        if let set { await harness.load(set) }
+        _ = await entitlements.refresh()
+        let runtime = CampaignRuntime(engine: harness.engine, screens: FakeCampaignScreens())
+        let bundled = bundled
+        let clock = clock
+        return Paywall(runtime: runtime, presenter: presenter, purchasing: purchasing, entitlements: entitlements, offerWindows: windows,
+                       bundled: { bundled }, publicKeys: keys, appName: "ごほうび習慣", now: { clock.now }, record: sink.record)
+    }
+
+    func waitShown(_ count: Int) async {
+        for _ in 0..<2000 where presenter.shown.count < count { await Task.yield() }
+    }
+
+    func gate() -> ScreenObject? {
+        sink.events.last { $0.name == "paywall_gate_resolved" }?.props
+    }
+
+    func steps() -> [String] {
+        sink.events.filter { $0.name == "paywall_step_shown" }.map { event in
+            let props = event.props
+            return [props["flow_step"]?.string, props["from_step"]?.string, props["via"]?.string].map { $0 ?? "-" }.joined(separator: " ")
+        }
+    }
+}
+
+@MainActor
+struct PaywallTests {
+    @Test func anEntitledPersonSkipsThePaywallAndTheFeatureRuns() async {
+        let box = PaywallHarness()
+        box.server.answer = ServerEntitlement(active: true, source: .store, productID: "app_annual", state: .active, expiresAt: nil, willRenew: true, grant: nil)
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        #expect(await paywall.present("onboarding_end") == .entitled(.store))
+        #expect(box.presenter.shown.isEmpty)
+        #expect(box.gate()?["outcome"]?.string == "entitled")
+        #expect(box.gate()?["feature_called"] == .bool(true))
+    }
+
+    @Test func aHardPaywallWithoutAFollowUpHasNoCloseButtonAndRunsTheFeatureOnlyAfterBuying() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([hardWithFollowUp[0]]))
+        let preview = await paywall.presentationResult("onboarding_end")
+        #expect(preview == PaywallPreview(shown: .campaign, campaign: "onboarding-hard", gate: .purchase, closeButton: false))
+        var called = 0
+        paywall.register("onboarding_end") { called += 1 }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.closeButton == false)
+        box.presenter.purchase(StoreTransaction(store: .appStore, productID: "app_annual", originalID: "o1", purchasedAt: box.clock.now,
+                                                environment: .xcode, signed: "s"))
+        for _ in 0..<2000 where called == 0 { await Task.yield() }
+        #expect(called == 1)
+        #expect(box.gate()?["outcome"]?.string == "purchased")
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+
+    @Test func closingAHardPaywallRunsTheFollowUpFlowAndComesBackWithTheOfferBanner() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.closeButton == true)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(2)
+        #expect(box.presenter.top?.flowStep == "envelope")
+        #expect(box.presenter.openHandles.count == 2)
+        box.presenter.end(.next("open"))
+        await box.waitShown(3)
+        #expect(box.presenter.top?.flowStep == "offer")
+        #expect(box.windows.window("annual_first_year")?.state == .open)
+        #expect(box.sink.names.contains("offer_window_started"))
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(4)
+        #expect(box.presenter.top?.flowStep == "confirm")
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(5)
+        #expect(box.presenter.top?.screen == "paywall_main")
+        #expect(box.presenter.top?.how == .reopen)
+        #expect(box.presenter.top?.offerBanner == true)
+        #expect(box.presenter.top?.offer?.id == "annual_first_year")
+        #expect(box.presenter.top?.offer?.state == .open)
+        box.presenter.purchase(StoreTransaction(store: .appStore, productID: "app_annual", originalID: "o1", purchasedAt: box.clock.now,
+                                                environment: .xcode, signed: "s"))
+        #expect(await outcome.value == .purchased(productID: "app_annual"))
+        #expect(box.steps() == ["envelope - -", "offer envelope open", "confirm offer close"])
+        #expect(box.gate()?["feature_called"] == .bool(true))
+    }
+
+    @Test func theOfferBannerOpensTheOfferStepAgainWhileTheWindowIsOpen() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let offer = CampaignTimedOffer(id: "annual_first_year", offering: "annual_offer", windowMinutes: 15)
+        await box.windows.start(offer)
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.openOffer)
+        await box.waitShown(2)
+        #expect(box.presenter.top?.flowStep == "offer")
+        #expect(box.steps().last == "offer - banner")
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(3)
+        #expect(box.presenter.top?.flowStep == "confirm")
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(4)
+        #expect(box.presenter.top?.screen == "paywall_main")
+        box.presenter.end(.restored)
+        #expect(await outcome.value == .restored)
+    }
+
+    @Test func aSoftPaywallClosedRunsTheFeature() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["feature_locked"], screen: "paywall_main")]))
+        var called = 0
+        paywall.register("feature_locked") { called += 1 }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.closeButton == true)
+        box.presenter.end(.closed(.closeButton))
+        for _ in 0..<2000 where called == 0 { await Task.yield() }
+        #expect(called == 1)
+        #expect(box.gate()?["outcome"]?.string == "closed")
+    }
+
+    @Test func withoutACampaignTheFallbackGateDecides() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([], placements: ["settings": ["fallback_gate": "none"],
+                                                                     "onboarding_end": ["fallback_gate": "purchase"]]))
+        #expect(await paywall.present("settings") == .skipped)
+        #expect(box.presenter.shown.isEmpty)
+        #expect(await paywall.presentationResult("onboarding_end") == PaywallPreview(shown: .minimal, gate: .purchase, closeButton: false))
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.how == .minimal)
+        let model = try? #require(box.presenter.minimal)
+        await model?.load()
+        #expect(model?.packages.map(\.productID) == ["app_annual"])
+        #expect(model?.legal?.terms.absoluteString == "https://example.com/terms")
+        if let package = model?.packages.first { await model?.purchase(package) }
+        #expect(await outcome.value == .purchased(productID: "app_annual"))
+    }
+
+    @Test func theBundledFileIsUsedWhenNoSetWasEverRead() async throws {
+        let box = PaywallHarness()
+        let page = Data("<html>p</html>".utf8)
+        let pageSHA = RemoteScreenBundles.sha256(page)
+        var set = try #require(try JSONSerialization.jsonObject(with: paywallSet([hardWithFollowUp[0]], placements: [
+            "onboarding_end": ["fallback_gate": "purchase"],
+        ])) as? [String: Any])
+        set["screens"] = ["paywall_main": ["sha256": pageSHA, "kind": "paywall", "fallback": "skip"]]
+        box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [pageSHA: page.base64EncodedString(), sha: "bad"]])
+        let paywall = await box.paywall(nil)
+        #expect(await paywall.presentationResult("onboarding_end").shown == .bundled)
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.screen == "paywall_main")
+        #expect(box.presenter.top?.closeButton == false)
+        #expect(box.presenter.seeded == [pageSHA: page])
+        box.presenter.end(.purchased)
+        #expect(await outcome.value == .purchased(productID: nil))
+    }
+
+    @Test func aBundledFileWithAWrongSignatureIsNotUsed() async throws {
+        let box = PaywallHarness()
+        box.keys = [CampaignSigningKey(id: "k1", publicKey: Data(repeating: 1, count: 32))]
+        let set = try JSONSerialization.jsonObject(with: paywallSet([hardWithFollowUp[0]], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
+        box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [String: String]()])
+        let paywall = await box.paywall(nil)
+        #expect(await paywall.presentationResult("onboarding_end").shown == .nothing)
+    }
+
+    @Test func gettingTheEntitlementWhileShownClosesThePaywall() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([hardWithFollowUp[0]]))
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        box.server.answer = ServerEntitlement(active: true, source: .grant, productID: nil, state: .active, expiresAt: nil, willRenew: nil, grant: nil)
+        _ = await box.entitlements.refresh(force: true)
+        #expect(await outcome.value == .entitled(.grant))
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+
+    @Test func theDebugMenuCanShowACampaignWithoutItsConditions() async {
+        let box = PaywallHarness()
+        box.server.answer = ServerEntitlement(active: true, source: .store, productID: "app_annual", state: .active, expiresAt: nil, willRenew: true, grant: nil)
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.presentUnconditionally("after_decline", campaign: "offer-after-decline") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.flowStep == "envelope")
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+    }
+
+    @Test func theDebugMenuCanShowAnyScreen() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp, placements: ["settings": ["fallback_gate": "none"]]))
+        #expect(paywall.debugPlacements() == ["after_decline", "onboarding_end", "settings"])
+        #expect(paywall.debugScreens() == ["annual_offer", "offer_confirm", "offer_envelope", "paywall_main"])
+        let shown = Task { await paywall.present(screen: "offer_confirm", placement: "settings") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.screen == "offer_confirm")
+        box.presenter.end(.closed(.closeButton))
+        await shown.value
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+}
+
+struct OfferWindowsTests {
+    private let offer = CampaignTimedOffer(id: "annual_first_year", offering: "annual_offer", windowMinutes: 15)
+
+    @Test func aWindowOpensOnTheDeviceFirstAndIsSentAgainAtTheNextSync() async {
+        let server = FakeOfferWindowServer(reachable: false)
+        let now = Fixture.start
+        let windows = OfferWindows(server: server, now: { now })
+        let opened = await windows.start(offer)
+        #expect(opened?.endsAt == now.addingTimeInterval(900))
+        #expect(windows.unsent == ["annual_first_year"])
+        server.reachable = true
+        await windows.sync()
+        #expect(windows.unsent.isEmpty)
+        #expect(server.stored.map(\.offerID) == ["annual_first_year"])
+    }
+
+    @Test func aPersonTheServerDoesNotKnowYetKeepsTheWindowOnTheDevice() async {
+        let windows = OfferWindows(server: FakeOfferWindowServer(knowsPerson: false), now: { Fixture.start })
+        await windows.start(offer)
+        #expect(windows.window("annual_first_year")?.state == .open)
+        #expect(windows.unsent == ["annual_first_year"])
+    }
+
+    @Test func theEarlierStartWinsAndWindowsFromOtherDevicesAreAdded() async {
+        let earlier = OfferWindow(offerID: "annual_first_year", startedAt: Fixture.start.addingTimeInterval(-300),
+                                  endsAt: Fixture.start.addingTimeInterval(600))
+        let other = OfferWindow(offerID: "winter", startedAt: Fixture.start.addingTimeInterval(-60), endsAt: Fixture.start.addingTimeInterval(240))
+        let windows = OfferWindows(server: FakeOfferWindowServer(windows: [earlier, other]), now: { Fixture.start })
+        let opened = await windows.start(offer)
+        #expect(opened?.startedAt == earlier.startedAt)
+        await windows.sync()
+        #expect(windows.all.map(\.offerID) == ["annual_first_year", "winter"])
+    }
+
+    @Test func buyingTheOfferingInsideTheWindowMarksItUsed() async {
+        let server = FakeOfferWindowServer()
+        let windows = OfferWindows(server: server, now: { Fixture.start.addingTimeInterval(60) })
+        await windows.start(offer)
+        let packages = [PurchaseCatalogPackage(id: "$rc_annual", plan: .annual, ios: "app_annual_offer", android: nil)]
+        let other = StoreTransaction(store: .appStore, productID: "app_monthly", originalID: "o1", purchasedAt: Fixture.start.addingTimeInterval(60),
+                                     environment: .xcode, signed: "s")
+        #expect(await windows.use(offer, packages: packages, transaction: other)?.state == .open)
+        let bought = StoreTransaction(store: .appStore, productID: "app_annual_offer", originalID: "o2",
+                                      purchasedAt: Fixture.start.addingTimeInterval(60), environment: .xcode, signed: "s")
+        #expect(await windows.use(offer, packages: packages, transaction: bought)?.state == .used)
+        #expect(server.uses == ["annual_first_year"])
+    }
+
+    @Test func clearingForgetsTheDeviceAndAsksTheServer() async {
+        let server = FakeOfferWindowServer()
+        let store = MemoryOfferWindowStore()
+        let windows = OfferWindows(server: server, store: store, now: { Fixture.start })
+        await windows.start(offer)
+        #expect(windows.unsent.isEmpty)
+        await windows.clearOfferWindows(includingServer: true)
+        #expect(windows.all.isEmpty)
+        #expect(store.load() == OfferWindowSaved())
+        #expect(server.clears == 1)
+    }
+
+    @Test func theDefaultsStoreKeepsWindowsBetweenLaunches() throws {
+        let defaults = try #require(UserDefaults(suiteName: "offer-windows-\(UUID().uuidString)"))
+        let store = UserDefaultsOfferWindowStore(defaults: defaults)
+        let saved = OfferWindowSaved(windows: [OfferWindow(offerID: "a", startedAt: Fixture.start, endsAt: Fixture.start.addingTimeInterval(60))],
+                                     unsent: ["a"])
+        store.save(saved)
+        #expect(UserDefaultsOfferWindowStore(defaults: defaults).load() == saved)
+        store.save(OfferWindowSaved())
+        #expect(defaults.data(forKey: UserDefaultsOfferWindowStore.key) == nil)
+    }
+}

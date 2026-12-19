@@ -14,6 +14,7 @@ public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
     private let uid: @Sendable () -> String?
     private let extraProps: @Sendable () -> [String: String]
     private let context: @Sendable () -> EnvelopeContext
+    private let debug: @Sendable () -> EnvelopeDebug?
     private let transport: BatchTransport
     private let makeID: @Sendable () -> String
     private let now: @Sendable () -> Date
@@ -27,6 +28,7 @@ public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
         directory: URL = URL.applicationSupportDirectory.appending(path: "swift-analytics/events"),
         policy: BatchPolicy = .standard,
         context: @escaping @Sendable () -> EnvelopeContext = { .current() },
+        debug: @escaping @Sendable () -> EnvelopeDebug? = { nil },
         transport: BatchTransport = .urlSession,
         makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -48,6 +50,7 @@ public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
         self.uid = uid
         self.extraProps = extraProps
         self.context = context
+        self.debug = debug
         self.transport = transport
         self.makeID = makeID
         self.now = now
@@ -62,7 +65,8 @@ public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
             props: Self.props(of: event, adding: extraProps()),
             appVersion: device.appVersion,
             build: device.build,
-            uid: uid()
+            uid: uid(),
+            debug: debug()
         )
         let capacity = policy.capacity
         let threshold = policy.flushThreshold
