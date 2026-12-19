@@ -33,6 +33,7 @@ GA4_RESERVED_NAMES = {
 }
 
 FIRST_PARTY_NAME_LIMIT = 40
+TITLE_LIMIT = 40
 FIRST_PARTY_DIMENSION_LIMIT = 4
 FIRST_PARTY_NUMBER_LIMIT = 1
 FIRST_PARTY_TOKEN_LIMIT = 2
@@ -321,6 +322,7 @@ class Parameter:
     values: list[str] = field(default_factory=list)
     edges: list[int] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
+    titles: dict[str, str] = field(default_factory=dict)
     description: str = ""
     type_name: str = ""
     pattern: str = ""
@@ -517,11 +519,11 @@ def _apply_extend(items, included: list[Event]) -> None:
             where = f"extend: {name}.{key}"
             if not isinstance(spec, dict):
                 raise SchemaError(f"{where} は `values: [...]` のマップ")
-            changed = sorted(set(spec) - {"values", "optional", "labels"})
+            changed = sorted(set(spec) - {"values", "optional", "labels", "titles"})
             if changed:
                 raise SchemaError(
                     f"{where}: 共通の引数の {', '.join(changed)} は変えられない"
-                    "（書けるのは extensible な enum の values・bucket の labels・optional: true だけ）"
+                    "（書けるのは extensible な enum の values・enum の titles・bucket の labels・optional: true だけ）"
                 )
             if "labels" in spec:
                 if existing.type != "bucket":
@@ -530,6 +532,10 @@ def _apply_extend(items, included: list[Event]) -> None:
                 if not isinstance(labels, list) or not labels:
                     raise SchemaError(f"{where}: labels は帯の名前の並び")
                 existing.labels = [str(label) for label in labels]
+            if "titles" in spec:
+                if existing.type != "enum":
+                    raise SchemaError(f"{where}: titles は enum の引数にだけ書ける")
+                existing.titles = {**existing.titles, **_titles(key, spec["titles"])}
             if "optional" in spec:
                 if spec["optional"] is not True:
                     raise SchemaError(f"{where}: optional に書けるのは true だけ（共通で任意の引数を必須にはできない）")
@@ -637,11 +643,25 @@ def _parameter(key: str, value: dict) -> Parameter:
         values=list(value.get("values") or []),
         edges=list(value.get("edges") or []),
         labels=[str(label) for label in value.get("labels") or []],
+        titles=_titles(key, value.get("titles")),
         description=value.get("description", ""),
         type_name=str(value.get("type_name") or ""),
         pattern=str(value.get("pattern") or ""),
         max_length=int(value.get("max_length") or 0),
     )
+
+
+def _titles(key: str, raw) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not raw:
+        raise SchemaError(f"{key}: titles は値から人の読む名前へのマップ（{raw}）")
+    titles: dict[str, str] = {}
+    for value, title in raw.items():
+        if not isinstance(title, str) or not title.strip():
+            raise SchemaError(f"{key}: titles の {value} の名前が空")
+        titles[str(value)] = title.strip()
+    return titles
 
 
 def _property(item: dict) -> UserProperty:
@@ -774,6 +794,16 @@ def _validate_parameter(owner: str, parameter: Parameter, *, value_limit: int) -
                 problems.append(f"{owner}.{parameter.key}: 値 {value} が {value_limit} 字を超える")
     if parameter.type == "bucket" and not parameter.edges:
         problems.append(f"{owner}.{parameter.key}: bucket なのに edges が無い")
+    if parameter.titles:
+        if parameter.type != "enum":
+            problems.append(f"{owner}.{parameter.key}: titles は enum にだけ書ける")
+        else:
+            unknown = sorted(set(parameter.titles) - set(parameter.values))
+            if unknown:
+                problems.append(f"{owner}.{parameter.key}: titles の {', '.join(unknown)} が values に無い")
+            for value, title in parameter.titles.items():
+                if len(title) > TITLE_LIMIT:
+                    problems.append(f"{owner}.{parameter.key}: titles の {value} の名前が {TITLE_LIMIT} 字を超える")
     problems += _validate_labels(f"{owner}.{parameter.key}", parameter.type, parameter.edges, parameter.labels,
                                  value_limit=value_limit)
     if parameter.type == "token":
@@ -1131,6 +1161,8 @@ def _json_value_shape(type_: str, values: list[str], edges: list[int], parameter
             shape["extensible"] = parameter.extensible
             if parameter.origin != "app":
                 shape["appValues"] = list(parameter.app_values)
+            if parameter.titles:
+                shape["titles"] = {value: parameter.titles[value] for value in values if value in parameter.titles}
     elif type_ == "bucket":
         shape["edges"] = sorted(edges)
         shape["values"] = bucket_values(edges, labels or [])

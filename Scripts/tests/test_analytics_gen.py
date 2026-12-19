@@ -267,6 +267,39 @@ class JsonCatalog(unittest.TestCase):
         )
         self.assertEqual(event["parameters"][3], {"key": "items", "origin": "app", "type": "count"})
 
+    def test_enum_titles_go_to_the_json_in_the_order_of_values(self):
+        schema = load(first_party("""\
+            source:
+              type: enum
+              values: [paste, sample_copy]
+              titles: { sample_copy: 例から選んだ, paste: 貼り付けた }
+        """))
+        source = json.loads(gen.render_json(schema))["events"][0]["parameters"][0]
+        self.assertEqual(source["titles"], {"paste": "貼り付けた", "sample_copy": "例から選んだ"})
+        self.assertEqual(list(source["titles"]), ["paste", "sample_copy"])
+
+    def test_titles_are_only_for_enum_values(self):
+        with self.assertRaisesRegex(gen.SchemaError, "values に無い"):
+            gen.validate(load(first_party("""\
+                source:
+                  type: enum
+                  values: [paste]
+                  titles: { typed: 打った }
+            """)))
+        with self.assertRaisesRegex(gen.SchemaError, "enum にだけ"):
+            gen.validate(load(first_party("""\
+                items:
+                  type: count
+                  titles: { "1": 1つ }
+            """)))
+        with self.assertRaisesRegex(gen.SchemaError, "名前が空"):
+            load(first_party("""\
+                source:
+                  type: enum
+                  values: [paste]
+                  titles: { paste: "" }
+            """))
+
     def test_bucket_labels_follow_swift(self):
         self.assertEqual(gen.bucket_labels([1, 6, 16]), ["0", "1_5", "6_15", "16_plus"])
         self.assertEqual(gen.bucket_labels([]), ["0"])
@@ -515,6 +548,18 @@ class IncludeCommon(unittest.TestCase):
         nth = next(p for p in shown["parameters"] if p["key"] == "nth")
         self.assertEqual(nth["values"][-1], "10+")
         self.assertEqual(nth["edges"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+
+    def test_extend_can_name_the_values_of_a_common_enum(self):
+        schema = app("""\
+            extend:
+              - name: first_open
+                parameters:
+                  kind:
+                    values: [existing]
+                    titles: { fresh: 新しく入れた, existing: 計測の前から使っていた }
+        """)
+        first_open = next(e for e in json.loads(gen.render_json(schema))["events"] if e["name"] == "first_open")
+        self.assertEqual(first_open["parameters"][0]["titles"], {"fresh": "新しく入れた", "existing": "計測の前から使っていた"})
 
     def test_extend_labels_are_checked_and_only_for_buckets(self):
         self.assertRejected("""\
