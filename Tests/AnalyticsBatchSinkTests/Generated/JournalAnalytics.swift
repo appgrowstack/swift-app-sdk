@@ -6,9 +6,9 @@ public enum JournalEvent: AnalyticsEvent {
 
     case tapped(target: TapTarget, screen: ScreenName)
 
-    case onboardingStep(step: OnboardingStep, index: Int)
+    case onboardingStep(step: OnboardingStep, index: Int, flow: OnboardingFlow? = nil)
 
-    case onboardingCompleted
+    case onboardingCompleted(flow: OnboardingFlow? = nil, steps: Int)
 
     case signedIn(provider: SignInProvider, source: SignInSource)
 
@@ -140,6 +140,21 @@ public enum JournalEvent: AnalyticsEvent {
         case afterNotice = "after_notice"
     }
 
+    public struct OnboardingFlow: Sendable, Hashable, CustomStringConvertible {
+
+        public let rawValue: String
+
+        public init?(_ rawValue: String) {
+            guard rawValue.count <= 64,
+                  let pattern = try? Regex(#"[A-Za-z0-9_.-]{1,64}"#),
+                  (try? pattern.wholeMatch(in: rawValue)) != nil
+            else { return nil }
+            self.rawValue = rawValue
+        }
+
+        public var description: String { rawValue }
+    }
+
     public struct Experiment: Sendable, Hashable, CustomStringConvertible {
 
         public let rawValue: String
@@ -204,8 +219,8 @@ public enum JournalEvent: AnalyticsEvent {
         switch self {
         case .screenViewed(_): return "screen_viewed"
         case .tapped(_, _): return "tapped"
-        case .onboardingStep(_, _): return "onboarding_step"
-        case .onboardingCompleted: return "onboarding_completed"
+        case .onboardingStep(_, _, _): return "onboarding_step"
+        case .onboardingCompleted(_, _): return "onboarding_completed"
         case .signedIn(_, _): return "signed_in"
         case .experimentAssigned(_, _): return "experiment_assigned"
         case .paywallShown(_, _, _, _, _): return "paywall_shown"
@@ -227,8 +242,8 @@ public enum JournalEvent: AnalyticsEvent {
         switch self {
         case .screenViewed(_): return .screen
         case .tapped(_, _): return .interaction
-        case .onboardingStep(_, _): return .screen
-        case .onboardingCompleted: return .outcome
+        case .onboardingStep(_, _, _): return .screen
+        case .onboardingCompleted(_, _): return .outcome
         case .signedIn(_, _): return .outcome
         case .experimentAssigned(_, _): return .outcome
         case .paywallShown(_, _, _, _, _): return .impression
@@ -250,8 +265,8 @@ public enum JournalEvent: AnalyticsEvent {
         switch self {
         case .screenViewed(_): return .always
         case .tapped(_, _): return .always
-        case .onboardingStep(_, _): return .always
-        case .onboardingCompleted: return .install
+        case .onboardingStep(_, _, _): return .always
+        case .onboardingCompleted(_, _): return .install
         case .signedIn(_, _): return .always
         case .experimentAssigned(_, _): return .install
         case .paywallShown(_, _, _, _, _): return .always
@@ -273,8 +288,14 @@ public enum JournalEvent: AnalyticsEvent {
         switch self {
         case let .screenViewed(screen): return ["screen": .text(screen.rawValue)]
         case let .tapped(target, screen): return ["target": .text(target.rawValue), "screen": .text(screen.rawValue)]
-        case let .onboardingStep(step, index): return ["step": .text(step.rawValue), "index": .count(index)]
-        case .onboardingCompleted: return [:]
+        case let .onboardingStep(step, index, flow):
+            var parameters: [String: AnalyticsValue] = ["step": .text(step.rawValue), "index": .count(index)]
+            if let flow { parameters["flow"] = .text(flow.rawValue) }
+            return parameters
+        case let .onboardingCompleted(flow, steps):
+            var parameters: [String: AnalyticsValue] = ["steps": .count(steps)]
+            if let flow { parameters["flow"] = .text(flow.rawValue) }
+            return parameters
         case let .signedIn(provider, source): return ["provider": .text(provider.rawValue), "source": .text(source.rawValue)]
         case let .experimentAssigned(experiment, arm): return ["experiment": .text(experiment.rawValue), "arm": .text(arm.rawValue)]
         case let .paywallShown(source, pwId, nth, placement, variant):

@@ -1,4 +1,4 @@
-export const CATALOG_VERSION = 13 as const;
+export const CATALOG_VERSION = 14 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -111,11 +111,15 @@ export const EVENTS = {
     parameters: {
       step: { type: "enum", origin: "common", values: OnboardingStep, extensible: true },
       index: { type: "count", origin: "common" },
+      flow: { type: "token", origin: "common", optional: true, pattern: "[A-Za-z0-9_.-]{1,64}", maxLength: 64 },
     },
   },
   onboarding_completed: {
     kind: "outcome", dedup: "install", origin: "common", sentBy: "app",
-    parameters: {},
+    parameters: {
+      flow: { type: "token", origin: "common", optional: true, pattern: "[A-Za-z0-9_.-]{1,64}", maxLength: 64 },
+      steps: { type: "count", origin: "common" },
+    },
   },
   signed_in: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "app",
@@ -489,8 +493,8 @@ export interface EventProps {
   session_started: { cold: boolean; session_number: number; minutes_since_last?: number };
   screen_viewed: { screen: ScreenName };
   tapped: { target: TapTarget; screen: ScreenName };
-  onboarding_step: { step: OnboardingStep; index: number };
-  onboarding_completed: Record<string, never>;
+  onboarding_step: { step: OnboardingStep; index: number; flow?: string };
+  onboarding_completed: { flow?: string; steps: number };
   signed_in: { provider: SignInProvider; source: SignInSource };
   experiment_assigned: { experiment: string; arm: string };
   paywall_shown: { source: PaywallSource; pw_id: string; nth: "0" | "1_1" | "2_2" | "3_3" | "4_4" | "5_5" | "6_6" | "7_7" | "8_8" | "9_9" | "10_10" | "11_plus"; placement?: string };

@@ -10,7 +10,7 @@
   "includes": [
     {
       "name": "common",
-      "version": 13
+      "version": 14
     }
   ],
   "events": [
@@ -157,6 +157,14 @@
           "key": "index",
           "origin": "common",
           "type": "count"
+        },
+        {
+          "key": "flow",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9_.-]{1,64}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -166,7 +174,21 @@
       "dedup": "install",
       "origin": "common",
       "sentBy": "app",
-      "parameters": []
+      "parameters": [
+        {
+          "key": "flow",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9_.-]{1,64}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "steps",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
     },
     {
       "name": "signed_in",

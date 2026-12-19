@@ -1,4 +1,4 @@
-version: 13
+version: 14
 name: common
 dialect: envelope
 
@@ -84,13 +84,31 @@ events:
         values: [paywall]
       index:
         type: count
-        description: 何番目のステップか（1から）
+        description: フローの中で何番目のステップか（1から）
+      flow:
+        type: token
+        type_name: OnboardingFlow
+        pattern: "[A-Za-z0-9_.-]{1,64}"
+        max_length: 64
+        optional: true
+        description: フローのバージョン。画面の並びが変わると必ず変わる文字。設定のパラメーターから並びを作るアプリは並びを読んだ組のバージョン（c17）を送る。並びをアプリに書いているアプリは送らなくてよい
 
   - name: onboarding_completed
     kind: outcome
     dedup: install
-    description: オンボーディングを最後まで通った
-    trigger: 最後のステップを抜けたとき
+    description: 1つのフローの最後のステップを前へ抜けた。1人1回だけ。閉じた・飛ばした時は送らない
+    trigger: フローの最後のステップを前へ抜けたとき
+    parameters:
+      flow:
+        type: token
+        type_name: OnboardingFlow
+        pattern: "[A-Za-z0-9_.-]{1,64}"
+        max_length: 64
+        optional: true
+        description: onboarding_step の flow と同じ値
+      steps:
+        type: count
+        description: 抜けたステップの数（そのフローの onboarding_step の index の最大）
 
   - name: signed_in
     kind: outcome

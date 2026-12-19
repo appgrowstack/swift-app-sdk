@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 13,
+  "catalogVersion": 14,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -142,6 +142,14 @@
           "key": "index",
           "origin": "common",
           "type": "count"
+        },
+        {
+          "key": "flow",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9_.-]{1,64}",
+          "maxLength": 64,
+          "optional": true
         }
       ]
     },
@@ -151,7 +159,21 @@
       "dedup": "install",
       "origin": "common",
       "sentBy": "app",
-      "parameters": []
+      "parameters": [
+        {
+          "key": "flow",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9_.-]{1,64}",
+          "maxLength": 64,
+          "optional": true
+        },
+        {
+          "key": "steps",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
     },
     {
       "name": "signed_in",
