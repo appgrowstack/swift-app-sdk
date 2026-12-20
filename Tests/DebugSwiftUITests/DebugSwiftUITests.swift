@@ -70,7 +70,7 @@ func render(_ view: some View, size: CGSize, name: String) -> Int {
     host.view.frame = window.bounds
     host.view.layoutIfNeeded()
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-    let image = UIGraphicsImageRenderer(size: size).image { _ in host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true) }
+    let image = UIGraphicsImageRenderer(size: size).image { context in host.view.layer.render(in: context.cgContext) }
     let data = image.pngData() ?? Data()
     #elseif canImport(AppKit)
     let host = NSHostingView(rootView: view.background(Color.white))
@@ -95,14 +95,15 @@ struct DebugSwiftUITests {
                                       ("testflight-tester", .testFlight, ["internal_tester"]),
                                       ("store-tester", .appStore, ["internal_tester"])] {
             let menu = previewMenu(reason, marks: marks)
-            #expect(render(DebugMenuView(menu: menu), size: CGSize(width: 393, height: 2400), name: "debug-menu-\(name)") > 1000)
+            #expect(render(DebugMenuView(menu: menu), size: CGSize(width: 393, height: 2600), name: "debug-menu-\(name)") > 1000)
         }
+        #expect(render(DebugMenuView(menu: previewMenu(.simulator, japanese: false)), size: CGSize(width: 393, height: 2600),
+                       name: "debug-menu-development-en") > 1000)
     }
 
-    @Test func bannerShowsWhileOverriding() {
-        let menu = previewMenu(.simulator)
-        #expect(menu.bannerText == "上書き中: Premium（app_premium_annual）・時計 +3日")
-        #expect(render(DebugBanner(menu: menu).frame(width: 393), size: CGSize(width: 393, height: 40), name: "debug-banner") > 100)
-        #expect(previewMenu(.appStore, marks: ["internal_tester"]).bannerText == nil)
+    @Test func theTopOfTheMenuSaysWhatIsChanged() {
+        #expect(previewMenu(.simulator).summary == "テスト用に変更中: Premium（app_premium_annual）・日付 +3日")
+        #expect(previewMenu(.simulator, japanese: false).summary == "Changed for testing: Premium (app_premium_annual) · Date +3d")
+        #expect(previewMenu(.appStore, marks: ["internal_tester"]).summary == "変更なし")
     }
 }

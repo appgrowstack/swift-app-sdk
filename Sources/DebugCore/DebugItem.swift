@@ -20,13 +20,19 @@ public struct DebugItem: Sendable, Hashable, Identifiable {
 
     public let id: String
     public let group: DebugItemGroup
+    public let section: DebugSection
     public let kind: Kind
 
-    public init(id: String, group: DebugItemGroup, kind: Kind) {
+    public init(id: String, group: DebugItemGroup, section: DebugSection, kind: Kind) {
         self.id = id
         self.group = group
+        self.section = section
         self.kind = kind
     }
+}
+
+public enum DebugSection: String, Sendable, Hashable, Codable, CaseIterable {
+    case main, show, erase, device, inspect, development
 }
 
 public enum DebugItemID {
@@ -58,37 +64,38 @@ public enum DebugItemID {
 }
 
 public enum DebugItems {
+    public static let erasedInMenu = [DebugResets.campaignCounts, DebugResets.firstLaunch, DebugResets.campaignSides, DebugResets.offers,
+                                      DebugResets.entitlementCache, DebugResets.campaignSet]
+
     public static func all(resets: [String], scenarios: [String], sessions: Bool) -> [DebugItem] {
-        var items: [DebugItem] = [
-            DebugItem(id: DebugItemID.boardState, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardEntitlement, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardSet, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardCampaigns, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardTraces, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardExplain, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.boardEvents, group: .read, kind: .board),
-        ]
-        if sessions { items.append(DebugItem(id: DebugItemID.boardSessions, group: .read, kind: .board)) }
+        var items: [DebugItem] = [DebugItem(id: DebugItemID.entitlementOverride, group: .override, section: .main, kind: .entitlementOverride)]
+        if resets.contains(DebugReset.onboarding) {
+            items.append(DebugItem(id: DebugItemID.reset(DebugReset.onboarding), group: .override, section: .main, kind: .reset(DebugReset.onboarding)))
+        }
         items += [
-            DebugItem(id: DebugItemID.boardOffers, group: .read, kind: .board),
-            DebugItem(id: DebugItemID.export, group: .read, kind: .export),
-            DebugItem(id: DebugItemID.internalDevice, group: .read, kind: .internalDevice),
-            DebugItem(id: DebugItemID.entitlementOverride, group: .override, kind: .entitlementOverride),
-            DebugItem(id: DebugItemID.purchaseSimulate, group: .override, kind: .purchaseSimulation),
-            DebugItem(id: DebugItemID.presentPlacement, group: .override, kind: .presentPlacement),
-            DebugItem(id: DebugItemID.presentCampaign, group: .override, kind: .presentCampaign),
-            DebugItem(id: DebugItemID.presentScreen, group: .override, kind: .presentScreen),
-            DebugItem(id: DebugItemID.presentLink, group: .override, kind: .presentLink),
+            DebugItem(id: DebugItemID.clockOffset, group: .override, section: .main, kind: .clock),
+            DebugItem(id: DebugItemID.purchaseSimulate, group: .override, section: .main, kind: .purchaseSimulation),
+            DebugItem(id: DebugItemID.experimentPin, group: .override, section: .main, kind: .experimentPin),
+            DebugItem(id: DebugItemID.reset(DebugResets.overrides), group: .override, section: .main, kind: .reset(DebugResets.overrides)),
+            DebugItem(id: DebugItemID.presentPlacement, group: .override, section: .show, kind: .presentPlacement),
+            DebugItem(id: DebugItemID.presentScreen, group: .override, section: .show, kind: .presentScreen),
+            DebugItem(id: DebugItemID.presentCampaign, group: .override, section: .show, kind: .presentCampaign),
+            DebugItem(id: DebugItemID.presentLink, group: .override, section: .show, kind: .presentLink),
         ]
-        items += DebugResets.order(app: resets).map { DebugItem(id: DebugItemID.reset($0), group: .override, kind: .reset($0)) }
+        items += resets.filter { $0 != DebugReset.onboarding }.map { DebugItem(id: DebugItemID.reset($0), group: .override, section: .erase, kind: .reset($0)) }
+        items.append(DebugItem(id: DebugItemID.offersClear, group: .override, section: .erase, kind: .offersClear))
+        items += erasedInMenu.map { DebugItem(id: DebugItemID.reset($0), group: .override, section: .erase, kind: .reset($0)) }
         items += [
-            DebugItem(id: DebugItemID.resetEverything, group: .override, kind: .resetEverything),
-            DebugItem(id: DebugItemID.clockOffset, group: .override, kind: .clock),
-            DebugItem(id: DebugItemID.experimentPin, group: .override, kind: .experimentPin),
-            DebugItem(id: DebugItemID.offersClear, group: .override, kind: .offersClear),
-            DebugItem(id: DebugItemID.source, group: .development, kind: .source),
+            DebugItem(id: DebugItemID.resetEverything, group: .override, section: .erase, kind: .resetEverything),
+            DebugItem(id: DebugItemID.internalDevice, group: .read, section: .device, kind: .internalDevice),
+            DebugItem(id: DebugItemID.export, group: .read, section: .device, kind: .export),
         ]
-        items += scenarios.map { DebugItem(id: DebugItemID.scenario($0), group: .development, kind: .scenario($0)) }
+        let boards = [DebugItemID.boardEntitlement, DebugItemID.boardTraces, DebugItemID.boardExplain, DebugItemID.boardEvents, DebugItemID.boardCampaigns,
+                      DebugItemID.boardOffers, DebugItemID.boardSet, DebugItemID.boardSessions, DebugItemID.boardState]
+        items += boards.filter { sessions || $0 != DebugItemID.boardSessions }
+            .map { DebugItem(id: $0, group: .read, section: .inspect, kind: .board) }
+        items.append(DebugItem(id: DebugItemID.source, group: .development, section: .development, kind: .source))
+        items += scenarios.map { DebugItem(id: DebugItemID.scenario($0), group: .development, section: .development, kind: .scenario($0)) }
         return items
     }
 

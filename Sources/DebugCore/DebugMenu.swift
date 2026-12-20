@@ -21,7 +21,6 @@ public final class DebugMenu {
     public private(set) var question: DebugQuestion?
     public private(set) var unknownScenario: String?
     public private(set) var isInternalDevice: Bool
-    public internal(set) var bannerHidden = false
 
     public init(connection: any DebugConnection, store: any DebugOverrideStore, resets: [DebugReset] = [], scenarios: [DebugScenario] = [],
                 records: DebugRecords = DebugRecords(), text: DebugText = .current, deviceNow: @escaping @Sendable () -> Date = { Date() },
@@ -62,19 +61,12 @@ public final class DebugMenu {
                    scenarios: Dictionary(scenarios.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }))
     }
 
-    public var bannerText: String? {
-        let effective = effectiveOverrides
-        guard !bannerHidden, !effective.isEmpty else { return nil }
-        var parts: [String] = []
-        if let entitlement = effective.entitlement {
-            let name = text.entitlement(entitlement.kind)
-            parts.append(entitlement.productID.map { "\(name)（\($0)）" } ?? name)
-        }
-        if effective.purchaseSimulation { parts.append(text.simulatedPurchases) }
-        if effective.clockOffset != 0 { parts.append("\(text.clock) \(text.offset(effective.clockOffset))") }
-        if !effective.experiments.isEmpty { parts.append("\(text.experiments) \(effective.experiments.count)") }
-        if let source = effective.source { parts.append("\(text.source) \(source.name)") }
-        return "\(text.overriding): " + parts.joined(separator: text.japanese ? "・" : " · ")
+    public var summary: String {
+        text.summary(effectiveOverrides)
+    }
+
+    public var isChanged: Bool {
+        !effectiveOverrides.isEmpty
     }
 
     public func updateVisibility() {

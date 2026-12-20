@@ -41,19 +41,18 @@ struct DebugItemsTests {
     @Test func itemsFollowTheDesignOrder() {
         let ids = DebugItems.all(resets: ["records", "onboarding"], scenarios: ["offer_step"], sessions: false).map(\.id)
         #expect(ids == [
-            "debug.board.state", "debug.board.entitlement", "debug.board.set", "debug.board.campaigns", "debug.board.traces",
-            "debug.board.explain", "debug.board.events", "debug.board.offers", "debug.export", "debug.internal_device",
-            "debug.entitlement.override", "debug.purchase.simulate", "debug.present.placement", "debug.present.campaign",
-            "debug.present.screen", "debug.present.link", "debug.reset.onboarding", "debug.reset.records", "debug.reset.campaign.counts",
-            "debug.reset.campaign.sides", "debug.reset.campaign.set", "debug.reset.entitlement.cache", "debug.reset.offers",
-            "debug.reset.first_launch", "debug.reset.overrides", "debug.reset.everything", "debug.clock.offset", "debug.experiment.pin",
-            "debug.offers.clear", "debug.source", "debug.scenario.offer_step",
+            "debug.entitlement.override", "debug.reset.onboarding", "debug.clock.offset", "debug.purchase.simulate", "debug.experiment.pin",
+            "debug.reset.overrides", "debug.present.placement", "debug.present.screen", "debug.present.campaign", "debug.present.link",
+            "debug.reset.records", "debug.offers.clear", "debug.reset.campaign.counts", "debug.reset.first_launch", "debug.reset.campaign.sides",
+            "debug.reset.offers", "debug.reset.entitlement.cache", "debug.reset.campaign.set", "debug.reset.everything", "debug.internal_device",
+            "debug.export", "debug.board.entitlement", "debug.board.traces", "debug.board.explain", "debug.board.events", "debug.board.campaigns",
+            "debug.board.offers", "debug.board.set", "debug.board.state", "debug.source", "debug.scenario.offer_step",
         ])
     }
 
     @Test func sessionsBoardOnlyWithSessions() {
         let ids = DebugItems.all(resets: [], scenarios: [], sessions: true).map(\.id)
-        #expect(ids.firstIndex(of: "debug.board.sessions") == ids.firstIndex(of: "debug.board.events")! + 1)
+        #expect(ids.firstIndex(of: "debug.board.sessions") == ids.firstIndex(of: "debug.board.set")! + 1)
     }
 
     @Test(arguments: [
@@ -164,5 +163,21 @@ struct DebugTextTests {
         #expect(ja.offset(259_200) == "+3日")
         #expect(ja.offset(3600) == "+1時間")
         #expect(DebugText(japanese: false).offset(-90) == "-90s")
+        #expect(ja.offset(0) == "今日")
+    }
+
+    @Test func sectionsGroupTheItemsInOrder() {
+        let sections = DebugItems.all(resets: ["onboarding"], scenarios: [], sessions: true).map(\.section)
+        #expect(sections == sections.sorted { DebugSection.allCases.firstIndex(of: $0)! < DebugSection.allCases.firstIndex(of: $1)! })
+    }
+
+    @Test func appResetsSayWhatTheyErase() {
+        let ja = DebugText(japanese: true)
+        let records = DebugItem(id: "debug.reset.records", group: .override, section: .erase, kind: .reset("records"))
+        let onboarding = DebugItem(id: "debug.reset.onboarding", group: .override, section: .main, kind: .reset("onboarding"))
+        let names = ["records": "記録", "onboarding": "オンボーディング"]
+        #expect(ja.title(records, resets: names, scenarios: [:]) == "記録を消す")
+        #expect(ja.title(onboarding, resets: names, scenarios: [:]) == "オンボーディングをやり直す")
+        #expect(DebugText(japanese: false).title(records, resets: ["records": "records"], scenarios: [:]) == "Erase records")
     }
 }

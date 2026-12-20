@@ -111,7 +111,8 @@ struct DebugMenuTests {
         #expect(store.overrides.entitlement?.productID == "annual")
         #expect(connection.applied.last?.2 == .entitlement)
         #expect(connection.events.last == .overrideChanged(.entitlement, value: "premium:annual"))
-        #expect(menu.bannerText == "上書き中: Premium（annual）")
+        #expect(menu.summary == "テスト用に変更中: Premium（annual）")
+        #expect(menu.isChanged)
     }
 
     @Test func losingTheMarkStopsReadingButKeepsTheSaved() {
@@ -124,7 +125,8 @@ struct DebugMenuTests {
         #expect(connection.applied.last?.0 == DebugOverrides.none)
         #expect(connection.applied.last?.1 == false)
         #expect(store.overrides.clockOffset == 86_400)
-        #expect(menu.bannerText == nil)
+        #expect(menu.summary == "変更なし")
+        #expect(!menu.isChanged)
     }
 
     @Test func clockChanges() {
@@ -133,7 +135,7 @@ struct DebugMenuTests {
         menu.changeClock(.add(seconds: 86_400))
         menu.changeClock(.add(seconds: 172_800))
         #expect(menu.overrides.clockOffset == 259_200)
-        #expect(menu.bannerText == "上書き中: 時計 +3日")
+        #expect(menu.summary == "テスト用に変更中: 日付 +3日")
         menu.changeClock(.set(at: Date(timeIntervalSince1970: 1_800_003_600.9)))
         #expect(menu.overrides.clockOffset == 3600)
         menu.changeClock(.reset)
@@ -181,13 +183,11 @@ struct DebugMenuTests {
             context.fixClock(at: Date(timeIntervalSince1970: 1_800_259_200))
             context.overrideEntitlement(.premium)
             context.simulatePurchases(true)
-            context.hideBanner()
         }], terminations: terminations)
         await menu.start(DebugLaunch(opensMenu: true, scenario: "day_3"))
         #expect(menu.overrides == DebugOverrides(entitlement: .premium, purchaseSimulation: true, clockOffset: 259_200))
         #expect(terminations.count == 0)
         #expect(menu.isOpen)
-        #expect(menu.bannerText == nil)
         #expect(connection.events.contains(.scenarioApplied(id: "day_3")))
         #expect(connection.events.contains(.menuOpened(.launch)))
         await menu.apply(scenario: "day_3")
@@ -198,7 +198,7 @@ struct DebugMenuTests {
         let connection = FakeDebugConnection(reason: .simulator)
         let menu = makeMenu(connection)
         await menu.start(DebugLaunch(scenario: "nope"))
-        #expect(await menu.board(DebugItemID.boardState).contains(DebugRow("知らないシナリオ", "nope")))
+        #expect(await menu.board(DebugItemID.boardState).contains(DebugRow("見つからないシナリオ", "nope")))
     }
 
     @Test func simulatedPurchaseQuestion() async {

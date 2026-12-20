@@ -82,8 +82,4 @@ public final class DebugScenarioContext {
     public func isolate() {
         menu.state.isIsolated = true
     }
-
-    public func hideBanner() {
-        menu.bannerHidden = true
-    }
 }

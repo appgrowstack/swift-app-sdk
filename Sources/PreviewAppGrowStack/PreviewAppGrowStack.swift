@@ -8,7 +8,7 @@ import Security
 
 public enum PreviewSDK {
     public static let name = "swift-app-preview"
-    public static let version = "0.26.2"
+    public static let version = "0.27.0"
 }
 
 public enum PreviewFailure: Error, Sendable, Hashable {
