@@ -377,8 +377,8 @@ package enum CampaignRules {
         if record.shownCount >= limits.maxShown { return .maxShown }
         if let perVersion = limits.maxPerAppVersion,
            record.shownByAppVersion[input.context.appVersion, default: 0] >= perVersion { return .maxPerAppVersion }
-        if let last = record.lastShownAt, now.timeIntervalSince(last) < limits.minHoursBetween * 3600 { return .minHoursBetween }
-        if let dismissed = record.dismissedAt, now.timeIntervalSince(dismissed) < limits.afterDismissDays * 86400 { return .afterDismiss }
+        if limits.minHoursBetween > 0, let last = record.lastShownAt, now.timeIntervalSince(last) < limits.minHoursBetween * 3600 { return .minHoursBetween }
+        if limits.afterDismissDays > 0, let dismissed = record.dismissedAt, now.timeIntervalSince(dismissed) < limits.afterDismissDays * 86400 { return .afterDismiss }
         if let completed = record.actionCompletedAt {
             guard let days = limits.afterActionDays else { return .afterAction }
             if now.timeIntervalSince(completed) < days * 86400 { return .afterAction }

@@ -69,4 +69,4 @@ let today = stack.clock.now()
 
 Scenarios run only in development builds: from the menu (the app closes afterwards), with `-AppGrowStackScenario <id>`, or with the environment value `APPGROWSTACK_SCENARIO`. `DebugScenarioContext` has `fixClock(at:)`, `overrideEntitlement(_:)`, `simulatePurchases(_:)`, `isolate()` and `hideBanner()`.
 
-While an override or simulated purchases are on, a banner shows on top of every screen, and every event envelope carries `context.debug` with the override kinds and `clock_offset_s`. The menu sends `debug_menu_opened`, `debug_override_changed`, `debug_reset` and `debug_scenario_applied`.
+While an override or simulated purchases are on, a banner shows on top of every screen (`.debugMenu(_:)` moves the app's view down by `DebugBanner.height` so the banner covers nothing; `DebugScenarioContext.hideBanner()` hides it for screenshots), and every event envelope carries `context.debug` with the override kinds and `clock_offset_s`. The menu sends `debug_menu_opened`, `debug_override_changed`, `debug_reset` and `debug_scenario_applied`.

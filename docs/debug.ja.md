@@ -69,4 +69,4 @@ let today = stack.clock.now()
 
 シナリオは開発のビルドだけで動く。メニューから（その後アプリを閉じる）、`-AppGrowStackScenario <id>`、環境の値`APPGROWSTACK_SCENARIO`で起こす。`DebugScenarioContext`は`fixClock(at:)`・`overrideEntitlement(_:)`・`simulatePurchases(_:)`・`isolate()`・`hideBanner()`を持つ。
 
-上書きか模擬の購入が有効な間は、全部の画面の上に帯を出し、全部のイベントの封筒に上書きの種類と`clock_offset_s`の`context.debug`を付ける。メニューは`debug_menu_opened`・`debug_override_changed`・`debug_reset`・`debug_scenario_applied`を送る。
+上書きか模擬の購入が有効な間は、全部の画面の上に帯を出し（`.debugMenu(_:)`はアプリの画面を帯の高さ`DebugBanner.height`だけ下げるので、帯は中身に重ならない。撮影のシナリオでは`DebugScenarioContext.hideBanner()`で消す）、全部のイベントの封筒に上書きの種類と`clock_offset_s`の`context.debug`を付ける。メニューは`debug_menu_opened`・`debug_override_changed`・`debug_reset`・`debug_scenario_applied`を送る。

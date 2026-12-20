@@ -11,6 +11,8 @@ import CoreMotion
 #endif
 
 public struct DebugBanner: View {
+    public static let height: CGFloat = 22
+
     let menu: DebugMenu
 
     public init(menu: DebugMenu) {
@@ -21,17 +23,27 @@ public struct DebugBanner: View {
         if let text = menu.bannerText {
             Button { Task { await menu.open(via: .tap) } } label: {
                 Text(text)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height)
                     .foregroundStyle(.white)
                     .background(Color.orange)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("debug.banner")
         }
+    }
+}
+
+struct DebugBannerSpace: View {
+    let menu: DebugMenu
+
+    var body: some View {
+        Color.clear
+            .frame(height: menu.bannerText == nil ? 0 : DebugBanner.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -91,10 +103,12 @@ struct DebugMenuHost: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         content
+            .safeAreaInset(edge: .top, spacing: 0) { DebugBannerSpace(menu: menu) }
             .background(DebugSceneReader { scene in overlay.attach(to: scene, menu: menu) })
             .task(id: menu.visibility) { updateShake() }
         #else
         content
+            .safeAreaInset(edge: .top, spacing: 0) { DebugBannerSpace(menu: menu) }
             .overlay(alignment: .top) { DebugOverlayRoot(menu: menu) }
         #endif
     }
