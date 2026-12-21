@@ -14,6 +14,8 @@ view that feels native: the close button, the presentation, the purchase sheet a
 - **Paywalls as sheets.** A paywall or full screen with `presentation: "sheet"` opens as a large page sheet (rounded
   top corners, a grabber, the screen behind showing at the top) with the native close button. Swiping down closes it
   as `dismiss.swipe` says
+- **Your views stay in place.** A full screen covers the app without taking its views out of the window, like
+  SwiftUI's `fullScreenCover`: `onAppear`, `onDisappear` and `.task` of the view behind do not run when it opens or closes
 - **Close button side.** The screen's `close` puts the native close button at the top of the start side (`start`:
   top left in left-to-right languages, top right in right-to-left ones such as Arabic or Hebrew) or the end side
   (`end`). Without `close` it stays at the top right

@@ -29,6 +29,8 @@ public final class CampaignRuntime {
         facts.onChange = { [weak self] in await self?.refreshVisible() }
     }
 
+    static let holdWaitMs = 3000
+
     public static let paywallDeclinesFact = "paywall_declines"
 
     public func register(_ placement: String, source: String? = nil, tappedAt: ContinuousClock.Instant? = nil) async
@@ -48,7 +50,9 @@ public final class CampaignRuntime {
             return .skipped
         }
         let decidedAtMs = clock.nowMs()
-        if tappedAt == nil { await screens.hold(request) }
+        if tappedAt == nil {
+            await BoundedWait.finished(within: Self.holdWaitMs, clock: clock) { [screens] in await screens.hold(request) }
+        }
         return await present(choice, request, source: source, registeredAtMs: registeredAtMs, sinceTapMs: sinceTapMs, factsMs: factsMs,
                              decidedAtMs: decidedAtMs)
     }

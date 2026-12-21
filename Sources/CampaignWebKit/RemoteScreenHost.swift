@@ -11,6 +11,7 @@ import UIKit
 @MainActor
 public final class RemoteScreenHost: CampaignScreenPresenting {
     public static let notReadyWaitMs = 300
+    static let dismissWaitMs = 1500
     public static let overlayHeight: ClosedRange<Double> = 56...160
     public static let overlayDismissSeconds = 6
     static let overlayMargin: CGFloat = 12
@@ -121,7 +122,10 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     func lend(_ request: RemoteScreenRequest, registeredAtMs: Int, size: CGSize)
         async -> (run: RemoteScreenRun?, render: RemoteScreenRender, miss: RemoteScreenHeldMiss) {
         let key = key(request)
-        if let running = building[key] { await running.value }
+        if let running = building[key] {
+            let built = await BoundedWait.finished(within: RemoteScreenHostRules.readyTimeoutMs, clock: clock) { await running.value }
+            guard built else { return (nil, .fallback, .failed) }
+        }
         let lent = held.lend(key)
         if let run = lent.item, run.isUsable {
             run.retarget(request)
@@ -214,17 +218,11 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 self.lastCloseHow = how
                 self.lastPaywallClose = run.paywallClose
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
-                guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
-                    return showing.finish(result)
-                }
-                presenting.dismiss(animated: true) { showing.finish(result) }
+                self.close(controller, animated: true) { showing.finish(result) }
             }
             run.onGone = { [weak controller] in
                 run.onEnd = nil
-                guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else {
-                    return showing.finish(.skipped)
-                }
-                presenting.dismiss(animated: false) { showing.finish(.skipped) }
+                self.close(controller, animated: false) { showing.finish(.skipped) }
             }
             showing.presentAtMs = clock.nowMs()
             presenter.present(controller, animated: true) {
@@ -248,9 +246,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 guard ready else {
                     showing.fallBack(.notReady)
                     run.onEnd = nil
-                    guard let presenting = controller.presentingViewController else { return showing.finish(.skipped) }
-                    presenting.dismiss(animated: false) { showing.finish(.skipped) }
-                    return
+                    return self.close(controller, animated: false) { showing.finish(.skipped) }
                 }
                 reveal(clock.nowMs())
             }
@@ -352,6 +348,22 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     #if canImport(UIKit)
+    private func close(_ controller: UIViewController?, animated: Bool, then finish: @escaping @MainActor () -> Void) {
+        guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else { return finish() }
+        Task { @MainActor [clock] in
+            await Self.dismissed(from: presenting, animated: animated, clock: clock)
+            finish()
+        }
+    }
+
+    static func dismissed(from presenting: UIViewController, animated: Bool, clock: any RemoteScreenClock) async {
+        await BoundedWait.finished(within: dismissWaitMs, clock: clock) {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                presenting.dismiss(animated: animated) { continuation.resume() }
+            }
+        }
+    }
+
     static func keyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first

@@ -24,7 +24,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
             sheetPresentationController?.detents = [.large()]
             sheetPresentationController?.prefersGrabberVisible = spec.swipeToClose
         case .fullScreen:
-            modalPresentationStyle = .fullScreen
+            coverKeepingPresenter()
         case .resizableSheet:
             modalPresentationStyle = .pageSheet
             sheetPresentationController?.detents = [.medium(), .large()]

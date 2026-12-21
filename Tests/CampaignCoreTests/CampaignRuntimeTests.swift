@@ -38,9 +38,12 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     private(set) var prefetched: [String] = []
     private(set) var steps: [String] = []
 
+    var holdMs = 0
+
     func hold(_ request: RemoteScreenRequest) async {
         held.append(request)
         steps.append("hold:\(request.screen.id)")
+        if holdMs > 0 { await clock.sleep(ms: holdMs) }
     }
 
     func present(_ request: RemoteScreenRequest, registeredAtMs: Int?,
@@ -103,6 +106,17 @@ struct CampaignRuntimeTests {
         let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
         let runtime = await runtime(harness, screens, calls)
         _ = await runtime.register("locked_feature")
+        #expect(screens.steps == ["hold:paywall_a", "present:paywall_a"])
+    }
+
+    @Test func aScreenThatTakesTooLongToHoldStillGetsAResult() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        screens.holdMs = 60_000
+        screens.result = .skipped
+        let runtime = await runtime(harness, screens, calls)
+        let started = ContinuousClock.now
+        #expect(await runtime.register("locked_feature") == .skipped)
+        #expect(ContinuousClock.now - started < .seconds(30))
         #expect(screens.steps == ["hold:paywall_a", "present:paywall_a"])
     }
 

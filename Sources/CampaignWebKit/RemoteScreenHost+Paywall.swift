@@ -156,9 +156,7 @@ extension RemoteScreenHost: PaywallPresenting {
         paywallOrder.removeSubrange(index...)
         for step in removed { paywallSteps[step.id] = nil }
         if let bottom = removed.first?.controller, let presenting = bottom.presentingViewController, !bottom.isBeingDismissed {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                presenting.dismiss(animated: true) { continuation.resume() }
-            }
+            await Self.dismissed(from: presenting, animated: true, clock: clock)
         }
         for step in removed {
             step.end(.closed(.action))
@@ -175,7 +173,7 @@ extension RemoteScreenHost: PaywallPresenting {
         #if canImport(UIKit)
         guard let presenter = await Self.settledPresenter() else { return nil }
         let controller = UIHostingController(rootView: MinimalPaywall(model: model))
-        controller.modalPresentationStyle = .fullScreen
+        controller.coverKeepingPresenter()
         controller.isModalInPresentation = true
         let step = addStep(controller: controller, run: nil, key: nil)
         model.onEnd = { [weak step] end in step?.end(end) }
