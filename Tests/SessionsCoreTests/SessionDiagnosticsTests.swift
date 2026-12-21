@@ -18,38 +18,63 @@ struct SessionDiagnosticsTests {
     ]}
     """
 
-    func tree() throws -> SessionJSON { try JSONDecoder().decode(SessionJSON.self, from: Data(Self.treeJSON.utf8)) }
+    let tree = Data(Self.treeJSON.utf8)
 
-    @Test func theTreeGoesOutAsItCame() throws {
-        let tree = try tree()
-        #expect(tree["callStackPerThread"] == .bool(true))
-        guard case .array(let stacks)? = tree["callStacks"], case .array(let roots)? = stacks.first?["callStackRootFrames"] else {
-            Issue.record("no stacks"); return
-        }
-        #expect(roots.first?["address"] == .int(4_295_090_000))
-        let again = try JSONDecoder().decode(SessionJSON.self, from: JSONEncoder().encode(tree))
-        #expect(again == tree)
-        let text = String(decoding: try JSONEncoder().encode(SessionJSON.object(["a": .int(4_295_090_000), "b": .double(1.5)])), as: UTF8.self)
-        #expect(text.contains("4295090000"))
-        #expect(!text.contains("4295090000."))
+    func json(_ data: Data) throws -> NSDictionary { try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary) }
+
+    @Test func theTreeGoesOutByteForByte() throws {
+        let body = try diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: tree).jsonData()
+        #expect(body.range(of: tree) != nil)
+        #expect(try json(body)["stack"] as? NSDictionary == json(tree))
+        #expect(try SessionDiagnostic.decoded(from: body).stack == tree)
     }
 
     @Test func aTreeTooBigKeepsTheAttributedThreadThenNothing() throws {
-        let tree = try tree()
         let (same, none) = SessionRules.trimStack(tree, maxBytes: 100_000)
         #expect(none == .none)
         #expect(same == tree)
 
         let (main, attributed) = SessionRules.trimStack(tree, maxBytes: 2000)
         #expect(attributed == .attributedThread)
-        guard case .array(let kept)? = main["callStacks"] else { Issue.record("no stacks"); return }
-        #expect(kept.count == 1)
-        #expect(kept.first?["threadAttributed"] == .bool(true))
+        let kept = try #require(try json(main)["callStacks"] as? [NSDictionary])
+        #expect(kept == [try #require((json(tree)["callStacks"] as? [NSDictionary])?.first)])
+        #expect(try json(main)["callStackPerThread"] as? Bool == true)
 
         let (empty, dropped) = SessionRules.trimStack(tree, maxBytes: 100)
         #expect(dropped == .dropped)
-        #expect(empty["callStacks"] == .array([]))
-        #expect(empty["callStackPerThread"] == .bool(true))
+        #expect(empty == SessionDiagnostic.emptyStack)
+    }
+
+    @Test(arguments: ["", "{}", "[]", "null", #"{"callStacks":{}}"#, #"{"callStacks":[{"a":1]}"#, #"{"callStacks":[]"#, #"{"callStacks":[]} x"#, #"{"callStacks":["\"#])
+    func aTreeThatIsMissingOrBrokenIsDropped(text: String) {
+        let (stack, trim) = SessionRules.trimStack(Data(text.utf8), maxBytes: 1000)
+        #expect(trim == .dropped)
+        #expect(stack == SessionDiagnostic.emptyStack)
+    }
+
+    @Test func bracketsAndQuotesInsideANameDoNotEndTheTree() {
+        let text = #" { "callStacks" : [ {"threadAttributed" : true, "n":"a\"]}\\"} , {"threadAttributed":false,"n":"\#(String(repeating: "x", count: 200))"} ] } "#
+        #expect(SessionRules.trimStack(Data(text.utf8), maxBytes: 1000).1 == .none)
+        let (kept, trim) = SessionRules.trimStack(Data(text.utf8), maxBytes: 100)
+        #expect(trim == .attributedThread)
+        #expect(String(decoding: kept, as: UTF8.self) == #"{"callStacks":[{"threadAttributed" : true, "n":"a\"]}\\"}]}"#)
+    }
+
+    @Test(arguments: [Data(), Data("{".utf8), Data(DiagnosticFilesTests.treeText(frames: 5000).utf8)])
+    func aCrashWhoseTreeCannotGoStillSendsItsCause(stack: Data) async throws {
+        var crash = diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: stack)
+        crash.type = .crash
+        crash.meta = SessionRules.crashMeta(exceptionType: 1, exceptionCode: 0, signal: 10, terminationReason: "Namespace SIGNAL",
+                                            exceptionName: nil, exceptionClassName: nil)
+        let sink = RecordingDiagnosticSink()
+        let outbox = SessionDiagnosticOutbox(sink: sink, directory: directory(), clock: clock)
+        await outbox.add(crash)
+        await outbox.flush()
+        let sent = try #require(await sink.diagnostics.first)
+        #expect(sent.type == .crash)
+        #expect(sent.meta == crash.meta)
+        #expect(sent.stackTrim == .dropped)
+        #expect(try json(sent.jsonData())["stack"] as? NSDictionary == ["callStacks": []])
     }
 
     @Test func aCrashKeepsItsCauseWithoutTheMessage() {
@@ -74,7 +99,7 @@ struct SessionDiagnosticsTests {
         d.type = .crash
         let json = try JSONSerialization.jsonObject(with: d.jsonData()) as? [String: Any]
         #expect(json?["kind"] as? String == "crash")
-        let back = try JSONDecoder().decode(SessionDiagnostic.self, from: d.jsonData())
+        let back = try SessionDiagnostic.decoded(from: d.jsonData())
         #expect(back.type == .crash)
         #expect(back == d)
         var hang = diagnostic("dgn_abcdefghijklmnopqrsu")
@@ -115,7 +140,7 @@ struct SessionDiagnosticsTests {
 
         let draft = SessionDiagnosticDraft(kind: .hang, periodFrom: startedAt - 60_000, periodTo: clock.nowMs(), durationMs: 5150,
                                            build: "41", osVersion: "iPhone OS 26.1 (23B85)", deviceModel: "iPhone17,1",
-                                           stack: try tree(), meta: ["platformArchitecture": .string("arm64e")])
+                                           stack: tree, meta: ["platformArchitecture": .string("arm64e")])
         let made = sessions.diagnostic(draft, id: "dgn_abcdefghijklmnopqrst", appBinary: "GohobiHabit")
         #expect(made.sessionID == "ses_test0000000000000001")
         #expect(made.hangT == 4000)
@@ -125,7 +150,7 @@ struct SessionDiagnosticsTests {
         #expect(made.installID == "install-0001")
         #expect(made.appBinary == "GohobiHabit")
 
-        let launch = sessions.diagnostic(SessionDiagnosticDraft(kind: .launch, periodFrom: 0, periodTo: 1, durationMs: 4000, build: "41", stack: .object([:])),
+        let launch = sessions.diagnostic(SessionDiagnosticDraft(kind: .launch, periodFrom: 0, periodTo: 1, durationMs: 4000, build: "41", stack: Data()),
                                          id: "dgn_bcdefghijklmnopqrstu")
         #expect(launch.sessionID == nil)
         #expect(launch.hangT == nil)
@@ -150,7 +175,7 @@ struct SessionDiagnosticsTests {
         #expect(state.recentHangs == nil)
     }
 
-    func diagnostic(_ id: String, stack: SessionJSON = .object(["callStacks": .array([])])) -> SessionDiagnostic {
+    func diagnostic(_ id: String, stack: Data = SessionDiagnostic.emptyStack) -> SessionDiagnostic {
         SessionDiagnostic(id: id, kind: .hang, installID: "install-0001", appVersion: "3.3.1", build: "331", osVersion: "26.1",
                           deviceModel: "iPhone17,1", periodFrom: 1, periodTo: 2, durationMs: 5200, stack: stack)
     }
@@ -167,68 +192,40 @@ struct SessionDiagnosticsTests {
         await outbox.add(diagnostic("dgn_bbbbbbbbbbbbbbbbbbbb"))
         await sink.setFailing(true)
         await outbox.flush()
-        #expect(await outbox.pending().map(\.id) == ["dgn_aaaaaaaaaaaaaaaaaaaa", "dgn_bbbbbbbbbbbbbbbbbbbb"])
+        #expect(await outbox.waitingIDs() == ["dgn_aaaaaaaaaaaaaaaaaaaa", "dgn_bbbbbbbbbbbbbbbbbbbb"])
 
         await sink.setFailing(false)
         await sink.enqueue(.dropped)
         await outbox.flush()
         #expect(await sink.diagnostics.map(\.id) == ["dgn_aaaaaaaaaaaaaaaaaaaa", "dgn_bbbbbbbbbbbbbbbbbbbb"])
-        #expect(await outbox.pending().isEmpty)
+        #expect(await outbox.waitingIDs().isEmpty)
     }
 
     @Test func theOutboxMakesTheTreeFitKeepsTheNewestAndForgetsTheOld() async throws {
         let sink = RecordingDiagnosticSink()
         let outbox = SessionDiagnosticOutbox(sink: sink, directory: directory(), maxFiles: 2, maxAgeMs: 60_000, maxStackBytes: 2000, clock: clock)
-        await outbox.add(diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: try tree()))
-        let kept = try #require(await outbox.pending().first)
-        #expect(kept.stackTrim == .attributedThread)
+        await outbox.add(diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: tree))
 
         for id in ["dgn_bbbbbbbbbbbbbbbbbbbb", "dgn_cccccccccccccccccccc"] {
             clock.advance(ms: 1)
             await outbox.add(diagnostic(id))
         }
-        #expect(await outbox.pending().map(\.id) == ["dgn_bbbbbbbbbbbbbbbbbbbb", "dgn_cccccccccccccccccccc"])
+        #expect(await outbox.waitingIDs() == ["dgn_bbbbbbbbbbbbbbbbbbbb", "dgn_cccccccccccccccccccc"])
+
+        await outbox.add(diagnostic("dgn_dddddddddddddddddddd", stack: tree))
+        let last = FileManager.default.enumerator(at: await outbox.directory, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }
+            .first { $0.lastPathComponent.contains("dddd") }
+        #expect(try SessionDiagnostic.decoded(from: Data(contentsOf: #require(last))).stackTrim == .attributedThread)
 
         clock.advance(ms: 61_000)
         await outbox.flush()
         #expect(await sink.diagnostics.isEmpty)
-        #expect(await outbox.pending().isEmpty)
-    }
-
-    static func deepTree(frames: Int) -> SessionJSON {
-        var frame = SessionJSON.object(["binaryName": .string("Trente-Deux"), "address": .int(4_295_000_000)])
-        for depth in 0..<frames {
-            frame = .object(["binaryUUID": .string("8EB0E923-65F8-3592-AC37-E01F0EDD73C8"), "offsetIntoBinaryTextSegment": .int(Int64(depth)),
-                             "sampleCount": .int(1), "binaryName": .string("Trente-Deux"), "address": .int(4_295_000_000), "subFrames": .array([frame])])
-        }
-        return .object(["callStackPerThread": .bool(true),
-                        "callStacks": .array([.object(["threadAttributed": .bool(true), "callStackRootFrames": .array([frame])])])])
-    }
-
-    @Test func aDeepStackIsKeptAndSentWithoutRunningOutOfTheThreadsStack() async throws {
-        let sink = RecordingDiagnosticSink()
-        let outbox = SessionDiagnosticOutbox(sink: sink, directory: directory(), clock: clock)
-        let deep = Self.deepTree(frames: 220)
-        await outbox.add(diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: deep))
-        let kept = try #require(await outbox.pending().first)
-        #expect(kept.stackTrim == .none)
-        #expect(kept.stack == deep)
-        await outbox.flush()
-        #expect(await sink.diagnostics.map(\.stack) == [deep])
-    }
-
-    @Test func aDeepStackEncodesAndDecodesOffTheMainThread() async throws {
-        let sent = diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: Self.deepTree(frames: 220))
-        let back = try await Task.detached {
-            try SessionDiagnostic.decoded(from: sent.jsonData())
-        }.value
-        #expect(back == sent)
-        #expect(await Task.detached { sent.stack.byteCount }.value > 0)
+        #expect(await outbox.waitingIDs().isEmpty)
     }
 
     @Test func theBodyIsTheSchemasShape() throws {
         let text = String(decoding: try diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa").jsonData(), as: UTF8.self)
-        #expect(text == #"{"app_version":"3.3.1","build":"331","device_model":"iPhone17,1","duration_ms":5200,"id":"dgn_aaaaaaaaaaaaaaaaaaaa","install_id":"install-0001","kind":"hang","os_version":"26.1","period_from":1,"period_to":2,"platform":"ios","sdk_version":"\#(SessionsSDK.version)","stack":{"callStacks":[]},"stack_trim":"none"}"#)
+        #expect(text == #"{"app_version":"3.3.1","build":"331","device_model":"iPhone17,1","duration_ms":5200,"id":"dgn_aaaaaaaaaaaaaaaaaaaa","install_id":"install-0001","kind":"hang","os_version":"26.1","period_from":1,"period_to":2,"platform":"ios","sdk_version":"\#(SessionsSDK.version)","stack_trim":"none","stack":{"callStacks":[]}}"#)
         #expect(RandomSessionIDs.makeDiagnosticID().range(of: "^dgn_[A-Za-z0-9]{20}$", options: .regularExpression) != nil)
     }
 }

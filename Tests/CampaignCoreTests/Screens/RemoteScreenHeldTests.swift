@@ -223,10 +223,9 @@ struct RemoteScreenHeldRunTests {
         let run = try #require(await harness.opener.open(harness.request(), holding: true, waits: false) { _, _, _ in
             FakeRemoteScreenSurface(.silent)
         })
-        async let ready = run.waitReady(untilMs: harness.clock.nowMs() + 300_000)
-        await Task.yield()
-        run.receive(#"{"id":1,"method":"ready"}"#, from: origin)
-        #expect(await ready)
+        let answer = Task { @MainActor in run.receive(#"{"id":1,"method":"ready"}"#, from: origin) }
+        #expect(await run.waitReady(untilMs: harness.clock.nowMs() + 300_000))
+        await answer.value
     }
 
     @Test func aHeldScreenShownFromAnotherPlacementRecordsThatPlacement() async throws {

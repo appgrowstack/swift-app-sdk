@@ -38,6 +38,14 @@ let preview = await paywall.presentationResult("onboarding_end")
 
 前に読んだ組 → 同梱のファイル `appgrowstack-campaigns.json` → `MinimalPaywall` の順に使う。同梱のファイルの形は `{"set": <署名した組>, "bundles": {"<sha256>": "<base64>"}}`。組の署名をアプリの公開キーで検証し、バンドルはハッシュで検証する。`MinimalPaywall` はアプリ名・Offering `default` の商品・購入・復元・組の `legal` のリンクだけを出し、`gate: purchase` の時と `fallback_gate` が `purchase` のプレースメントの時だけ出す。
 
+`MinimalPaywall` は、指定しなければ閉じられない。買わなくても使えるアプリは、閉じられるプレースメントの名前を渡す。
+
+```swift
+paywall.closableMinimalPlacements = ["settings", "feature_locked"]
+```
+
+渡したプレースメントでは×を出す。閉じると `present` は `closed` を返し、次の処理は呼ばない。`presentationResult` は `closeButton: true` を返す。`MinimalPaywallModel` をアプリが自分で開く時は、モデルの `closable` を `true` にする。
+
 ## デバッグのメニュー
 
 `Paywall` の `debugPlacements()`・`debugScreens()`・`presentIgnoringConditions(placement:)`・`present(screen:placement:)`・`explain(placement:)` と、`OfferWindows` の `debugOfferWindows()`・`clearOfferWindows(includingServer:)` を、デバッグのメニューが読む。

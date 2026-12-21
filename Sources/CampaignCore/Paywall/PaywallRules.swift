@@ -27,6 +27,8 @@ public struct CampaignPaywall: Sendable, Hashable {
 
     public static let minimal = CampaignPaywall(gate: .purchase, closeButton: .never, offering: "default")
 
+    public static let closableMinimal = CampaignPaywall(gate: .purchase, closeButton: .always, offering: "default")
+
     public var resolvedGate: PaywallGate { gate ?? .none }
 
     public var resolvedCloseButton: PaywallCloseButton { closeButton ?? .always }
@@ -59,6 +61,7 @@ public struct PaywallShownResult: Sendable, Hashable {
     public var kind: Kind
     public var followUp: FollowUp?
     public var minimal: Minimal?
+    public var minimalClosed = false
 
     public init(_ kind: Kind, followUp: FollowUp? = nil, minimal: Minimal? = nil) {
         self.kind = kind
@@ -75,6 +78,7 @@ public struct PaywallGateInput: Sendable, Hashable {
     public var bundled: CampaignPaywall?
     public var followUp: Bool
     public var result: PaywallShownResult?
+    public var minimalClosable = false
 
     public init(entitled: Bool, fallbackGate: PaywallGate = .none, forEntitled: Bool = false, campaign: CampaignPaywall?,
                 bundled: CampaignPaywall? = nil, followUp: Bool = false, result: PaywallShownResult? = nil) {
@@ -125,7 +129,7 @@ public enum PaywallRules {
         } else if let bundled = input.bundled {
             (shown, values) = (.bundled, bundled)
         } else {
-            (shown, values) = (.minimal, .minimal)
+            (shown, values) = (.minimal, input.minimalClosable ? .closableMinimal : .minimal)
         }
         let gate = values.resolvedGate
         let close = values.showsCloseButton(followUp: input.followUp)
@@ -149,8 +153,12 @@ public enum PaywallRules {
                 return base
             }
             base.shown = .minimal
-            base.closeButtonShown = false
-            base.backCloses = false
+            base.closeButtonShown = input.minimalClosable
+            base.backCloses = input.minimalClosable
+            if result.minimalClosed {
+                base.outcome = .closed
+                return base
+            }
             guard let minimal = result.minimal else { return base }
             base.featureCalled = true
             base.outcome = switch minimal {

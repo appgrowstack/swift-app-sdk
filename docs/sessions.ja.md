@@ -14,7 +14,8 @@ iOSアプリの中で人が何をしたかを、セッションごとに記録�
 - **dead tap。** 画面を録画している間、タップの後1.5秒、画面が開かず、アプリの出来事も無く、画面の見た目も変わらなかったタップ
 - **スクロールの深さ。** 画面ごとに、主なスクロールビューの一番深い所を残す。`.sessionScroll("…")`と`.sessionRow(_:in:)`で名前を付けた一覧も
 - **終わり方。** `background_timeout`・`crashed`（MetricKit。レポートが遅れて届いても直す）・`hung`（監視のスレッド）・`killed`・`unknown`を次の起動で決める
-- **どこで固まったか・なぜ落ちたか。** `SessionCapture(sessions:diagnostics:)`に`SessionDiagnosticOutbox`を渡すと、MetricKitの固まった・CPUの使いすぎ・遅い起動・落ちた（`crash`）の診断を、MetricKitが書いた呼び出しのツリー（binaryのUUIDとoffset。手元のdSYMで記号化する）のまま`SessionDiagnosticSink`に送る。固まった診断は、期間の中で始まり長さが一番近い`hang`の出来事のセッションに紐づける。200KBを超えるツリーはメインスレッドだけを残す。端末には20件まで7日溜める。落ちた診断には例外の型・`signal`の番号・終わった理由（`exceptionType`・`exceptionCode`・`signal`・`terminationReason`・Objective-Cの例外の名前とクラス）を`meta`に付ける。例外の文（`composedMessage`）は個人の情報が入りうるので送らない。`diagnostics`を省くと、`sessions`の`sink`が`SessionDiagnosticSink`も兼ねる時（`stack.sessionSink()`）はその送り先で作る。診断の種類は`SessionDiagnostic.type`（`SessionDiagnosticType`）で読む。`kind`は前からある3つの種類だけを表す
+- **どこで固まったか・なぜ落ちたか。** `SessionCapture(sessions:diagnostics:)`に`SessionDiagnosticOutbox`を渡すと、MetricKitの固まった・CPUの使いすぎ・遅い起動・落ちた（`crash`）の診断を、MetricKitが書いた呼び出しのツリー（binaryのUUIDとoffset。手元のdSYMで記号化する）のまま`SessionDiagnosticSink`に送る。固まった診断は、期間の中で始まり長さが一番近い`hang`の出来事のセッションに紐づける。ツリーは端末で開かず、バイト列のまま渡す。200KBを超えるツリーは`threadAttributed`のスレッドだけを残す。それでも大きい時と、ツリーが無い時・JSONの形式が正しくない時はツリーだけを外し（`stack_trim`は`dropped`）、残りは必ず送る。端末には20件まで7日溜める。読んでいる間にアプリが落ちた物は、次の起動で読まずに消す。送っている間に終わった物は、もう1回だけ送る。落ちた診断には例外の型・`signal`の番号・終わった理由（`exceptionType`・`exceptionCode`・`signal`・`terminationReason`・Objective-Cの例外の名前とクラス）を`meta`に付ける。例外の文（`composedMessage`）は個人の情報が入りうるので送らない。`diagnostics`を省くと、`sessions`の`sink`が`SessionDiagnosticSink`も兼ねる時（`stack.sessionSink()`）はその送り先で作る。診断の種類は`SessionDiagnostic.type`（`SessionDiagnosticType`）で読む。`kind`は前からある3つの種類だけを表す
+- **アプリの起動を妨げない。** 記録の始めにフラグを保存し、5秒後に消す。同じアプリのバージョンとSDKのバージョンで、フラグが消える前にアプリが続けて2回終わったら、アプリを更新するまで何も記録しない（セッション・録画・診断）。止めたことはシステムのログに出る。アプリの側ですることは無く、止まったかは`SessionCapture.isHeldBack`で分かる。Xcodeから5秒以内に2回続けて止めた時も数える（次のビルドで戻る）
 - **アプリの出来事は残す物を絞る。** 共通のカタログの出来事は値を残す。アプリ独自の出来事は`keepProps`に書いたプロパティだけを残す
 - **再起動やオフラインでも消えない。** 送れていない物は保存し、同じバッチの番号で後から送る。受ける側は重なりを捨てられる
 - **マーク。** 一部の出来事（`paywall_shown`・`purchase_completed`・`campaign_shown`など）はマークも作る。`mark(_:ref:side:)`で出来事なしにマークを足せる
@@ -124,6 +125,7 @@ capture.startReplay(recorder, live: live, configuration: .init(mask: .marked, no
 | `SessionCapture`（`SessionsCapture`） | UIKitから`AppSessions`に流し、`startReplay`で録画を始める |
 | `.sessionTarget`・`.sessionLayer`・`.sessionScroll`・`.sessionMask`・`.sessionNoCapture`（`SessionsSwiftUI`） | ビューに付けるマーク |
 | `SessionDiagnosticOutbox`・`SessionDiagnosticSink` | MetricKitの固まった・CPUの使いすぎ・遅い起動・落ちた診断。送り先が受け取るまで端末に残す |
+| `SessionLaunchGuard` | 起動から数秒で終わることが2回続いたら記録を止めるためのフラグ |
 | `SessionSink`・`SessionReplaySink` | バッチと録画の塊の送り先。`FileSessionSink`と`DebugSessionSink`はほかに何も要らない |
 | `SessionReplayRecorder` | コマを塊にして、溜めて送る |
 | `SessionStateStore`・`SessionClock`・`SessionIDGenerating` | 起動をまたぐ状態（`FileSessionStateStore`）・時刻・idのprotocol |

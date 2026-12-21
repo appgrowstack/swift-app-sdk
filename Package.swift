@@ -151,7 +151,7 @@ let package = Package(
         .testTarget(name: "CampaignCoreTests", dependencies: [
             "CampaignCore", "CampaignTesting", "ExperimentCore", "PurchasesCore", "PurchasesTesting",
         ]),
-        .testTarget(name: "CampaignSwiftUITests", dependencies: ["CampaignSwiftUI", "CampaignTesting"]),
+        .testTarget(name: "CampaignSwiftUITests", dependencies: ["CampaignCore", "CampaignSwiftUI", "CampaignTesting", "PurchasesCore", "PurchasesTesting"]),
         .testTarget(name: "ConfigCoreTests", dependencies: ["ConfigCore", "ConfigTesting", "ExperimentCore"]),
         .testTarget(name: "ConfigSwiftUITests", dependencies: ["ConfigSwiftUI", "ConfigCore", "ConfigTesting"]),
         .testTarget(name: "AppLaunchCoreTests", dependencies: ["AppLaunchCore"]),
@@ -165,6 +165,7 @@ let package = Package(
         .testTarget(name: "CampaignWebKitTests", dependencies: ["CampaignWebKit", "CampaignCore"]),
         .testTarget(name: "PreviewCoreTests", dependencies: ["PreviewCore"]),
         .testTarget(name: "SessionsCoreTests", dependencies: ["SessionsCore", "SessionsTesting"]),
+        .testTarget(name: "SessionsCaptureTests", dependencies: ["SessionsCapture", "SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SessionsSwiftUITests", dependencies: ["SessionsCapture", "SessionsSwiftUI"]),
         .testTarget(name: "SupportCoreTests", dependencies: ["AppEnvironment", "SupportCore"]),
         .testTarget(name: "SupportSwiftUITests", dependencies: ["AppEnvironment", "SupportSwiftUI"]),

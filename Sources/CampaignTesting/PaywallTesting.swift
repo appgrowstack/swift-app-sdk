@@ -121,7 +121,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
             guard let self, let step = self.steps[id] else { return }
             self.deliver(end, to: step)
         }
-        let shown = Shown(handle: id, screen: "minimal", flowStep: nil, closeButton: false, offerBanner: false, offer: nil, how: .minimal)
+        let shown = Shown(handle: id, screen: "minimal", flowStep: nil, closeButton: model.closable, offerBanner: false, offer: nil, how: .minimal)
         self.shown.append(shown)
         onShow?(shown)
         return PaywallStepHandle(id)

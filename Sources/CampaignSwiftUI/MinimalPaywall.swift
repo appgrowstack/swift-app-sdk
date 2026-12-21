@@ -3,6 +3,7 @@ import PurchasesCore
 import SwiftUI
 
 public struct MinimalPaywallText: Sendable, Hashable {
+    public var close: String
     public var restore: String
     public var terms: String
     public var privacy: String
@@ -13,13 +14,13 @@ public struct MinimalPaywallText: Sendable, Hashable {
     public var pending: String
 
     public static let english = MinimalPaywallText(
-        restore: "Restore Purchases", terms: "Terms of Use", privacy: "Privacy Policy",
+        close: "Close", restore: "Restore Purchases", terms: "Terms of Use", privacy: "Privacy Policy",
         unavailable: "Plans are not available right now.", purchaseFailed: "The purchase did not go through.",
         nothingToRestore: "There were no purchases to restore.", restoreFailed: "Purchases could not be restored.",
         pending: "The purchase is waiting for approval.")
 
     public static let japanese = MinimalPaywallText(
-        restore: "購入を復元", terms: "利用規約", privacy: "プライバシーポリシー",
+        close: "閉じる", restore: "購入を復元", terms: "利用規約", privacy: "プライバシーポリシー",
         unavailable: "今はプランを読み込めません。", purchaseFailed: "購入できませんでした。",
         nothingToRestore: "復元できる購入がありません。", restoreFailed: "購入を復元できませんでした。",
         pending: "購入は承認を待っています。")
@@ -41,6 +42,7 @@ public struct MinimalPaywallText: Sendable, Hashable {
 public struct MinimalPaywall: View {
     let model: MinimalPaywallModel
     let text: MinimalPaywallText
+    @Environment(\.dynamicTypeSize) private var textSize
 
     public init(model: MinimalPaywallModel, text: MinimalPaywallText = .preferred()) {
         self.model = model
@@ -48,11 +50,25 @@ public struct MinimalPaywall: View {
     }
 
     public var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("campaign.minimal_paywall")
+        .overlay(alignment: .topTrailing) {
+            if model.closable { closeButton }
+        }
+        .accessibilityAction(.escape) { model.close() }
+    }
+
+    private var content: some View {
         VStack(spacing: 24) {
             Spacer(minLength: 32)
             Text(model.appName)
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             packages
             if let notice = model.notice {
                 Text(text.notice(notice))
@@ -64,7 +80,7 @@ public struct MinimalPaywall: View {
             Button(text.restore) { Task { await model.restore() } }
                 .disabled(model.phase == .purchasing || model.phase == .restoring)
             if let legal = model.legal {
-                HStack(spacing: 16) {
+                row(spacing: 16) {
                     Link(text.terms, destination: legal.terms)
                     Link(text.privacy, destination: legal.privacy)
                 }
@@ -73,8 +89,28 @@ public struct MinimalPaywall: View {
         }
         .padding(24)
         .frame(maxWidth: 480)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("campaign.minimal_paywall")
+    }
+
+    private func row(alignment: HorizontalAlignment = .center, spacing: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: alignment, spacing: spacing)) : AnyLayout(HStackLayout(spacing: spacing))
+        return layout { content() }
+    }
+
+    private var closeButton: some View {
+        Button { model.close() } label: {
+            Image(systemName: "xmark")
+                .font(.body.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.phase == .purchasing)
+        .accessibilityLabel(text.close)
+        .accessibilityIdentifier("campaign.minimal_paywall.close")
+        .padding(8)
     }
 
     @ViewBuilder
@@ -90,13 +126,12 @@ public struct MinimalPaywall: View {
             VStack(spacing: 12) {
                 ForEach(model.packages, id: \.id) { package in
                     Button { Task { await model.purchase(package) } } label: {
-                        HStack {
+                        row(alignment: .leading, spacing: 8) {
                             Text(MinimalPaywall.title(package))
-                            Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             Text(package.price).bold()
                         }
                         .padding()
-                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.phase != .ready)

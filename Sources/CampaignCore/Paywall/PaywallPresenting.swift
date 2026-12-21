@@ -61,6 +61,7 @@ public final class MinimalPaywallModel {
 
     public let appName: String
     public let legal: CampaignLegal?
+    public var closable = false
     public private(set) var packages: [PurchasePackage] = []
     public private(set) var phase: Phase = .loading
     public private(set) var notice: Notice?
@@ -115,6 +116,11 @@ public final class MinimalPaywallModel {
 
     public func entitled() {
         onEnd?(.entitled)
+    }
+
+    public func close() {
+        guard closable, phase != .purchasing else { return }
+        onEnd?(.closed(.closeButton))
     }
 }
 

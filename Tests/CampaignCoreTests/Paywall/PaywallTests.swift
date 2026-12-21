@@ -224,6 +224,38 @@ struct PaywallTests {
         #expect(await outcome.value == .purchased(productID: "app_annual"))
     }
 
+    @Test func theAppCanMakeTheMinimalPaywallClosableForAPlacement() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([], placements: ["settings": ["fallback_gate": "purchase"],
+                                                                     "onboarding_end": ["fallback_gate": "purchase"]]))
+        paywall.closableMinimalPlacements = ["settings"]
+        #expect(await paywall.presentationResult("settings") == PaywallPreview(shown: .minimal, gate: .purchase, closeButton: true))
+        #expect(await paywall.presentationResult("onboarding_end") == PaywallPreview(shown: .minimal, gate: .purchase, closeButton: false))
+        var called = 0
+        paywall.register("settings") { called += 1 }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.closeButton == true)
+        box.presenter.minimal?.close()
+        for _ in 0..<2000 where box.gate() == nil { await Task.yield() }
+        #expect(box.gate()?["outcome"]?.string == "closed")
+        #expect(box.gate()?["feature_called"] == .bool(false))
+        #expect(called == 0)
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+
+    @Test func theMinimalPaywallIgnoresCloseUnlessTheAppAllowsIt() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
+        let outcome = Task { await paywall.present("onboarding_end") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.closeButton == false)
+        box.presenter.minimal?.close()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(box.presenter.openHandles.count == 1)
+        box.presenter.end(.restored)
+        #expect(await outcome.value == .restored)
+    }
+
     @Test func theBundledFileIsUsedWhenNoSetWasEverRead() async throws {
         let box = PaywallHarness()
         let page = Data("<html>p</html>".utf8)

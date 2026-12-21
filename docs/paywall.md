@@ -38,6 +38,14 @@ The first time a step with an `offer` is shown, `OfferWindows` opens the window 
 
 The order is the last set read, then the bundled file `appgrowstack-campaigns.json`, then `MinimalPaywall`. The bundled file is `{"set": <signed set>, "bundles": {"<sha256>": "<base64>"}}`; the set's signature is checked with the app's public keys and each bundle with its hash. `MinimalPaywall` shows the app name, the `default` Offering, buy, restore and the set's `legal` links, and is shown only for `gate: purchase` or a placement whose `fallback_gate` is `purchase`.
 
+`MinimalPaywall` cannot be closed by default. An app that people can use without buying names the placements where it can be closed:
+
+```swift
+paywall.closableMinimalPlacements = ["settings", "feature_locked"]
+```
+
+On those placements it has a close button, `present` returns `closed` when it is closed and the next step does not run, and `presentationResult` answers `closeButton: true`. An app that opens a `MinimalPaywallModel` itself sets `closable` on the model.
+
 ## The debug menu
 
 `debugPlacements()`, `debugScreens()`, `presentIgnoringConditions(placement:)`, `present(screen:placement:)` and `explain(placement:)` on `Paywall`, and `debugOfferWindows()` and `clearOfferWindows(includingServer:)` on `OfferWindows`, are what the debug menu reads.

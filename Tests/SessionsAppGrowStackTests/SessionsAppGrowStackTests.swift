@@ -45,7 +45,7 @@ let diagnostic = SessionDiagnostic(
     appVersion: "3.4.0", build: "340", osVersion: "26.1", deviceModel: "iPhone17,1", appBinary: "GohobiHabit",
     periodFrom: 1_795_230_000_000, periodTo: 1_795_230_060_000, durationMs: 5200,
     sessionID: "ses_abcdefghijklmnopqrst", hangT: 400,
-    stack: .object(["callStackPerThread": .bool(true), "callStacks": .array([])]))
+    stack: Data(#"{"callStackPerThread":true,"callStacks":[]}"#.utf8))
 
 struct SessionsAppGrowStackTests {
     @Test func postsTheDiagnosticWithTheStacksInstallID() async throws {

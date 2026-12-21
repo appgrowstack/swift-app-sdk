@@ -61,6 +61,7 @@ public final class Paywall {
     private let publicKeys: [CampaignSigningKey]
     private let appName: String
     public let forEntitled: Set<String>
+    public var closableMinimalPlacements: Set<String> = []
     private var bundledFile: PaywallBundledFile??
     private var lastTransaction: StoreTransaction?
     private var purchaseCount = 0
@@ -149,7 +150,7 @@ public final class Paywall {
             let values = choice.paywall ?? CampaignPaywall()
             return PaywallPreview(shown: .bundled, campaign: choice.campaign, gate: values.resolvedGate, closeButton: values.showsCloseButton(followUp: false))
         }
-        return PaywallPreview(shown: .minimal, gate: .purchase, closeButton: false)
+        return PaywallPreview(shown: .minimal, gate: .purchase, closeButton: closableMinimalPlacements.contains(placement))
     }
 
     public func reportClosed(_ close: CampaignPaywallClose) async {
@@ -212,7 +213,7 @@ public final class Paywall {
         }
         guard let shown else {
             if fallbackGate == .none { return finish(placement, campaign: nil, outcome: .skipped, featureCalled: true, started: started) }
-            let outcome = await showMinimal()
+            let outcome = await showMinimal(placement)
             return finish(placement, campaign: nil, outcome: outcome, featureCalled: outcome != .closed, started: started)
         }
         let watcher = watchEntitlement()
@@ -235,7 +236,7 @@ public final class Paywall {
             switch end {
             case .notShown:
                 if gate == .none { return .closed }
-                return await showMinimal()
+                return await showMinimal(placement)
             case .purchased: return .purchased(productID: lastTransaction?.productID)
             case .restored: return .restored
             case .entitled: return .entitled(entitlements.current.source)
@@ -330,9 +331,10 @@ public final class Paywall {
         return await runtime.peekChoice(signal.placement, source: nil, runtime.facts.values, signal: signal.props) != nil
     }
 
-    private func showMinimal() async -> PaywallOutcome {
+    private func showMinimal(_ placement: String) async -> PaywallOutcome {
         let model = MinimalPaywallModel(appName: appName, legal: campaignSet?.legal, purchasing: purchasing,
                                         entitlements: entitlements)
+        model.closable = closableMinimalPlacements.contains(placement)
         model.onPurchased = { [weak self] transaction in self?.purchased(transaction) }
         guard let handle = await presenter.openMinimal(model) else { return .closed }
         let watcher = watchEntitlement()

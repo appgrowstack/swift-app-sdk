@@ -74,17 +74,31 @@ struct PaywallGateCaseTests {
 
     @Test(arguments: PaywallCases.names("gate"))
     func gate(_ name: String) throws {
-        let json = try PaywallCases.load("gate", name)
+        try expectGate(name, PaywallCases.load("gate", name))
+    }
+
+    @Test func everyMinimalPaywallCaseSharedWithKotlin() throws {
+        let data = try Data(contentsOf: casesDirectory.deletingLastPathComponent().appending(path: "Parity/minimal-paywall.json"))
+        let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let cases = try #require(root["cases"] as? [[String: Any]])
+        #expect(cases.count == 8)
+        for json in cases { try expectGate(json["name"] as! String, json) }
+    }
+
+    private func expectGate(_ name: String, _ json: [String: Any]) throws {
         let placement = try #require(json["placement"] as? [String: Any])
         let result = (json["result"] as? [String: Any]).map { raw in
-            PaywallShownResult(PaywallShownResult.Kind(rawValue: raw["kind"] as! String)!,
-                               followUp: (raw["follow_up"] as? String).flatMap(PaywallShownResult.FollowUp.init(rawValue:)),
-                               minimal: (raw["minimal"] as? String).flatMap(PaywallShownResult.Minimal.init(rawValue:)))
+            var result = PaywallShownResult(PaywallShownResult.Kind(rawValue: raw["kind"] as! String)!,
+                                            followUp: (raw["follow_up"] as? String).flatMap(PaywallShownResult.FollowUp.init(rawValue:)),
+                                            minimal: (raw["minimal"] as? String).flatMap(PaywallShownResult.Minimal.init(rawValue:)))
+            result.minimalClosed = raw["minimal"] as? String == "closed"
+            return result
         }
-        let input = PaywallGateInput(
+        var input = PaywallGateInput(
             entitled: json["entitled"] as! Bool, fallbackGate: PaywallGate(rawValue: placement["fallback_gate"] as! String)!,
             forEntitled: placement["for_entitled"] as! Bool, campaign: PaywallCases.paywall(json["campaign"]),
             bundled: PaywallCases.paywall(json["bundled"]), followUp: json["follow_up"] as! Bool, result: result)
+        input.minimalClosable = json["minimal_closable"] as? Bool ?? false
         let decision = PaywallRules.gate(input)
         let expect = try #require(json["expect"] as? [String: Any])
         #expect(decision.shown.rawValue == expect["shown"] as? String, "\(name): shown")
