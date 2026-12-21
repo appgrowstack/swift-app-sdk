@@ -38,7 +38,11 @@ public indirect enum SessionJSON: Sendable, Equatable, Codable {
         return nil
     }
 
-    public var byteCount: Int { (try? JSONEncoder().encode(self).count) ?? 0 }
+    public var byteCount: Int { (try? SessionDeepStack.run { [self] in try JSONEncoder().encode(self).count }) ?? 0 }
+
+    public static func decoded(from data: Data) throws -> SessionJSON {
+        try SessionDeepStack.run { try JSONDecoder().decode(SessionJSON.self, from: data) }
+    }
 }
 
 public struct SessionDiagnosticType: RawRepresentable, Hashable, Sendable, Codable {
@@ -154,9 +158,15 @@ public struct SessionDiagnostic: Sendable, Equatable, Codable {
     }
 
     public func jsonData() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        try SessionDeepStack.run { [self] in
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(self)
+        }
+    }
+
+    public static func decoded(from data: Data) throws -> SessionDiagnostic {
+        try SessionDeepStack.run { try JSONDecoder().decode(SessionDiagnostic.self, from: data) }
     }
 }
 
@@ -321,7 +331,7 @@ public actor SessionDiagnosticOutbox {
     }
 
     public func pending() -> [SessionDiagnostic] {
-        files().compactMap { try? JSONDecoder().decode(SessionDiagnostic.self, from: Data(contentsOf: $0)) }
+        files().compactMap { file in (try? Data(contentsOf: file)).flatMap { try? SessionDiagnostic.decoded(from: $0) } }
     }
 
     public func flush() async {
@@ -333,7 +343,7 @@ public actor SessionDiagnosticOutbox {
             let added = Int(file.lastPathComponent.split(separator: "-").first ?? "") ?? 0
             guard now - added <= maxAgeMs,
                   let data = try? Data(contentsOf: file),
-                  let diagnostic = try? JSONDecoder().decode(SessionDiagnostic.self, from: data) else {
+                  let diagnostic = try? SessionDiagnostic.decoded(from: data) else {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }

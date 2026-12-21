@@ -352,7 +352,7 @@ final class MetricKitReports: NSObject, MXMetricManagerSubscriber, @unchecked Se
 
     static func draft(_ diagnostic: MXDiagnostic, type: SessionDiagnosticType, from: Int, to: Int,
                       tree: MXCallStackTree, duration: Measurement<UnitDuration>?) -> SessionDiagnosticDraft? {
-        guard let stack = try? JSONDecoder().decode(SessionJSON.self, from: tree.jsonRepresentation()) else { return nil }
+        guard let stack = try? SessionJSON.decoded(from: tree.jsonRepresentation()) else { return nil }
         let meta = diagnostic.metaData
         var extra: [String: SessionJSON] = [
             "platformArchitecture": .string(meta.platformArchitecture),

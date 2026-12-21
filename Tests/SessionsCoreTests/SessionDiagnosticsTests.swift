@@ -195,6 +195,37 @@ struct SessionDiagnosticsTests {
         #expect(await outbox.pending().isEmpty)
     }
 
+    static func deepTree(frames: Int) -> SessionJSON {
+        var frame = SessionJSON.object(["binaryName": .string("Trente-Deux"), "address": .int(4_295_000_000)])
+        for depth in 0..<frames {
+            frame = .object(["binaryUUID": .string("8EB0E923-65F8-3592-AC37-E01F0EDD73C8"), "offsetIntoBinaryTextSegment": .int(Int64(depth)),
+                             "sampleCount": .int(1), "binaryName": .string("Trente-Deux"), "address": .int(4_295_000_000), "subFrames": .array([frame])])
+        }
+        return .object(["callStackPerThread": .bool(true),
+                        "callStacks": .array([.object(["threadAttributed": .bool(true), "callStackRootFrames": .array([frame])])])])
+    }
+
+    @Test func aDeepStackIsKeptAndSentWithoutRunningOutOfTheThreadsStack() async throws {
+        let sink = RecordingDiagnosticSink()
+        let outbox = SessionDiagnosticOutbox(sink: sink, directory: directory(), clock: clock)
+        let deep = Self.deepTree(frames: 220)
+        await outbox.add(diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: deep))
+        let kept = try #require(await outbox.pending().first)
+        #expect(kept.stackTrim == .none)
+        #expect(kept.stack == deep)
+        await outbox.flush()
+        #expect(await sink.diagnostics.map(\.stack) == [deep])
+    }
+
+    @Test func aDeepStackEncodesAndDecodesOffTheMainThread() async throws {
+        let sent = diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa", stack: Self.deepTree(frames: 220))
+        let back = try await Task.detached {
+            try SessionDiagnostic.decoded(from: sent.jsonData())
+        }.value
+        #expect(back == sent)
+        #expect(await Task.detached { sent.stack.byteCount }.value > 0)
+    }
+
     @Test func theBodyIsTheSchemasShape() throws {
         let text = String(decoding: try diagnostic("dgn_aaaaaaaaaaaaaaaaaaaa").jsonData(), as: UTF8.self)
         #expect(text == #"{"app_version":"3.3.1","build":"331","device_model":"iPhone17,1","duration_ms":5200,"id":"dgn_aaaaaaaaaaaaaaaaaaaa","install_id":"install-0001","kind":"hang","os_version":"26.1","period_from":1,"period_to":2,"platform":"ios","sdk_version":"\#(SessionsSDK.version)","stack":{"callStacks":[]},"stack_trim":"none"}"#)
