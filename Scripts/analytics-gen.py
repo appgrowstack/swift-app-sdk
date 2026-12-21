@@ -56,6 +56,11 @@ EVENT_PARAM_TYPES = PARAM_TYPES | {"token"}
 DIMENSION_TYPES = {"enum", "flag", "bucket"}
 NUMBER_TYPES = {"count", "number"}
 
+ACTION_CODE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+COMMON_ACTION_REASONS = [
+    "offline", "limit", "not_allowed", "no_data", "server", "timeout", "busy", "not_signed_in", "unavailable", "cancelled", "unknown",
+]
+
 FORBIDDEN_PARAMETER_WORDS = {"name", "email", "place", "text", "title", "address"}
 
 JSON_FORMAT = 1
@@ -384,6 +389,17 @@ class Fact:
 
 
 @dataclass
+class Action:
+    id: str
+    description: str = ""
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def swift_name(self) -> str:
+        return lower_camel(self.id)
+
+
+@dataclass
 class Schema:
     event_type: str
     property_type: str
@@ -394,6 +410,16 @@ class Schema:
     version: int = 1
     facts: list[Fact] = field(default_factory=list)
     includes: list[tuple[str, int]] = field(default_factory=list)
+    actions: list[Action] = field(default_factory=list)
+
+    @property
+    def app_reasons(self) -> list[str]:
+        seen: list[str] = []
+        for action in self.actions:
+            for reason in action.reasons:
+                if reason not in COMMON_ACTION_REASONS and reason not in seen:
+                    seen.append(reason)
+        return seen
 
     @property
     def value_limit(self) -> int:
@@ -407,7 +433,7 @@ class Schema:
 def load(path: Path, common: Path | None = None) -> Schema:
     raw = parse_yaml(path.read_text(encoding="utf-8"))
     _reject_unknown_keys(raw, {"version", "name", "dialect", "swift", "include", "extend", "events",
-                               "user_properties", "facts"}, "カタログの頭")
+                               "user_properties", "facts", "actions"}, "カタログの頭")
     swift = raw.get("swift", {})
     _reject_unknown_keys(swift, {"event_type", "property_type", "swiftui"}, "swift")
     dialect = raw.get("dialect", "ga4")
@@ -452,6 +478,7 @@ def load(path: Path, common: Path | None = None) -> Schema:
         version=raw.get("version", 1),
         facts=[_fact(item) for item in raw.get("facts") or []],
         includes=includes,
+        actions=[_action(item) for item in raw.get("actions") or []],
     )
     for event in schema.events:
         for parameter in event.parameters:
@@ -586,6 +613,39 @@ def _fact(item: dict) -> Fact:
     )
 
 
+def _action(item) -> Action:
+    if not isinstance(item, dict):
+        raise SchemaError(f"actions の1件は id と reasons を持つ表（{item}）")
+    _reject_unknown_keys(item, {"id", "description", "reasons"}, f"actions の {item.get('id', '?')}")
+    reasons = item.get("reasons") or []
+    if not isinstance(reasons, list) or not all(isinstance(reason, str) for reason in reasons):
+        raise SchemaError(f"actions の {item.get('id', '?')}: reasons は理由の並び（{reasons}）")
+    return Action(id=_require(item, "id", "actions"), description=str(item.get("description", "")), reasons=list(reasons))
+
+
+def _validate_actions(schema: Schema) -> list[str]:
+    problems: list[str] = []
+    if schema.actions and schema.dialect != "envelope":
+        problems.append("actions は dialect: envelope のカタログでだけ書ける（action_result を共通の出来事で送るため）")
+    seen: set[str] = set()
+    for action in schema.actions:
+        if not ACTION_CODE.match(action.id):
+            problems.append(f"actions の {action.id}: id は英小文字で始まる英小文字・数字・_ の40字まで")
+        if action.id == "catalog":
+            problems.append("actions の catalog: id に catalog は使えない（ActionID.catalog と重なる）")
+        if action.id in seen:
+            problems.append(f"actions の {action.id}: id が重なっている")
+        seen.add(action.id)
+        if not action.description:
+            problems.append(f"actions の {action.id}: description（何をする操作か）が要る")
+        for reason in action.reasons:
+            if not ACTION_CODE.match(reason):
+                problems.append(f"actions の {action.id}: 理由 {reason} は英小文字で始まる英小文字・数字・_ の40字まで")
+        if len(set(action.reasons)) != len(action.reasons):
+            problems.append(f"actions の {action.id}: reasons が重なっている")
+    return problems
+
+
 def _event(item: dict, origin: str = "app") -> Event:
     name = _require(item, "name")
     kind = _require(item, "kind")
@@ -698,6 +758,7 @@ def validate(schema: Schema) -> None:
         problems.append(f"dialect が {sorted(DIALECTS)} のどれでもない（{schema.dialect}）")
     if not isinstance(schema.version, int) or schema.version < 1:
         problems.append(f"version は 1 以上の整数（{schema.version}）")
+    problems += _validate_actions(schema)
 
     for event in schema.events:
         if event.kind not in KINDS:
@@ -922,12 +983,30 @@ def render(schema: Schema) -> str:
         out += ["import AnalyticsSwiftUI", "import SwiftUI"]
     out += ["", *_render_events(schema), "", *_render_properties(schema)]
     out += ["", *_render_typed_entry_points(schema)]
+    if schema.actions:
+        out[0:1] = ["import ActionCore", "import AnalyticsCore"]
+        out += ["", *_render_actions(schema)]
     lines: list[str] = []
     for line in "\n".join(out).split("\n"):
         if line == "" and lines and lines[-1] == "":
             continue
         lines.append(line)
     return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _render_actions(schema: Schema) -> list[str]:
+    lines = ["public extension ActionID {", ""]
+    for action in schema.actions:
+        lines.append(f'    static let {action.swift_name}: ActionID = "{action.id}"')
+    lines.append("")
+    lines.append(f"    static let catalog: [ActionID] = [{', '.join('.' + a.swift_name for a in schema.actions)}]")
+    lines.append("}")
+    if schema.app_reasons:
+        lines += ["", "public extension ActionReason {", ""]
+        for reason in schema.app_reasons:
+            lines.append(f'    static let {lower_camel(reason)}: ActionReason = "{reason}"')
+        lines.append("}")
+    return lines
 
 
 def _render_events(schema: Schema) -> list[str]:
@@ -1216,10 +1295,15 @@ def render_json(schema: Schema) -> str:
             for fact in schema.facts
         ],
     }
+    if schema.actions:
+        document["actions"] = [
+            {"id": action.id, "description": action.description, "reasons": action.reasons}
+            for action in schema.actions
+        ]
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
-TS_RESERVED_NAMES = {"CATALOG_VERSION", "INCLUDES", "EVENTS", "EVENT_NAMES", "COMMON_EVENT_NAMES",
+TS_RESERVED_NAMES = {"ACTIONS", "ActionId", "CATALOG_VERSION", "INCLUDES", "EVENTS", "EVENT_NAMES", "COMMON_EVENT_NAMES",
                      "EventName", "CommonEventName", "EventProps"}
 
 
@@ -1305,6 +1389,12 @@ def render_ts(schema: Schema) -> str:
         fields = "; ".join(f"{p.key}{'?' if p.optional else ''}: {_ts_type(p)}" for p in event.parameters)
         out.append(f"  {event.name}: {{ {fields} }};")
     out.append("}")
+    if schema.actions:
+        out += ["", "export const ACTIONS = {"]
+        for action in schema.actions:
+            out.append(f"  {action.id}: {{ description: {_ts_string(action.description)}, "
+                       f"reasons: [{', '.join(_ts_string(r) for r in action.reasons)}] }},")
+        out += ["} as const;", "", "export type ActionId = keyof typeof ACTIONS;"]
     return "\n".join(out) + "\n"
 
 

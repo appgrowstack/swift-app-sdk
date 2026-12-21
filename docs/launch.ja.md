@@ -63,3 +63,25 @@ struct RootView: View {
 |---|---|
 | `LaunchQueue` | 起動に出す物を1つずつ決める。`LaunchItem` を渡すと `LaunchStep` を答える |
 | `LaunchItem`・`LaunchSlot` | 起動に出せる物を表すアプリの型と、優先の枠（`onboarding`・`notice`・`followUp`・`sheet`） |
+
+## 起動の段階
+
+`Startup` は起動を名前の付いた段階の並びで回す。段階ごとに時間の上限があり、過ぎたら起動は先へ進み、その段階は後ろで動き続ける。`.together` の段階は同時に始めるので、返らないOSの呼び出しが1つあってもほかを止めない。段階ごとに `startup_stage`（`stage`・`ms`・`result` は `ok`・`timeout`・`failed`）を送る。
+
+```swift
+import AppLaunchCore
+
+let startup = Startup([
+    .stage("session", limit: .seconds(2)) { await session.start() },
+    .together([
+        StartupStage("notifications", limit: .seconds(1)) { await notifications.refreshPermission() },
+        StartupStage("catalog", limit: .seconds(3)) { try await purchases.loadCatalog() },
+        StartupStage("campaigns", limit: .seconds(3)) { await runtime.refresh() },
+    ]),
+    .stage("home", limit: .seconds(1)) { await home.load() },
+], analytics: analytics)
+
+await startup.run()
+```
+
+`SetupAppGrowStack` を使わない時は `report:` を渡し、`StartupStageRecord.eventName` を自分で送る。何が起きたかは `records` と `isFinished` で分かる。段階の名前は英小文字と `_` にする。

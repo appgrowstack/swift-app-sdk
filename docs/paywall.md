@@ -22,11 +22,12 @@ let host = stack.remoteScreenHost(purchases: purchases, record: record)
 let paywall = stack.paywall(runtime: runtime, host: host, purchases: purchases, record: record)
 
 paywall.register("feature_locked") { openInsights() }
-let outcome = await paywall.present("onboarding_end")
+let outcome = await paywall.recommend("onboarding_end")
+let opened = await paywall.open("settings")
 let preview = await paywall.presentationResult("onboarding_end")
 ```
 
-`register` calls the next step when the gate allows it. `present` returns `PaywallOutcome` (`entitled`, `purchased`, `restored`, `closed`, `skipped`). A person who is already Premium skips the paywall, except on the placements in `Paywall.forEntitledPlacements`. With `gate: purchase` the next step runs only after buying or restoring; with `gate: none` it also runs after closing. `close_button: never` hides the close button and `if_follow_up` shows it only when a follow-up campaign (`after_decline`) would open. When the entitlement arrives while the paywall is shown, the paywall closes. An app with its own paywall reports its close with `reportClosed(_:)`.
+`register` calls the next step when the gate allows it. `recommend` is for a paywall the app offers on its own (the end of onboarding, a limit reached): it follows the campaign's conditions and limits and returns `PaywallOutcome` (`entitled`, `purchased`, `restored`, `closed`, `skipped`), where `skipped` means nothing was shown. `open` is for a paywall the person asked for by tapping ("See plans", a locked feature): it never ends silently. When the conditions pick nothing it shows the placement's campaign without its conditions, then the minimal paywall with a close button, and returns `PaywallOpenOutcome` (`entitled`, `purchased`, `restored`, `closed`, `unavailable`), which has no `skipped`. Use `open` behind every button and `recommend` everywhere else. A person who is already Premium skips the paywall, except on the placements in `Paywall.forEntitledPlacements`. With `gate: purchase` the next step runs only after buying or restoring; with `gate: none` it also runs after closing. `close_button: never` hides the close button and `if_follow_up` shows it only when a follow-up campaign (`after_decline`) would open. When the entitlement arrives while the paywall is shown, the paywall closes. An app with its own paywall reports its close with `reportClosed(_:)`.
 
 ## Flows and offer windows
 

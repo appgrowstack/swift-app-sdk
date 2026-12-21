@@ -67,3 +67,25 @@ Main types.
 |---|---|
 | `LaunchQueue` | Decides what appears at launch, one thing at a time. Feed it `LaunchItem`s; it answers a `LaunchStep` |
 | `LaunchItem`, `LaunchSlot` | Your own type for what may show at launch, and the priority slots (`onboarding`, `notice`, `followUp`, `sheet`) |
+
+## Startup stages
+
+`Startup` runs the app's launch as named stages. Each stage has a time limit; past it, the launch moves on and the stage keeps running behind. Stages in `.together` start at once, so one OS call that does not come back cannot hold up the others. Each stage sends `startup_stage` (`stage`, `ms`, `result`: `ok`, `timeout` or `failed`).
+
+```swift
+import AppLaunchCore
+
+let startup = Startup([
+    .stage("session", limit: .seconds(2)) { await session.start() },
+    .together([
+        StartupStage("notifications", limit: .seconds(1)) { await notifications.refreshPermission() },
+        StartupStage("catalog", limit: .seconds(3)) { try await purchases.loadCatalog() },
+        StartupStage("campaigns", limit: .seconds(3)) { await runtime.refresh() },
+    ]),
+    .stage("home", limit: .seconds(1)) { await home.load() },
+], analytics: analytics)
+
+await startup.run()
+```
+
+Without `SetupAppGrowStack`, pass `report:` and send `StartupStageRecord.eventName` yourself. `records` and `isFinished` say what happened. Keep stage names lower snake case.

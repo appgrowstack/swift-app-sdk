@@ -436,7 +436,7 @@ class IncludeCommon(unittest.TestCase):
                 kind: outcome
                 dedup: always
         """)
-        self.assertEqual(schema.includes, [("common", 15)])
+        self.assertEqual(schema.includes, [("common", 16)])
         self.assertEqual(schema.events[0].name, "first_open")
         self.assertEqual(schema.events[-1].name, "entry_saved")
         self.assertEqual(schema.events[-1].origin, "app")
@@ -679,7 +679,7 @@ class IncludeCommon(unittest.TestCase):
                     values: [home]
         """)
         document = json.loads(gen.render_json(schema))
-        self.assertEqual(document["includes"], [{"name": "common", "version": 15}])
+        self.assertEqual(document["includes"], [{"name": "common", "version": 16}])
         viewed = next(e for e in document["events"] if e["name"] == "screen_viewed")
         self.assertEqual((viewed["origin"], viewed["sentBy"]), ("common", "app"))
         screen = viewed["parameters"][0]
@@ -703,7 +703,7 @@ class TypeScriptOutput(unittest.TestCase):
         """)
         ts = gen.render_ts(schema)
         self.assertIn("export const CATALOG_VERSION = 2 as const;", ts)
-        self.assertIn('export const INCLUDES = [{ name: "common", version: 15 }] as const;', ts)
+        self.assertIn('export const INCLUDES = [{ name: "common", version: 16 }] as const;', ts)
         self.assertIn('export const PaywallSource = ["onboarding", "settings", "limit"] as const;', ts)
         self.assertIn("export type PaywallSource = (typeof PaywallSource)[number];", ts)
         self.assertIn('entry_saved: { words: "0" | "1_49" | "50_plus"; pinned: boolean };', ts)
@@ -1376,3 +1376,64 @@ class AuditSameNamedModifier(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Actions(unittest.TestCase):
+
+    BODY = """\
+        actions:
+          - id: ai_weekly
+            description: AIの週のふりかえりを作る
+            reasons: [no_data, offline, limit, not_enough_practice]
+          - id: open_pass
+            description: パスのペイウォールを開く
+            reasons: [unavailable]
+    """
+
+    def test_actions_render_ids_and_app_reasons_in_swift(self):
+        swift = gen.render(app(self.BODY))
+        self.assertTrue(swift.startswith("import ActionCore\nimport AnalyticsCore\n"))
+        self.assertIn('    static let aiWeekly: ActionID = "ai_weekly"', swift)
+        self.assertIn("    static let catalog: [ActionID] = [.aiWeekly, .openPass]", swift)
+        self.assertIn('    static let notEnoughPractice: ActionReason = "not_enough_practice"', swift)
+        self.assertNotIn("static let noData", swift)
+
+    def test_actions_go_to_json_and_typescript(self):
+        schema = app(self.BODY)
+        document = json.loads(gen.render_json(schema))
+        self.assertEqual(document["actions"][0], {
+            "id": "ai_weekly", "description": "AIの週のふりかえりを作る", "reasons": ["no_data", "offline", "limit", "not_enough_practice"],
+        })
+        ts = gen.render_ts(schema)
+        self.assertIn('  open_pass: { description: "パスのペイウォールを開く", reasons: ["unavailable"] },', ts)
+        self.assertIn("export type ActionId = keyof typeof ACTIONS;", ts)
+
+    def test_catalogs_without_actions_do_not_change(self):
+        schema = app("")
+        self.assertNotIn("actions", json.loads(gen.render_json(schema)))
+        self.assertNotIn("ActionCore", gen.render(schema))
+        self.assertNotIn("ACTIONS", gen.render_ts(schema))
+
+    def test_bad_actions_are_rejected(self):
+        cases = [
+            ("actions:\n  - id: AiWeekly\n    description: x\n", "id は英小文字"),
+            ("actions:\n  - id: a\n    description: x\n  - id: a\n    description: y\n", "重なっている"),
+            ("actions:\n  - id: a\n", "description"),
+            ("actions:\n  - id: a\n    description: x\n    reasons: [Bad-Reason]\n", "理由 Bad-Reason"),
+            ("actions:\n  - id: a\n    description: x\n    when: tap\n", "知らないキー when"),
+            ("actions:\n  - id: catalog\n    description: x\n", "catalog"),
+        ]
+        for body, fragment in cases:
+            with self.subTest(body=body), self.assertRaises(gen.SchemaError) as caught:
+                app(body)
+            self.assertIn(fragment, str(caught.exception))
+
+    def test_actions_need_the_envelope_dialect(self):
+        with self.assertRaises(gen.SchemaError) as caught:
+            load("version: 1\ndialect: ga4\nactions:\n  - id: a\n    description: x\nevents:\n  - name: trip_saved\n    kind: outcome\n    dedup: always\n")
+        self.assertIn("dialect: envelope", str(caught.exception))
+
+    def test_common_reasons_match_action_core(self):
+        source = (ROOT / "Sources" / "ActionCore" / "ActionReason.swift").read_text(encoding="utf-8")
+        declared = [line.split('"')[1] for line in source.splitlines() if "public static let" in line and ": ActionReason = " in line]
+        self.assertEqual(declared, gen.COMMON_ACTION_REASONS)

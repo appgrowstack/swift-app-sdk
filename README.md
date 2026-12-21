@@ -12,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.28.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.29.0")
 ```
 
 ```swift
@@ -39,7 +39,8 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 | Debug menu | `DebugCore`, `DebugSwiftUI` | [docs/debug.md](docs/debug.md) |
 | Notices | `NoticesCore`, `NoticesSwiftUI` | [docs/notices.md](docs/notices.md) |
 | Media | `MediaCore`, `MediaSwiftUI` | [docs/media.md](docs/media.md) |
-| Launch order | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
+| Actions (one result per tap) | `ActionCore`, `ActionSwiftUI`, `ActionTesting` | [docs/actions.md](docs/actions.md) |
+| Launch order and startup stages | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
 | Build environment | `AppEnvironment` | [docs/environment.md](docs/environment.md) |
 | AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `MediaAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `PurchasesAppGrowStack`, `DebugAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
 

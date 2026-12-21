@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.28.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.29.0")
 ```
 
 ```swift
@@ -39,7 +39,8 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | デバッグのメニュー | `DebugCore`・`DebugSwiftUI` | [docs/debug.ja.md](docs/debug.ja.md) |
 | お知らせ | `NoticesCore`・`NoticesSwiftUI` | [docs/notices.ja.md](docs/notices.ja.md) |
 | メディア | `MediaCore`・`MediaSwiftUI` | [docs/media.ja.md](docs/media.ja.md) |
-| 起動の順番 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
+| 操作（タップごとに結果を1つ） | `ActionCore`・`ActionSwiftUI`・`ActionTesting` | [docs/actions.ja.md](docs/actions.ja.md) |
+| 起動の順番と段階 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
 | ビルドの環境 | `AppEnvironment` | [docs/environment.ja.md](docs/environment.ja.md) |
 | AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`MediaAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`PurchasesAppGrowStack`・`DebugAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
 

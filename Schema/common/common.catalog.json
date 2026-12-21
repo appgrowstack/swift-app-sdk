@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 15,
+  "catalogVersion": 16,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -2349,6 +2349,80 @@
           "key": "matched",
           "origin": "common",
           "type": "flag"
+        }
+      ]
+    },
+    {
+      "name": "action_result",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "action",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,39}",
+          "maxLength": 40
+        },
+        {
+          "key": "result",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "done",
+            "blocked",
+            "failed"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "reason",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,39}",
+          "maxLength": 40,
+          "optional": true
+        },
+        {
+          "key": "ms",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
+    },
+    {
+      "name": "startup_stage",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "stage",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z][a-z0-9_]{0,39}",
+          "maxLength": 40
+        },
+        {
+          "key": "result",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "ok",
+            "timeout",
+            "failed"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "ms",
+          "origin": "common",
+          "type": "count"
         }
       ]
     }

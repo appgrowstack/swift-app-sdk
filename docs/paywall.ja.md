@@ -22,11 +22,12 @@ let host = stack.remoteScreenHost(purchases: purchases, record: record)
 let paywall = stack.paywall(runtime: runtime, host: host, purchases: purchases, record: record)
 
 paywall.register("feature_locked") { openInsights() }
-let outcome = await paywall.present("onboarding_end")
+let outcome = await paywall.recommend("onboarding_end")
+let opened = await paywall.open("settings")
 let preview = await paywall.presentationResult("onboarding_end")
 ```
 
-`register`はgateが許す時に続きを呼ぶ。`present`は `PaywallOutcome`（`entitled`・`purchased`・`restored`・`closed`・`skipped`）を返す。Premiumの人には出さない（`Paywall.forEntitledPlacements` のプレースメントを除く）。`gate: purchase` は買うか復元した時だけ続きを呼び、`gate: none` は閉じた時も呼ぶ。`close_button: never` は×を出さず、`if_follow_up` は閉じた後の件（`after_decline`）が当たる時だけ×を出す。出している間に権利が付いたら閉じる。自前のペイウォールを持つアプリは `reportClosed(_:)` で閉じたことを知らせる。
+`register`はgateが許す時に続きを呼ぶ。`recommend` はアプリから勧めるペイウォール（オンボーディングの終わり・上限に来た時）に使う。キャンペーンの条件と上限に従い、`PaywallOutcome`（`entitled`・`purchased`・`restored`・`closed`・`skipped`）を返す。`skipped` は何も出さなかったこと。`open` は本人がタップして開くペイウォール（「プランを見る」・ロックした機能）に使い、何も出さずに終わらない。条件で何も選ばれない時は、そのプレースメントの件を条件なしで出し、それも無ければ閉じられる最小のペイウォールを出す。返すのは `PaywallOpenOutcome`（`entitled`・`purchased`・`restored`・`closed`・`unavailable`）で、`skipped` は無い。ボタンの後ろは全部 `open`、それ以外は `recommend` にする。Premiumの人には出さない（`Paywall.forEntitledPlacements` のプレースメントを除く）。`gate: purchase` は買うか復元した時だけ続きを呼び、`gate: none` は閉じた時も呼ぶ。`close_button: never` は×を出さず、`if_follow_up` は閉じた後の件（`after_decline`）が当たる時だけ×を出す。出している間に権利が付いたら閉じる。自前のペイウォールを持つアプリは `reportClosed(_:)` で閉じたことを知らせる。
 
 ## 流れとオファーの期間
 

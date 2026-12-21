@@ -117,7 +117,7 @@ struct PaywallTests {
         let box = PaywallHarness()
         box.server.answer = ServerEntitlement(active: true, source: .store, productID: "app_annual", state: .active, expiresAt: nil, willRenew: true, grant: nil)
         let paywall = await box.paywall(paywallSet(hardWithFollowUp))
-        #expect(await paywall.present("onboarding_end") == .entitled(.store))
+        #expect(await paywall.recommend("onboarding_end") == .entitled(.store))
         #expect(box.presenter.shown.isEmpty)
         #expect(box.gate()?["outcome"]?.string == "entitled")
         #expect(box.gate()?["feature_called"] == .bool(true))
@@ -143,7 +143,7 @@ struct PaywallTests {
     @Test func closingAHardPaywallRunsTheFollowUpFlowAndComesBackWithTheOfferBanner() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet(hardWithFollowUp))
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         #expect(box.presenter.top?.closeButton == true)
         box.presenter.end(.closed(.closeButton))
@@ -177,7 +177,7 @@ struct PaywallTests {
         let paywall = await box.paywall(paywallSet(hardWithFollowUp))
         let offer = CampaignTimedOffer(id: "annual_first_year", offering: "annual_offer", windowMinutes: 15)
         await box.windows.start(offer)
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         box.presenter.end(.openOffer)
         await box.waitShown(2)
@@ -206,14 +206,37 @@ struct PaywallTests {
         #expect(box.gate()?["outcome"]?.string == "closed")
     }
 
+    @Test func openingByTapShowsAClosablePaywallWhereRecommendingSkips() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([], placements: ["settings": ["fallback_gate": "none"]]))
+        #expect(await paywall.recommend("settings") == .skipped)
+        #expect(box.presenter.shown.isEmpty)
+        let outcome = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.how == .minimal)
+        #expect(box.presenter.minimal?.closable == true)
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+    }
+
+    @Test func openingByTapShowsTheCampaignOfThePlacement() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("settings-soft", placements: ["settings"], screen: "paywall_main")]))
+        let outcome = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.how != .minimal)
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+    }
+
     @Test func withoutACampaignTheFallbackGateDecides() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet([], placements: ["settings": ["fallback_gate": "none"],
                                                                      "onboarding_end": ["fallback_gate": "purchase"]]))
-        #expect(await paywall.present("settings") == .skipped)
+        #expect(await paywall.recommend("settings") == .skipped)
         #expect(box.presenter.shown.isEmpty)
         #expect(await paywall.presentationResult("onboarding_end") == PaywallPreview(shown: .minimal, gate: .purchase, closeButton: false))
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         #expect(box.presenter.top?.how == .minimal)
         let model = try? #require(box.presenter.minimal)
@@ -246,7 +269,7 @@ struct PaywallTests {
     @Test func theMinimalPaywallIgnoresCloseUnlessTheAppAllowsIt() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet([], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         #expect(box.presenter.top?.closeButton == false)
         box.presenter.minimal?.close()
@@ -267,7 +290,7 @@ struct PaywallTests {
         box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [pageSHA: page.base64EncodedString(), sha: "bad"]])
         let paywall = await box.paywall(nil)
         #expect(await paywall.presentationResult("onboarding_end").shown == .bundled)
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         #expect(box.presenter.top?.screen == "paywall_main")
         #expect(box.presenter.top?.closeButton == false)
@@ -288,7 +311,7 @@ struct PaywallTests {
     @Test func gettingTheEntitlementWhileShownClosesThePaywall() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet([hardWithFollowUp[0]]))
-        let outcome = Task { await paywall.present("onboarding_end") }
+        let outcome = Task { await paywall.recommend("onboarding_end") }
         await box.waitShown(1)
         box.server.answer = ServerEntitlement(active: true, source: .grant, productID: nil, state: .active, expiresAt: nil, willRenew: nil, grant: nil)
         _ = await box.entitlements.refresh(force: true)

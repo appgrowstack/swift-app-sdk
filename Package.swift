@@ -27,6 +27,9 @@ let package = Package(
         .library(name: "ConfigSwiftUI", targets: ["ConfigSwiftUI"]),
         .library(name: "ConfigTesting", targets: ["ConfigTesting"]),
         .library(name: "AppLaunchCore", targets: ["AppLaunchCore"]),
+        .library(name: "ActionCore", targets: ["ActionCore"]),
+        .library(name: "ActionSwiftUI", targets: ["ActionSwiftUI"]),
+        .library(name: "ActionTesting", targets: ["ActionTesting"]),
         .library(name: "NoticesCore", targets: ["NoticesCore"]),
         .library(name: "NoticesSwiftUI", targets: ["NoticesSwiftUI"]),
         .library(name: "MediaCore", targets: ["MediaCore"]),
@@ -87,6 +90,9 @@ let package = Package(
         .target(name: "ConfigSwiftUI", dependencies: ["ConfigCore"]),
         .target(name: "ConfigTesting", dependencies: ["ConfigCore"]),
         .target(name: "AppLaunchCore"),
+        .target(name: "ActionCore"),
+        .target(name: "ActionSwiftUI", dependencies: ["ActionCore"]),
+        .target(name: "ActionTesting", dependencies: ["ActionCore"]),
         .target(name: "NoticesCore"),
         .target(name: "NoticesSwiftUI", dependencies: ["NoticesCore"], resources: [.process("Resources")]),
         .target(name: "MediaCore"),
@@ -134,7 +140,7 @@ let package = Package(
             "DebugCore", "PurchasesAppGrowStack", "PurchasesCore", "SessionsCore",
         ]),
         .target(name: "SetupAppGrowStack", dependencies: [
-            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "LinksAppGrowStack", "SessionsAppGrowStack",
+            "ActionCore", "AnalyticsCore", "AppLaunchCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "LinksAppGrowStack", "SessionsAppGrowStack",
             "SessionsCapture", "SessionsCore",
         ]),
         .executableTarget(name: "SDKFlow", dependencies: [
@@ -155,6 +161,8 @@ let package = Package(
         .testTarget(name: "ConfigCoreTests", dependencies: ["ConfigCore", "ConfigTesting", "ExperimentCore"]),
         .testTarget(name: "ConfigSwiftUITests", dependencies: ["ConfigSwiftUI", "ConfigCore", "ConfigTesting"]),
         .testTarget(name: "AppLaunchCoreTests", dependencies: ["AppLaunchCore"]),
+        .testTarget(name: "ActionCoreTests", dependencies: ["ActionCore", "ActionTesting"]),
+        .testTarget(name: "ActionSwiftUITests", dependencies: ["ActionCore", "ActionSwiftUI", "ActionTesting"]),
         .testTarget(name: "NoticesCoreTests", dependencies: ["NoticesCore"]),
         .testTarget(name: "NoticesSwiftUITests", dependencies: ["NoticesSwiftUI", "NoticesCore"]),
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore"]),
@@ -201,7 +209,7 @@ let package = Package(
             "ConfigCore", "DebugAppGrowStack", "DebugCore", "PurchasesAppGrowStack", "PurchasesCore", "PurchasesTesting",
         ]),
         .testTarget(name: "SetupAppGrowStackTests", dependencies: [
-            "AnalyticsCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
+            "ActionCore", "AnalyticsCore", "AppLaunchCore", "AppEnvironment", "AppGrowStackCore", "AppLinks", "CampaignCore", "SessionsCore", "SessionsTesting", "SetupAppGrowStack",
         ])
     ]
 )

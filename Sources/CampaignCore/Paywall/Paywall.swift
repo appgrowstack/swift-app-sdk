@@ -19,6 +19,24 @@ public enum PaywallOutcome: Sendable, Hashable {
     }
 }
 
+public enum PaywallOpenOutcome: Sendable, Hashable {
+    case entitled(EntitlementSource)
+    case purchased(productID: String?)
+    case restored
+    case closed
+    case unavailable
+
+    init(_ outcome: PaywallOutcome) {
+        switch outcome {
+        case .entitled(let source): self = .entitled(source)
+        case .purchased(let productID): self = .purchased(productID: productID)
+        case .restored: self = .restored
+        case .closed: self = .closed
+        case .skipped: self = .unavailable
+        }
+    }
+}
+
 public struct PaywallPreview: Sendable, Hashable {
     public let shown: PaywallGateDecision.Shown
     public let campaign: String?
@@ -106,8 +124,20 @@ public final class Paywall {
     }
 
     @discardableResult
-    public func present(_ placement: String, signal: [String: CampaignValue] = [:], tappedAt: ContinuousClock.Instant? = nil) async -> PaywallOutcome {
+    public func recommend(_ placement: String, signal: [String: CampaignValue] = [:], tappedAt: ContinuousClock.Instant? = nil) async -> PaywallOutcome {
         await resolve(placement, signal: signal, tappedAt: tappedAt, forced: nil).outcome
+    }
+
+    @discardableResult
+    public func open(_ placement: String, signal: [String: CampaignValue] = [:], tappedAt: ContinuousClock.Instant? = nil) async -> PaywallOpenOutcome {
+        guard !busy else { return .unavailable }
+        let chosen = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: nil).outcome
+        guard chosen == .skipped else { return PaywallOpenOutcome(chosen) }
+        let forced = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: .campaign(nil), closableMinimal: true).outcome
+        guard forced == .skipped else { return PaywallOpenOutcome(forced) }
+        busy = true
+        defer { busy = false }
+        return PaywallOpenOutcome(await showMinimal(placement, closable: true))
     }
 
     @discardableResult
@@ -171,7 +201,8 @@ public final class Paywall {
         let kind: PaywallGateDecision.Shown
     }
 
-    func resolve(_ placement: String, signal: [String: CampaignValue], tappedAt: ContinuousClock.Instant?, forced: PaywallForce?) async -> Resolution {
+    func resolve(_ placement: String, signal: [String: CampaignValue], tappedAt: ContinuousClock.Instant?, forced: PaywallForce?,
+                 closableMinimal: Bool = false) async -> Resolution {
         guard !busy else { return Resolution(outcome: .skipped, featureCalled: false) }
         busy = true
         defer { busy = false }
@@ -213,7 +244,7 @@ public final class Paywall {
         }
         guard let shown else {
             if fallbackGate == .none { return finish(placement, campaign: nil, outcome: .skipped, featureCalled: true, started: started) }
-            let outcome = await showMinimal(placement)
+            let outcome = await showMinimal(placement, closable: closableMinimal ? true : nil)
             return finish(placement, campaign: nil, outcome: outcome, featureCalled: outcome != .closed, started: started)
         }
         let watcher = watchEntitlement()
@@ -331,10 +362,10 @@ public final class Paywall {
         return await runtime.peekChoice(signal.placement, source: nil, runtime.facts.values, signal: signal.props) != nil
     }
 
-    private func showMinimal(_ placement: String) async -> PaywallOutcome {
+    private func showMinimal(_ placement: String, closable: Bool? = nil) async -> PaywallOutcome {
         let model = MinimalPaywallModel(appName: appName, legal: campaignSet?.legal, purchasing: purchasing,
                                         entitlements: entitlements)
-        model.closable = closableMinimalPlacements.contains(placement)
+        model.closable = closable ?? closableMinimalPlacements.contains(placement)
         model.onPurchased = { [weak self] transaction in self?.purchased(transaction) }
         guard let handle = await presenter.openMinimal(model) else { return .closed }
         let watcher = watchEntitlement()

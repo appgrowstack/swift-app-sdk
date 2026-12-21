@@ -1,5 +1,5 @@
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 15 }] as const;
+export const INCLUDES = [{ name: "common", version: 16 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -93,6 +93,10 @@ export const MediaFailedReason = ["unknown_key", "no_variant", "download_failed"
 export type MediaFailedReason = (typeof MediaFailedReason)[number];
 export const LinkOpenedKind = ["short", "store_page", "app", "deferred"] as const;
 export type LinkOpenedKind = (typeof LinkOpenedKind)[number];
+export const ActionOutcome = ["done", "blocked", "failed"] as const;
+export type ActionOutcome = (typeof ActionOutcome)[number];
+export const StartupStageResult = ["ok", "timeout", "failed"] as const;
+export type StartupStageResult = (typeof StartupStageResult)[number];
 
 export const EVENTS = {
   first_open: {
@@ -586,6 +590,23 @@ export const EVENTS = {
       matched: { type: "flag", origin: "common" },
     },
   },
+  action_result: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      action: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_]{0,39}", maxLength: 40 },
+      result: { type: "enum", origin: "common", values: ActionOutcome, extensible: false },
+      reason: { type: "token", origin: "common", optional: true, pattern: "[a-z][a-z0-9_]{0,39}", maxLength: 40 },
+      ms: { type: "count", origin: "common" },
+    },
+  },
+  startup_stage: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      stage: { type: "token", origin: "common", pattern: "[a-z][a-z0-9_]{0,39}", maxLength: 40 },
+      result: { type: "enum", origin: "common", values: StartupStageResult, extensible: false },
+      ms: { type: "count", origin: "common" },
+    },
+  },
   entry_saved: {
     kind: "outcome", dedup: "always", origin: "app", sentBy: "app",
     parameters: {
@@ -598,7 +619,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped", "action_result", "startup_stage"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -658,5 +679,7 @@ export interface EventProps {
   link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string; route?: string; unknown_route?: boolean };
   link_paste_offered: Record<string, never>;
   link_paste_tapped: { matched: boolean };
+  action_result: { action: string; result: ActionOutcome; reason?: string; ms: number };
+  startup_stage: { stage: string; result: StartupStageResult; ms: number };
   entry_saved: { screen: ScreenName; words: "0" | "1_49" | "50_199" | "200_plus"; streak?: "0" | "1" | "2_9" | "10+" };
 }

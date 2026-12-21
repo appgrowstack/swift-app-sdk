@@ -80,7 +80,7 @@ struct MinimalPaywallCloseTests {
     @Test(arguments: [(MinimalPaywallText.japanese, "閉じる"), (.english, "Close")])
     func theCloseButtonHasANameAndPressingItReturnsClosed(text: MinimalPaywallText, name: String) async throws {
         let paywall = await paywall(closable: true)
-        let outcome = Task { await paywall.present("settings") }
+        let outcome = Task { await paywall.recommend("settings") }
         let window = try await window(try await shown(), text: text)
         let close = try #require(AccessibilityTree.elements(in: window).first { $0.accessibilityLabel == name })
         #expect(close.accessibilityTraits.contains(.button))
@@ -92,7 +92,7 @@ struct MinimalPaywallCloseTests {
 
     @Test func withoutThePlacementThereIsNoCloseButton() async throws {
         let paywall = await paywall(closable: false)
-        let outcome = Task { await paywall.present("settings") }
+        let outcome = Task { await paywall.recommend("settings") }
         let window = try await window(try await shown(), text: .japanese)
         let labels = AccessibilityTree.elements(in: window).compactMap(\.accessibilityLabel)
         #expect(labels.contains("購入を復元"))
@@ -104,7 +104,7 @@ struct MinimalPaywallCloseTests {
     @Test(arguments: [UIUserInterfaceStyle.light, .dark], [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge])
     func theCloseButtonStaysOnTheScreenAndClearOfTheText(style: UIUserInterfaceStyle, size: UIContentSizeCategory) async throws {
         let paywall = await paywall(closable: true)
-        let outcome = Task { await paywall.present("settings") }
+        let outcome = Task { await paywall.recommend("settings") }
         let text = MinimalPaywallText.preferred()
         let window = try await window(try await shown(), text: text, style: style, size: size)
         let elements = AccessibilityTree.elements(in: window)

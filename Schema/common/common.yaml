@@ -1,4 +1,4 @@
-version: 15
+version: 16
 name: common
 dialect: envelope
 
@@ -1296,3 +1296,51 @@ events:
       matched:
         type: flag
         description: 受け取った中身が製品のドメインの /app/ の URL だった（その時だけ SDK が pasted_url として送る）
+
+  - name: action_result
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 利用者の操作（タップ）の結果。1回の操作で必ず1件。実行しなかった blocked も送る。基盤はカタログの actions に書いた操作をこれで見張る
+    trigger: AppAction.run の終わり（ActionCore）
+    parameters:
+      action:
+        type: token
+        pattern: "[a-z][a-z0-9_]{0,39}"
+        max_length: 40
+        description: アプリのカタログの actions に書いた操作の id
+      result:
+        type: enum
+        type_name: ActionOutcome
+        values: [done, blocked, failed]
+        description: done = 済んだ・blocked = 今はできない（実行しなかった）・failed = 実行したが失敗した
+      reason:
+        type: token
+        pattern: "[a-z][a-z0-9_]{0,39}"
+        max_length: 40
+        optional: true
+        description: blocked と failed の理由。決まった値（offline・limit・not_allowed・no_data・server・timeout・busy・not_signed_in・unavailable・cancelled・unknown）か、アプリのカタログの actions の reasons に書いた値
+      ms:
+        type: count
+        description: タップから結果が出るまでのミリ秒
+
+  - name: startup_stage
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 起動の1つの段階が終わった。段階ごとに時間の上限があり、過ぎたら飛ばして先へ進む
+    trigger: Startup.run の段階ごとの終わり（AppLaunchCore）
+    parameters:
+      stage:
+        type: token
+        pattern: "[a-z][a-z0-9_]{0,39}"
+        max_length: 40
+        description: アプリが付けた段階の名前
+      result:
+        type: enum
+        type_name: StartupStageResult
+        values: [ok, timeout, failed]
+        description: ok = 上限の中で終わった・timeout = 上限を過ぎたので待たずに先へ進んだ・failed = 投げて終わった
+      ms:
+        type: count
+        description: 段階の始めから結果までのミリ秒（timeout なら上限の時間）
