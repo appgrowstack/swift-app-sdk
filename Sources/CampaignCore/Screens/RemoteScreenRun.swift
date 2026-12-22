@@ -485,6 +485,7 @@ public final class RemoteScreenOpener {
         while next != "skip", tried.insert(next).inserted, let spec = screens[next] {
             next = spec.fallback.text
             let stored = fetchesMissing ? await bundles.storedOrFetched(sha256: spec.sha256) : await bundles.stored(sha256: spec.sha256)
+            if fetchesMissing, stored == .missing, Task.isCancelled { return nil }
             if let reason = RemoteScreenSelection.failure(spec, stored: stored.hash) {
                 note(.failed(screen: spec.id, reason: reason))
                 continue

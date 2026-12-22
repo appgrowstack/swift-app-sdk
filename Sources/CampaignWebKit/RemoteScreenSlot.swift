@@ -12,7 +12,6 @@ public struct RemoteScreenSlot: View {
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
     @State private var shown: RemoteScreenInline?
-    @State private var requested = false
     @State private var width: Double?
 
     public init(_ placement: String, facts: [String: RemoteScreenFact] = [:], height: ClosedRange<Double> = 64...160) {
@@ -32,12 +31,8 @@ public struct RemoteScreenSlot: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 > 0 ? $0 : nil }
         .task(id: SlotLoad(placement: placement, ready: width != nil)) {
-            guard !requested, shown == nil, let host, let width else { return }
-            requested = true
-            guard let inline = await host.inline(placement, facts: facts, height: height, width: width) else {
-                requested = false
-                return
-            }
+            guard shown == nil, let host, let width,
+                  let inline = await host.inline(placement, facts: facts, height: height, width: width) else { return }
             inline.onClose = { withAnimation { shown = nil } }
             withAnimation { shown = inline }
         }
@@ -94,6 +89,10 @@ extension RemoteScreenHost {
         request.inlineHeight = range
         guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound), fetchesMissing: true),
               let surface = run.surface as? RemoteScreenWebSurface else { return nil }
+        guard !Task.isCancelled else {
+            run.tearDown()
+            return nil
+        }
         let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
         surface.webView.fitsContent()
         let inline = RemoteScreenInline(run: run, webView: surface.webView, height: clamp(surface.contentHeight ?? run.readyHeight))

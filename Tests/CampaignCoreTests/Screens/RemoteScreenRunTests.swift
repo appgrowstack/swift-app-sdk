@@ -60,6 +60,15 @@ private func waitUntil(_ condition: () -> Bool) async {
     for _ in 0..<1000 where !condition() { await Task.yield() }
 }
 
+private struct CancellableBundleFetcher: RemoteScreenBundleFetching {
+    let data: Data
+
+    func fetch(sha256: String) async throws -> Data {
+        try Task.checkCancellation()
+        return data
+    }
+}
+
 @MainActor
 private struct ScreenHarness {
     let clock = ManualRemoteScreenClock(nowMs: 1000)
@@ -189,6 +198,25 @@ struct RemoteScreenRunTests {
         let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("skip")!)
         _ = try #require(await opener.open(RemoteScreenRequest(screen: card, placement: "home_top")) { _, _, _ in FakeRemoteScreenSurface(.ready(height: 80)) })
         #expect(purchasing.offeringsAsked.isEmpty)
+    }
+
+    @Test func aCardWhoseViewGoesAwayBeforeTheFetchIsNotAFailure() async throws {
+        let sink = RecordingRemoteScreenSink()
+        let bundles = RemoteScreenBundles(fetcher: CancellableBundleFetcher(data: pageA), store: MemoryRemoteScreenBundleStore())
+        let opener = RemoteScreenOpener(bundles: bundles, purchasing: nil, lang: "ja", region: "JP", clock: ManualRemoteScreenClock(),
+                                        record: sink.record)
+        let card = RemoteScreenSpec(id: "card", sha256: hashA, kind: .card, minHost: ["ios": "0.1.0"], fallback: RemoteScreenFallback("skip")!)
+        let request = RemoteScreenRequest(screen: card, placement: "home_top")
+        let open = { @MainActor in
+            await opener.open(request, recordsFailures: false, fetchesMissing: true) { _, _, _ in FakeRemoteScreenSurface(.ready(height: 80)) }
+        }
+        let gone = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await open() == nil
+        }
+        #expect(await gone.value)
+        #expect(sink.events.isEmpty)
+        _ = try #require(await open())
     }
 
     @Test func aHostTooOldIsSkipped() async {
