@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public struct RemoteScreenIntroOffer: Sendable, Hashable {
     public enum Period: String, Sendable, Hashable {
@@ -27,7 +28,7 @@ public struct RemoteScreenIntroOffer: Sendable, Hashable {
         self.renewalPrice = renewalPrice
     }
 
-    public init?(json: ScreenJSON) {
+    public init?(json: JSONValue) {
         guard let object = json.object, let price = object["price"]?.string, let period = object["period"]?.string.flatMap(Period.init(rawValue:)),
               let periodCount = object["period_count"]?.int, let cycles = object["cycles"]?.int,
               let paymentMode = object["payment_mode"]?.string.flatMap(PaymentMode.init(rawValue:)), let renewalPrice = object["renewal_price"]?.string
@@ -35,11 +36,11 @@ public struct RemoteScreenIntroOffer: Sendable, Hashable {
         self.init(price: price, period: period, periodCount: periodCount, cycles: cycles, paymentMode: paymentMode, renewalPrice: renewalPrice)
     }
 
-    public var json: ScreenJSON {
-        .object(ScreenObject([
-            ("price", .string(price)), ("period", .string(period.rawValue)), ("period_count", .int(periodCount)), ("cycles", .int(cycles)),
-            ("payment_mode", .string(paymentMode.rawValue)), ("renewal_price", .string(renewalPrice)),
-        ]))
+    public var json: JSONValue {
+        .object([
+            "price": .string(price), "period": .string(period.rawValue), "period_count": .int(periodCount), "cycles": .int(cycles),
+            "payment_mode": .string(paymentMode.rawValue), "renewal_price": .string(renewalPrice),
+        ])
     }
 }
 
@@ -56,18 +57,18 @@ public struct RemoteScreenCommitment: Sendable, Hashable {
         self.totalPrice = totalPrice
     }
 
-    public init?(json: ScreenJSON) {
+    public init?(json: JSONValue) {
         guard let object = json.object, let packageID = object["package_id"]?.string, let price = object["price"]?.string,
               let installments = object["installments"]?.int, let totalPrice = object["total_price"]?.string
         else { return nil }
         self.init(packageID: packageID, price: price, installments: installments, totalPrice: totalPrice)
     }
 
-    public var json: ScreenJSON {
-        .object(ScreenObject([
-            ("package_id", .string(packageID)), ("price", .string(price)), ("period", .string("month")), ("installments", .int(installments)),
-            ("total_price", .string(totalPrice)),
-        ]))
+    public var json: JSONValue {
+        .object([
+            "package_id": .string(packageID), "price": .string(price), "period": .string("month"), "installments": .int(installments),
+            "total_price": .string(totalPrice),
+        ])
     }
 }
 
@@ -93,7 +94,7 @@ public struct RemoteScreenPassLength: Sendable, Hashable {
         self.count = max(1, count)
     }
 
-    public init?(json: ScreenJSON) {
+    public init?(json: JSONValue) {
         guard let object = json.object, let unit = object["unit"]?.string.flatMap(Unit.init(rawValue:)), let count = object["count"]?.int,
               count >= 1 else { return nil }
         self.init(unit: unit, count: count)
@@ -101,8 +102,8 @@ public struct RemoteScreenPassLength: Sendable, Hashable {
 
     public var days: Int { unit.days * count }
 
-    public var json: ScreenJSON {
-        .object(ScreenObject([("unit", .string(unit.rawValue)), ("count", .int(count))]))
+    public var json: JSONValue {
+        .object(["unit": .string(unit.rawValue), "count": .int(count)])
     }
 }
 
@@ -187,7 +188,7 @@ public struct RemoteScreenProduct: Sendable, Hashable {
         return NSDecimalNumber(decimal: rounded).intValue
     }
 
-    public init?(json: ScreenJSON) {
+    public init?(json: JSONValue) {
         guard let object = json.object, let packageID = object["package_id"]?.string, let productID = object["product_id"]?.string,
               let price = object["price"]?.string, let period = object["period"]?.string.flatMap(Period.init(rawValue:)) else { return nil }
         self.init(packageID: packageID, productID: productID, price: price, pricePerMonth: object["price_per_month"]?.string,
@@ -199,8 +200,8 @@ public struct RemoteScreenProduct: Sendable, Hashable {
                   commitment: object["commitment"].flatMap(RemoteScreenCommitment.init(json:)))
     }
 
-    public var json: ScreenJSON {
-        var out = ScreenObject([("package_id", .string(packageID)), ("product_id", .string(productID)), ("price", .string(price))])
+    public var json: JSONValue {
+        var out: [String: JSONValue] = ["package_id": .string(packageID), "product_id": .string(productID), "price": .string(price)]
         if let pricePerMonth { out["price_per_month"] = .string(pricePerMonth) }
         if let pricePerDay { out["price_per_day"] = .string(pricePerDay) }
         if let priceAmountMicros, let currencyCode {
@@ -237,9 +238,9 @@ public enum RemoteScreenRestoreResult: String, Sendable, Hashable {
 public struct RemoteScreenAppAction: Sendable {
     public let name: String
     public let args: [String: RemoteScreenActionArg]
-    public let run: @MainActor @Sendable (ScreenObject) async -> Void
+    public let run: @MainActor @Sendable ([String: JSONValue]) async -> Void
 
-    public init(_ name: String, args: [String: RemoteScreenActionArg] = [:], run: @escaping @MainActor @Sendable (ScreenObject) async -> Void) {
+    public init(_ name: String, args: [String: RemoteScreenActionArg] = [:], run: @escaping @MainActor @Sendable ([String: JSONValue]) async -> Void) {
         self.name = name
         self.args = args
         self.run = run
@@ -259,7 +260,7 @@ public struct RemoteScreenActionArg: Sendable, Hashable {
         self.required = required
     }
 
-    func fits(_ value: ScreenJSON) -> Bool {
+    func fits(_ value: JSONValue) -> Bool {
         switch kind {
         case .string: value.string != nil
         case .int: value.number != nil && value.int != nil
@@ -346,7 +347,7 @@ public struct RemoteScreenOffer: Sendable, Hashable {
         self.init(id: window.offerID, state: window.state(at: now), endsAt: window.endsAt)
     }
 
-    public init?(json: ScreenJSON?) {
+    public init?(json: JSONValue?) {
         guard let object = json?.object, let id = object["id"]?.string,
               let state = object["state"]?.string.flatMap(OfferWindowState.init(rawValue:)),
               let endsAt = object["ends_at"]?.string.flatMap({ try? Date($0, strategy: Self.format) }) else { return nil }
@@ -355,8 +356,8 @@ public struct RemoteScreenOffer: Sendable, Hashable {
 
     static let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
-    public var json: ScreenJSON {
-        .object(ScreenObject([("id", .string(id)), ("state", .string(state.rawValue)), ("ends_at", .string(endsAt.formatted(Self.format)))]))
+    public var json: JSONValue {
+        .object(["id": .string(id), "state": .string(state.rawValue), "ends_at": .string(endsAt.formatted(Self.format))])
     }
 }
 
@@ -390,14 +391,16 @@ public struct RemoteScreenHostSetup: Sendable {
         self.facts = facts
     }
 
-    public var context: ScreenJSON {
-        var facts = ScreenObject()
-        for name in screenFacts { if let value = self.facts[name] { facts[name] = value.json } }
-        var entries: [(String, ScreenJSON)] = [("lang", .string(lang)), ("region", .string(region)), ("facts", .object(facts))]
-        if let offer { entries.append(("offer", offer.json)) }
-        if let closable { entries.append(("closable", .bool(closable))) }
-        entries += [("products", .array(products.map(\.json))), ("placement", .string(plan.placement)), ("screen", .string(plan.screen))]
-        return .object(ScreenObject(entries))
+    public var context: JSONValue {
+        var facts: [String: JSONValue] = [:]
+        for name in screenFacts { facts[name] = self.facts[name]?.json }
+        var context: [String: JSONValue] = [
+            "lang": .string(lang), "region": .string(region), "facts": .object(facts), "products": .array(products.map(\.json)),
+            "placement": .string(plan.placement), "screen": .string(plan.screen),
+        ]
+        context["offer"] = offer?.json
+        context["closable"] = closable.map(JSONValue.bool)
+        return .object(context)
     }
 }
 
@@ -428,13 +431,13 @@ public enum RemoteScreenHostInput: Sendable, Hashable {
 }
 
 public enum RemoteScreenHostPush: Sendable, Hashable {
-    case update(ScreenJSON)
+    case update(JSONValue)
     case reset
 
-    public var json: ScreenJSON {
+    public var json: JSONValue {
         switch self {
-        case .update(let context): .object(ScreenObject([("push", .string("update")), ("context", context)]))
-        case .reset: .object(ScreenObject([("push", .string("reset"))]))
+        case .update(let context): .object(["push": .string("update"), "context": context])
+        case .reset: .object(["push": .string("reset")])
         }
     }
 }
@@ -444,7 +447,7 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
     case purchase(packageID: String)
     case restore
     case close(RemoteScreenCloseHow)
-    case action(name: String, args: ScreenObject)
+    case action(name: String, args: [String: JSONValue])
     case openURL(String)
     case haptic(RemoteScreenHaptic)
     case fallback(RemoteScreenFailure)
@@ -458,18 +461,18 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
         }
     }
 
-    public var json: ScreenJSON {
+    public var json: JSONValue {
         switch self {
-        case .show(let height): .object(ScreenObject([("do", .string("show")), ("height", height.map(ScreenJSON.double) ?? .null)]))
-        case .purchase(let id): .object(ScreenObject([("do", .string("purchase")), ("package_id", .string(id))]))
-        case .restore: .object(ScreenObject([("do", .string("restore"))]))
-        case .close(let how): .object(ScreenObject([("do", .string("close")), ("how", .string(how.rawValue))]))
-        case .action(let name, let args): .object(ScreenObject([("do", .string("action")), ("name", .string(name)), ("args", .object(args))]))
-        case .openURL(let url): .object(ScreenObject([("do", .string("open_url")), ("url", .string(url))]))
-        case .haptic(let kind): .object(ScreenObject([("do", .string("haptic")), ("kind", .string(kind.rawValue))]))
-        case .fallback(let reason): .object(ScreenObject([("do", .string("fallback")), ("reason", .string(reason.rawValue))]))
-        case .next(let name): .object(ScreenObject([("do", .string("next")), ("name", .string(name))]))
-        case .openOffer: .object(ScreenObject([("do", .string("open_offer"))]))
+        case .show(let height): .object(["do": .string("show"), "height": height.map(JSONValue.double) ?? .null])
+        case .purchase(let id): .object(["do": .string("purchase"), "package_id": .string(id)])
+        case .restore: .object(["do": .string("restore")])
+        case .close(let how): .object(["do": .string("close"), "how": .string(how.rawValue)])
+        case .action(let name, let args): .object(["do": .string("action"), "name": .string(name), "args": .object(args)])
+        case .openURL(let url): .object(["do": .string("open_url"), "url": .string(url)])
+        case .haptic(let kind): .object(["do": .string("haptic"), "kind": .string(kind.rawValue)])
+        case .fallback(let reason): .object(["do": .string("fallback"), "reason": .string(reason.rawValue)])
+        case .next(let name): .object(["do": .string("next"), "name": .string(name)])
+        case .openOffer: .object(["do": .string("open_offer")])
         }
     }
 }
@@ -566,25 +569,25 @@ package enum RemoteScreenHostRules {
         return .init(state: .init(phase: .closed, startedAtMs: state.startedAtMs, shownAtMs: state.shownAtMs), effects: [.close(how)], events: events)
     }
 
-    static func reply(_ id: Int?, result: ScreenJSON) -> String {
-        ScreenJSON.object(ScreenObject([("id", id.map(ScreenJSON.int) ?? .null), ("ok", .bool(true)), ("result", result)])).text
+    static func reply(_ id: Int?, result: JSONValue) -> String {
+        JSONValue.object(["id": id.map(JSONValue.int) ?? .null, "ok": .bool(true), "result": result]).text
     }
 
     static func reply(_ id: Int?, error: RemoteScreenBridgeError) -> String {
-        ScreenJSON.object(ScreenObject([("id", id.map(ScreenJSON.int) ?? .null), ("ok", .bool(false)), ("error", .string(error.rawValue))])).text
+        JSONValue.object(["id": id.map(JSONValue.int) ?? .null, "ok": .bool(false), "error": .string(error.rawValue)]).text
     }
 
     private enum Outcome {
-        case ok(RemoteScreenHostStep, result: ScreenJSON)
+        case ok(RemoteScreenHostStep, result: JSONValue)
         case refused(RemoteScreenBridgeError)
     }
 
     private static func message(_ setup: RemoteScreenHostSetup, _ state: RemoteScreenHostState, at: Int, text: String) -> RemoteScreenHostStep {
-        guard let value = ScreenJSON.parse(Data(text.utf8)), let object = value.object else {
+        guard let value = JSONValue.parse(Data(text.utf8)), let object = value.object else {
             return .init(state: state, reply: reply(nil, error: .badMessage))
         }
         let id = object["id"].flatMap { $0.number != nil ? $0.int : nil }.flatMap { $0 >= 1 ? $0 : nil }
-        let args = present(object["args"]) ?? .object(ScreenObject())
+        let args = present(object["args"]) ?? .object([:])
         guard let id, let method = object["method"]?.string, let args = args.object else {
             return .init(state: state, reply: reply(id, error: .badMessage))
         }
@@ -599,7 +602,7 @@ package enum RemoteScreenHostRules {
         }
     }
 
-    private static func present(_ value: ScreenJSON?) -> ScreenJSON? {
+    private static func present(_ value: JSONValue?) -> JSONValue? {
         guard let value, !value.isNull else { return nil }
         return value
     }
@@ -618,7 +621,7 @@ package enum RemoteScreenHostRules {
     }
 
     private static func outcome(_ setup: RemoteScreenHostSetup, _ state: RemoteScreenHostState, at: Int, id: Int, method: String,
-                                args: ScreenObject) -> Outcome {
+                                args: [String: JSONValue]) -> Outcome {
         let same = RemoteScreenHostStep(state: state)
         switch method {
         case "ready":
@@ -629,11 +632,11 @@ package enum RemoteScreenHostRules {
                 min(bounds.upperBound, max(bounds.lowerBound, (asked?.number ?? bounds.lowerBound).rounded(.toNearestOrAwayFromZero)))
             }
             let plan = setup.plan
-            let shown = RemoteScreenEvent(name: "screen_shown", props: ScreenObject([
-                ("screen", .string(plan.screen)), ("sha256", .string(plan.sha256)), ("placement", .string(plan.placement)),
-                ("campaign", .string(plan.campaign)),
-                ("price_tier", plan.priceTier.map(ScreenJSON.string) ?? .null), ("ready_ms", .int(at - state.startedAtMs)), ("set_version", .int(plan.setVersion)),
-            ]))
+            let shown = RemoteScreenEvent(name: "screen_shown", props: [
+                "screen": .string(plan.screen), "sha256": .string(plan.sha256), "placement": .string(plan.placement),
+                "campaign": .string(plan.campaign),
+                "price_tier": plan.priceTier.map(JSONValue.string) ?? .null, "ready_ms": .int(at - state.startedAtMs), "set_version": .int(plan.setVersion),
+            ])
             return .ok(.init(state: .init(phase: .shown, startedAtMs: state.startedAtMs, shownAtMs: at), effects: [.show(height: height)], events: [shown]), result: .null)
         case "purchase":
             guard let package = args["packageId"]?.string else { return .refused(.badArgs) }
@@ -649,12 +652,12 @@ package enum RemoteScreenHostRules {
         case "action":
             guard let name = args["name"]?.string else { return .refused(.badArgs) }
             guard let spec = setup.actions[name] else { return .refused(.unknownAction) }
-            guard let given = (present(args["args"]) ?? .object(ScreenObject())).object else { return .refused(.badArgs) }
-            for (key, value) in given.entries where !(spec[key]?.fits(value) ?? false) { return .refused(.badArgs) }
+            guard let given = (present(args["args"]) ?? .object([:])).object else { return .refused(.badArgs) }
+            for (key, value) in given where !(spec[key]?.fits(value) ?? false) { return .refused(.badArgs) }
             for (key, arg) in spec where arg.required && given[key] == nil { return .refused(.badArgs) }
-            let event = RemoteScreenEvent(name: "screen_action", props: ScreenObject([
-                ("screen", .string(setup.plan.screen)), ("action", .string(name)),
-            ]))
+            let event = RemoteScreenEvent(name: "screen_action", props: [
+                "screen": .string(setup.plan.screen), "action": .string(name),
+            ])
             return .ok(.init(state: state, effects: [.action(name: name, args: given)], events: [event]), result: .null)
         case "openURL":
             guard let text = args["url"]?.string else { return .refused(.badArgs) }
@@ -672,14 +675,14 @@ package enum RemoteScreenHostRules {
             return .ok(.init(state: state, effects: [.openOffer]), result: .null)
         case "track":
             guard let name = args["name"]?.string, isName(name),
-                  let props = (present(args["props"]) ?? .object(ScreenObject())).object, props.count <= trackMaxProps else { return .refused(.badTrack) }
-            for (key, value) in props.entries {
+                  let props = (present(args["props"]) ?? .object([:])).object, props.count <= trackMaxProps else { return .refused(.badTrack) }
+            for (key, value) in props {
                 guard isName(key), !trackReservedProps.contains(key), let text = value.string,
                       text.utf8.count <= trackMaxPropBytes else { return .refused(.badTrack) }
             }
-            let event = RemoteScreenEvent(name: "screen_action", props: ScreenObject(
-                props.entries.map { ($0.key, $0.value) } + [("screen", .string(setup.plan.screen)), ("action", .string(name))]
-            ))
+            let event = RemoteScreenEvent(name: "screen_action", props: props.merging(
+                ["screen": .string(setup.plan.screen), "action": .string(name)]
+            ) { _, own in own })
             return .ok(.init(state: state, events: [event]), result: .null)
         default:
             return .refused(.unknownMethod)

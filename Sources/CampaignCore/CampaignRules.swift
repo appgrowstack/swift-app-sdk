@@ -1,5 +1,6 @@
 import ExperimentCore
 import Foundation
+import RulesCore
 
 public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
     case stale
@@ -345,12 +346,12 @@ package enum CampaignRules {
     static func updatedAcross(_ campaign: Campaign, _ input: CampaignDecisionInput) -> Bool {
         guard let range = campaign.appVersion?[input.context.platform],
               case .string(let text)? = input.event.props["from_version"],
-              let from = CampaignVersion(text) else { return false }
+              let from = AppVersion(text) else { return false }
         return from < range.min
     }
 
     public static func versionAgeDays(_ set: CampaignSet, platform: String, appVersion: String, now: Date) -> Int? {
-        guard let version = CampaignVersion(appVersion),
+        guard let version = AppVersion(appVersion),
               let release = set.releases[platform]?.first(where: { $0.version == version }),
               !release.halted else { return nil }
         return max(0, Int((now.timeIntervalSince(release.releasedAt) / 86400).rounded(.down)))
@@ -362,7 +363,7 @@ package enum CampaignRules {
         guard campaign.platforms.contains(context.platform) else { return .platform }
         if let ranges = campaign.appVersion {
             guard let range = ranges[context.platform],
-                  let version = CampaignVersion(context.appVersion), range.contains(version) else { return .appVersion }
+                  let version = AppVersion(context.appVersion), range.contains(version) else { return .appVersion }
         }
         guard campaign.channels.contains(context.channel) else { return .channel }
         if let start = campaign.startsAt, input.now < start { return .notStarted }
@@ -415,13 +416,8 @@ package enum CampaignRules {
         }
     }
 
-    static func propsMatch(_ condition: CampaignCondition, _ props: [String: CampaignValue]) -> Bool {
-        switch condition {
-        case .all(let children): children.allSatisfy { propsMatch($0, props) }
-        case .any(let children): children.contains { propsMatch($0, props) }
-        case .leaf(.prop(let name), let op): op.matches(props[name].map(CampaignLookup.value) ?? .unavailable) ?? false
-        case .leaf(.fact, _), .segment, .count: false
-        }
+    static func propsMatch(_ condition: RuleCondition, _ props: [String: CampaignValue]) -> Bool {
+        condition.holds(props: props.mapValues(\.json))
     }
 
     struct Content {
@@ -508,6 +504,11 @@ public struct CampaignScreenChoice: Sendable, Equatable, Hashable {
         self.flow = flow
     }
 
+    func exposing(_ params: [String]) -> CampaignScreenChoice {
+        CampaignScreenChoice(campaign: campaign, screen: screen, setVersion: setVersion, placement: placement, params: params,
+                             trigger: trigger, paywall: paywall, flow: flow)
+    }
+
     public func with(screen: CampaignScreen, params extra: [String] = []) -> CampaignScreenChoice {
         CampaignScreenChoice(campaign: campaign, screen: screen, setVersion: setVersion, placement: placement, params: params + extra,
                              trigger: trigger, paywall: paywall, flow: flow)
@@ -584,14 +585,13 @@ extension CampaignRules {
         }
         candidates.sort { ranksBefore($0.0, $1.0) }
         if let (winner, screen, params) = candidates.first {
-            if let top = heldOut.sorted(by: ranksBefore).first, ranksBefore(top, winner) {
-                ruling.decision = .holdout(campaign: top.id)
-            } else {
-                ruling.outcomes[winner.id] = .show
-                ruling.decision = .show(CampaignScreenChoice(campaign: winner.id, screen: screen, setVersion: version,
-                                                             placement: placement, params: params, paywall: winner.paywall, flow: winner.flow))
+            ruling.outcomes[winner.id] = .show
+            ruling.decision = .show(CampaignScreenChoice(campaign: winner.id, screen: screen, setVersion: version,
+                                                         placement: placement, params: params, paywall: winner.paywall, flow: winner.flow))
+            for (loser, _, _) in candidates.dropFirst() {
+                ruling.outcomes[loser.id] = .lowerPriority
+                ruling.records.append(.skipped(loser.id, version: version, trigger: placement, reason: .lowerPriority))
             }
-            for (loser, _, _) in candidates.dropFirst() { ruling.outcomes[loser.id] = .lowerPriority }
         } else if let top = heldOut.sorted(by: ranksBefore).first {
             ruling.decision = .holdout(campaign: top.id)
         }
@@ -616,7 +616,7 @@ extension CampaignRules {
 private actor FactReader {
     private let input: CampaignDecisionInput
     private let read: @Sendable (String) async -> CampaignValue?
-    private var cache: [String: CampaignLookup] = [:]
+    private var cache: [String: JSONValue?] = [:]
     private(set) var serverRead: [String] = []
 
     init(input: CampaignDecisionInput, read: @Sendable @escaping (String) async -> CampaignValue?) {
@@ -628,16 +628,16 @@ private actor FactReader {
         input.registry.fact(name)?.source ?? .device
     }
 
-    func lookup(_ name: String) async -> CampaignLookup {
+    func lookup(_ name: String) async -> JSONValue? {
         if let cached = cache[name] { return cached }
-        let lookup: CampaignLookup
+        let lookup: JSONValue?
         if CampaignRegistry.sdkFacts[name] != nil {
-            lookup = sdkFact(name).map(CampaignLookup.value) ?? .unavailable
+            lookup = sdkFact(name)?.json
         } else {
             if source(of: name) == .server { serverRead.append(name) }
-            lookup = await read(name).map(CampaignLookup.value) ?? .unavailable
+            lookup = await read(name)?.json
         }
-        cache[name] = lookup
+        cache[name] = .some(lookup)
         return lookup
     }
 
@@ -672,7 +672,7 @@ private struct Evaluator {
     var serverUnavailable = false
     var countNotReady = false
 
-    mutating func evaluate(_ condition: CampaignCondition, phase: Phase) async -> Match {
+    mutating func evaluate(_ condition: RuleCondition, phase: Phase) async -> Match {
         switch condition {
         case .all(let children):
             var deferred = false
@@ -701,22 +701,22 @@ private struct Evaluator {
                 countNotReady = true
                 return .no
             }
-            return condition.op.matches(value.map { .value(.int($0)) } ?? .unavailable) == true ? .yes : .no
+            return condition.op.matches(value.map(JSONValue.int)) == true ? .yes : .no
         case .leaf(.prop(let name), let op):
-            return compare(props[name].map(CampaignLookup.value) ?? .unavailable, op)
+            return compare(props[name]?.json, op)
         case .leaf(.fact(let name), let op):
             guard let reader else { return .no }
             let isServer = await reader.source(of: name) == .server
             if isServer && phase == .device { return .deferred }
             let lookup = await reader.lookup(name)
             let match = compare(lookup, op)
-            if isServer, lookup == .unavailable, match == .no { serverUnavailable = true }
+            if isServer, lookup == nil, match == .no { serverUnavailable = true }
             return match
         }
     }
 
-    private mutating func compare(_ lookup: CampaignLookup, _ op: CampaignCondition.Operator) -> Match {
-        guard let result = op.matches(lookup) else {
+    private mutating func compare(_ value: JSONValue?, _ op: RuleOperator) -> Match {
+        guard let result = op.matches(value) else {
             mismatch = true
             return .no
         }

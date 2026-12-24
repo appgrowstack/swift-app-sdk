@@ -1,6 +1,7 @@
 import AppEnvironment
 import AppGrowStackCore
 import Foundation
+import RulesCore
 import SessionsAppGrowStack
 import SessionsCore
 import SessionsTesting
@@ -26,7 +27,7 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 struct Offline: Error {}
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .staging, installID: "a1b2c3d4-0000-4000-8000-00000000000f",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: .staging, installID: "a1b2c3d4-0000-4000-8000-00000000000f", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "3.4.0", build: "340", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }

@@ -90,13 +90,6 @@ struct BundledHelpArticlesTests {
 }
 
 struct SupportContextTests {
-    @Test func versionIsCutToThreeParts() {
-        #expect(SupportContext.normalizedVersion("3.2") == "3.2")
-        #expect(SupportContext.normalizedVersion("3.2.0.1") == "3.2.0")
-        #expect(SupportContext.normalizedVersion("3.2-beta") == "0.0")
-        #expect(SupportContext.normalizedVersion("") == "0.0")
-    }
-
     @Test func currentFillsTheDevice() {
         let c = SupportContext.current(environment: AppEnvironment(reason: .simulator), isPremium: false, screen: String(repeating: "s", count: 80))
         #expect(!c.deviceModel.isEmpty)

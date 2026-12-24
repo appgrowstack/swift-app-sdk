@@ -1,11 +1,14 @@
 import Foundation
+import RulesCore
 
 public enum ConfigFetchResult: Sendable, Equatable {
     case notModified
     case fetched(Data, etag: String?)
+    case bundled(Data, etag: String?)
 }
 
 public protocol ConfigSetSource: Sendable {
+    var signingKeys: [SigningKey] { get }
     func fetch(etag: String?) async throws -> ConfigFetchResult
 }
 
@@ -20,6 +23,7 @@ public struct BundledConfigSetSource: ConfigSetSource {
     }
 
     public let data: Data?
+    public let signingKeys: [SigningKey] = []
     private let resource: String
 
     public init(resource: String, bundle: Bundle = .main) {
@@ -47,7 +51,7 @@ public struct BundledConfigSetSource: ConfigSetSource {
 
     public func fetch(etag: String?) async throws -> ConfigFetchResult {
         guard let data else { throw Missing(resource: resource) }
-        return etag == self.etag ? .notModified : .fetched(data, etag: self.etag)
+        return etag == self.etag ? .notModified : .bundled(data, etag: self.etag)
     }
 }
 
@@ -99,11 +103,11 @@ public struct ConfigContext: Sendable, Hashable {
         self.timeZone = timeZone
     }
 
-    public func facts(now: Date) -> [String: ConfigJSON] {
+    public func facts(now: Date) -> [String: JSONValue] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: firstSeenAt), to: calendar.startOfDay(for: now)).day ?? 0
-        var facts: [String: ConfigJSON] = [
+        var facts: [String: JSONValue] = [
             "platform": .string(platform), "app_version": .string(appVersion), "build": .string(build),
             "channel": .string(channel), "lang": .string(lang), "days_since_first_seen": .int(max(0, days))
         ]

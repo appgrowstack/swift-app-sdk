@@ -1,11 +1,12 @@
 import Foundation
+import RulesCore
 
 public enum ConfigFlagType: String, Sendable, Hashable, CaseIterable {
     case bool, int, double, string, json, text, color
 
     static let stringMax = 2000
 
-    public func fits(_ value: ConfigJSON) -> Bool {
+    public func fits(_ value: JSONValue) -> Bool {
         switch self {
         case .bool: value.bool != nil
         case .int: value.int != nil
@@ -20,25 +21,25 @@ public enum ConfigFlagType: String, Sendable, Hashable, CaseIterable {
 
 struct ConfigFlag: Sendable {
     struct Rule: Sendable {
-        let when: ConfigCondition?
-        let appVersion: [String: ConfigVersionRange]?
-        let value: ConfigJSON
+        let when: RuleCondition?
+        let appVersion: [String: AppVersionRange]?
+        let value: JSONValue
 
-        func matches(_ facts: [String: ConfigJSON], segments: Set<String> = []) -> Bool {
-            ConfigVersionRange.fits(appVersion, facts: facts) && (when?.evaluate(facts, segments: segments) ?? true)
+        func matches(_ facts: [String: JSONValue], segments: Set<String> = []) -> Bool {
+            ConfigRule.holds(when: when, appVersion: appVersion, facts: facts, segments: segments)
         }
     }
 
     struct Invalid: Error {}
 
     let type: ConfigFlagType
-    let defaultValue: ConfigJSON
+    let defaultValue: JSONValue
     let rules: [Rule]
 
     private static let keys: Set<String> = ["type", "default", "rules"]
     private static let ruleKeys: Set<String> = ["when", "value", "requires", "exclude_app_versions", "app_version"]
 
-    init(_ json: ConfigJSON) throws {
+    init(_ json: JSONValue) throws {
         guard let object = json.object, object.keys.allSatisfy(Self.keys.contains),
               let type = object["type"]?.string.flatMap(ConfigFlagType.init(rawValue:)),
               let value = object["default"], type.fits(value) else { throw Invalid() }
@@ -51,22 +52,35 @@ struct ConfigFlag: Sendable {
                 guard let rule = item.object, rule.keys.allSatisfy(Self.ruleKeys.contains),
                       rule["when"] != nil || rule["app_version"] != nil,
                       let value = rule["value"], type.fits(value) else { throw Invalid() }
-                let when: ConfigCondition?
-                do {
-                    when = try rule["when"].map { try ConfigCondition.parse($0) }
-                } catch {
-                    throw Invalid()
-                }
-                rules.append(Rule(when: when, appVersion: try Self.appVersion(rule), value: value))
+                rules.append(Rule(when: try ConfigRule.when(rule), appVersion: try ConfigRule.appVersion(rule), value: value))
             }
         }
         self.rules = rules
     }
+}
 
-    static func appVersion(_ object: [String: ConfigJSON]) throws -> [String: ConfigVersionRange]? {
+enum ConfigRule {
+    static func when(_ object: [String: JSONValue]) throws -> RuleCondition? {
+        guard let json = object["when"] else { return nil }
+        guard let condition = try? RuleCondition.parse(json, .facts(allowsCounts: false)) else { throw ConfigFlag.Invalid() }
+        return condition
+    }
+
+    static func appVersion(_ object: [String: JSONValue]) throws -> [String: AppVersionRange]? {
         guard let json = object["app_version"] else { return nil }
-        guard let ranges = ConfigVersionRange.platforms(json) else { throw Invalid() }
+        guard let ranges = AppVersionRange.platforms(json) else { throw ConfigFlag.Invalid() }
         return ranges
+    }
+
+    static func holds(when: RuleCondition?, appVersion: [String: AppVersionRange]?, facts: [String: JSONValue], segments: Set<String>) -> Bool {
+        fits(appVersion, facts: facts) && (when?.holds(facts: facts, segments: segments) ?? true)
+    }
+
+    private static func fits(_ ranges: [String: AppVersionRange]?, facts: [String: JSONValue]) -> Bool {
+        guard let ranges else { return true }
+        guard let platform = facts["platform"]?.string, let text = facts["app_version"]?.string,
+              let range = ranges[platform], let version = AppVersion(text) else { return false }
+        return range.contains(version)
     }
 }
 

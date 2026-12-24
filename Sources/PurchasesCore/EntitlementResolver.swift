@@ -6,6 +6,15 @@ import UIKit
 public protocol EntitlementServer: Sendable {
     func read() async -> ServerEntitlement?
     func send(_ transactions: [StoreTransaction]) async -> ServerEntitlement?
+    var latest: EntitlementCache? { get }
+    func changes() -> AsyncStream<Void>
+    func forget()
+}
+
+extension EntitlementServer {
+    public var latest: EntitlementCache? { nil }
+    public func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    public func forget() {}
 }
 
 public protocol EntitlementStore: Sendable {
@@ -118,6 +127,7 @@ public final class EntitlementResolver: @unchecked Sendable {
 
     public func start(foregrounds: AsyncStream<Void> = EntitlementResolver.foregroundNotifications()) {
         let updates = purchasing.transactionUpdates()
+        let changes = server.changes()
         let tasks = [
             Task { [weak self] in
                 _ = await self?.foreground()
@@ -132,6 +142,12 @@ public final class EntitlementResolver: @unchecked Sendable {
                 for await _ in foregrounds {
                     guard let self else { return }
                     _ = await self.foreground()
+                }
+            },
+            Task { [weak self] in
+                for await _ in changes {
+                    guard let self else { return }
+                    await self.adoptChange()
                 }
             },
         ]
@@ -208,6 +224,7 @@ public final class EntitlementResolver: @unchecked Sendable {
             self.store.cache = nil
             self.store.unsent = []
             self.store.sentKey = nil
+            self.server.forget()
         }
     }
 
@@ -267,23 +284,31 @@ public final class EntitlementResolver: @unchecked Sendable {
             return false
         }
         store.unsent = []
-        store.cache = EntitlementCache(entitlement: answer, readAt: now())
+        store.cache = server.latest ?? EntitlementCache(entitlement: answer, readAt: now())
         return true
     }
 
-    private func resolve(force: Bool, flush: Bool) async -> Entitlement {
+    private func adoptChange() async {
+        await turn.run {
+            guard let latest = self.server.latest, latest != self.store.cache else { return }
+            _ = await self.resolve(force: false, flush: false, readsServer: false)
+        }
+    }
+
+    private func resolve(force: Bool, flush: Bool, readsServer: Bool = true) async -> Entitlement {
         if flush, !store.unsent.isEmpty { _ = await send([]) }
         let override = overriding?.entitlementOverride()
         let storeOnly = await purchasing.storeEntitlement()
         lock.withLock { lastStoreAnswer = storeOnly }
+        if let latest = server.latest, latest != store.cache { store.cache = latest }
         let cache = store.cache
         let at = now()
-        let needsServer = override == nil && (force || cache.map { at.timeIntervalSince($0.readAt) > EntitlementRules.cacheFreshFor } ?? true)
+        let needsServer = readsServer && override == nil && (force || cache.map { at.timeIntervalSince($0.readAt) > EntitlementRules.cacheFreshFor } ?? true)
         let fetched = needsServer ? await server.read() : nil
         let products = catalog()
         let resolution = EntitlementRules.resolve(now: at, override: override, overrideReadable: override != nil, cache: cache, server: fetched,
                                                   store: storeOnly, plan: { products.plan(productID: $0, basePlan: $1) }, forceRead: force)
-        if resolution.writesCache, let fetched { store.cache = EntitlementCache(entitlement: fetched, readAt: at) }
+        if resolution.writesCache, let fetched { store.cache = server.latest ?? EntitlementCache(entitlement: fetched, readAt: at) }
         publish(resolution.answer)
         return resolution.answer
     }

@@ -65,12 +65,14 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   the placements after a declined paywall. Placements the person opens are not held back, but a full screen, sheet,
   modal or paywall they show sets the time `min_minutes_between` counts from; the offer after a declined paywall
   counts from the popup before that paywall
-- **Signed sets.** With `publicKeys:` (Ed25519, two at most), a set whose `signature` does not match is
+- **Signed sets.** The set is checked with the `signingKeys` of the `CampaignSetFetching` (Ed25519, two at
+  most; the connector returns the ones given to `AppGrowStack`). A set whose `signature` does not match is
   not used and `campaign_rejected(_set, bad_signature)` is recorded
-- **Fails closed.** A launch waits for its first fetch before deciding; offline, the set on hand is
-  used within `cache_hours` (72 by default), then nothing is shown. An unreadable set keeps the
-  previous one. An unknown placement, action, fact, operator, target or a wrong type skips that
-  campaign and is reported once as `campaign_rejected`
+- **Fails closed.** The set on hand decides at once while the next one is fetched, and offline it is
+  used within `cache_hours` (72 by default). Without a usable set, a placement waits up to one
+  second for the first fetch of the launch and then shows nothing; an event waits for that fetch to
+  end. An unreadable set keeps the previous one. An unknown placement, action, fact, operator,
+  target or a wrong type skips that campaign and is reported once as `campaign_rejected`
 - **Measurement goes through your analytics.** The SDK hands `campaign_*`, `app_updated` and
   `link_opened` to a closure and never sends anything itself
 - **Works on its own.** `BundledCampaignSetFetcher` reads a set JSON shipped in the app bundle. Any

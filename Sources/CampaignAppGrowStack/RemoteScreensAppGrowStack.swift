@@ -1,10 +1,8 @@
 import AppGrowStackCore
 import CampaignCore
+import ConfigAppGrowStack
 import Foundation
 import PurchasesAppGrowStack
-#if canImport(StoreKit)
-import StoreKit
-#endif
 #if canImport(WebKit)
 import CampaignWebKit
 #endif
@@ -37,30 +35,24 @@ public struct AppGrowStackScreenBundleFailure: Error, Sendable, Hashable {
 
 extension AppGrowStack {
     public var startEvent: RemoteScreenEvent {
-        RemoteScreenEvent(name: "sdk_start", props: ScreenObject([("sdk", .string("appgrowstack")), ("ms", .int(startMs))]))
+        RemoteScreenEvent(name: "sdk_start", props: ["sdk": .string("appgrowstack"), "ms": .int(startMs)])
+    }
+
+    static func misconfiguredEvent(_ reason: AppGrowStackMisconfiguration) -> RemoteScreenEvent {
+        RemoteScreenEvent(name: "sdk_misconfigured", props: ["sdk": .string("appgrowstack"), "reason": .string(reason.rawValue)])
     }
 
     public func screenBundles(store: any RemoteScreenBundleStore = FileRemoteScreenBundleStore()) -> RemoteScreenBundles {
         RemoteScreenBundles(fetcher: AppGrowStackScreenBundleFetcher(stack: self), store: store)
     }
 
-    public func campaignPricing(assignment: AppGrowStackAssignment?,
-                                storefront: @escaping @Sendable () async -> String? = { await AppGrowStack.storefrontCountry() })
-        -> CampaignPricing {
+    public var campaignPricing: CampaignPricing {
         CampaignPricing(
             personTier: { [self] in priceTier },
-            assignmentSource: assignment?.source,
+            assignmentSource: { [self] in priceTier == nil ? nil : await assignment()?.source },
             storefront: storefront,
-            refresh: { [self] country in await refreshSegments(assignment: assignment, storefront: country) },
+            refresh: { [self] _ in await me.refresh() },
             exposed: { [self] _ in exposePriceTier() })
-    }
-
-    public static func storefrontCountry() async -> String? {
-        #if canImport(StoreKit)
-        await Storefront.current?.countryCode
-        #else
-        nil
-        #endif
     }
 }
 
@@ -72,18 +64,16 @@ extension AppGrowStack {
                                  paywallCount: (@MainActor () -> Int)? = nil,
                                  record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> RemoteScreenHost {
         record(startEvent)
+        if let misconfiguration { record(Self.misconfiguredEvent(misconfiguration)) }
         return RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchases?.purchasing, entitlements: purchases?.entitlements,
                                 actions: actions, urlHosts: urlHosts,
                                 paywallCount: paywallCount, record: record)
     }
 
     @MainActor
-    public func campaignRuntime(campaigns: CampaignEngine, host: RemoteScreenHost, assignment: AppGrowStackAssignment?,
-                                facts: CampaignFacts = CampaignFacts(),
-                                storefront: @escaping @Sendable () async -> String? = { await AppGrowStack.storefrontCountry() })
+    public func campaignRuntime(campaigns: CampaignEngine, host: RemoteScreenHost, facts: CampaignFacts = CampaignFacts())
         -> CampaignRuntime {
-        let runtime = CampaignRuntime(engine: campaigns, screens: host, facts: facts,
-                                      pricing: campaignPricing(assignment: assignment, storefront: storefront))
+        let runtime = CampaignRuntime(engine: campaigns, screens: host, facts: facts, pricing: campaignPricing)
         onPreview { [weak runtime] link in
             let preview = CampaignPreview(link.campaigns.map { CampaignPreview.Entry(campaign: $0.campaign, screen: $0.screen) })
             Task { @MainActor in runtime?.preview(preview) }

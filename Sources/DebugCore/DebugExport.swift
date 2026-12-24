@@ -1,5 +1,6 @@
 import AppEnvironment
 import Foundation
+import RulesCore
 
 public struct DebugExportEntitlement: Sendable, Hashable {
     public struct Grant: Sendable, Hashable {
@@ -100,13 +101,13 @@ public struct DebugExport: Sendable, Hashable {
     public var overrides: DebugOverrides
     public var readsOverrides: Bool
     public var offers: [DebugOfferWindow]
-    public var traces: [DebugJSON]
+    public var traces: [JSONValue]
     public var events: [DebugLoggedEvent]
 
     public init(exportedAt: Date, sdk: String, environment: AppEnvironment, appVersion: String, build: String, installID: String,
                 personID: String?, device: String?, marks: [String], segments: [String], priceTier: String?,
                 entitlement: DebugExportEntitlement, set: DebugExportSet?, overrides: DebugOverrides, readsOverrides: Bool,
-                offers: [DebugOfferWindow], traces: [DebugJSON], events: [DebugLoggedEvent]) {
+                offers: [DebugOfferWindow], traces: [JSONValue], events: [DebugLoggedEvent]) {
         self.exportedAt = exportedAt
         self.sdk = sdk
         self.environment = environment
@@ -127,15 +128,15 @@ public struct DebugExport: Sendable, Hashable {
         self.events = events
     }
 
-    public func json(timeZone: TimeZone = .current) -> DebugJSON {
+    public func json(timeZone: TimeZone = .current) -> JSONValue {
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = timeZone
         formatter.formatOptions = [.withInternetDateTime]
-        func time(_ date: Date?) -> DebugJSON { date.map { .string(formatter.string(from: $0)) } ?? .null }
-        let grant: DebugJSON = entitlement.grant.map {
+        func time(_ date: Date?) -> JSONValue { date.map { .string(formatter.string(from: $0)) } ?? .null }
+        let grant: JSONValue = entitlement.grant.map {
             .object(["kind": .string($0.kind), "reason": .string($0.reason), "until": time($0.until), "by": .string($0.by)])
         } ?? .null
-        let override: DebugJSON = overrides.entitlement.map {
+        let override: JSONValue = overrides.entitlement.map {
             .object(["kind": .string($0.kind.rawValue), "product_id": .string($0.productID)])
         } ?? .null
         return .object([
@@ -146,13 +147,13 @@ public struct DebugExport: Sendable, Hashable {
                 "app_version": .string(appVersion), "build": .string(build),
             ]),
             "ids": .object(["install_id": .string(installID), "person_id": .string(personID), "device": .string(device)]),
-            "marks": .array(marks.filter(DebugVisibility.marks.contains).sorted().map(DebugJSON.string)),
-            "segments": .array(Array(segments.sorted().prefix(100)).map(DebugJSON.string)),
+            "marks": .array(marks.filter(DebugVisibility.marks.contains).sorted().map(JSONValue.string)),
+            "segments": .array(Array(segments.sorted().prefix(100)).map(JSONValue.string)),
             "price_tier": .string(priceTier),
             "entitlement": .object([
                 "is_premium": .bool(entitlement.isPremium), "state": .string(entitlement.state), "source": .string(entitlement.source),
                 "product_id": .string(entitlement.productID), "plan": .string(entitlement.plan), "expires_at": time(entitlement.expiresAt),
-                "will_renew": entitlement.willRenew.map(DebugJSON.bool) ?? .null, "checked_at": time(entitlement.checkedAt), "grant": grant,
+                "will_renew": entitlement.willRenew.map(JSONValue.bool) ?? .null, "checked_at": time(entitlement.checkedAt), "grant": grant,
             ]),
             "set": set.map {
                 .object(["version": .int($0.version), "source": .string($0.source.rawValue), "fetched_at": time($0.fetchedAt),
@@ -160,7 +161,7 @@ public struct DebugExport: Sendable, Hashable {
             } ?? .null,
             "overrides": .object([
                 "read": .bool(readsOverrides), "entitlement": override, "purchase_simulation": .bool(overrides.purchaseSimulation),
-                "clock_offset_s": .int(overrides.clockOffset), "experiments": .object(overrides.experiments.mapValues(DebugJSON.string)),
+                "clock_offset_s": .int(overrides.clockOffset), "experiments": .object(overrides.experiments.mapValues(JSONValue.string)),
                 "source": overrides.source.map { .string($0.name) } ?? .null,
             ]),
             "offers": .array(offers.prefix(10).map {
@@ -174,6 +175,6 @@ public struct DebugExport: Sendable, Hashable {
     }
 
     public func text(timeZone: TimeZone = .current) -> String {
-        json(timeZone: timeZone).text
+        json(timeZone: timeZone).prettyText
     }
 }

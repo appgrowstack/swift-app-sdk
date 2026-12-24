@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public enum CampaignValue: Sendable, Hashable, Codable, CustomStringConvertible {
     case string(String)
@@ -33,28 +34,25 @@ public enum CampaignValue: Sendable, Hashable, Codable, CustomStringConvertible 
         }
     }
 
-    var number: Double? {
+    var json: JSONValue {
         switch self {
-        case .int(let value): Double(value)
-        case .double(let value): value
+        case .string(let value): .string(value)
+        case .int(let value): .int(value)
+        case .double(let value): .double(value)
+        case .bool(let value): .bool(value)
+        }
+    }
+}
+
+extension JSONValue {
+    var scalar: CampaignValue? {
+        switch self {
+        case .bool(let value): .bool(value)
+        case .int(let value): .int(value)
+        case .double(let value): .double(value)
+        case .string(let value): .string(value)
         default: nil
         }
-    }
-
-    var kind: Kind {
-        switch self {
-        case .string: .string
-        case .int, .double: .number
-        case .bool: .bool
-        }
-    }
-
-    enum Kind { case string, number, bool }
-
-    func equals(_ other: CampaignValue) -> Bool? {
-        guard kind == other.kind else { return nil }
-        if let lhs = number, let rhs = other.number { return lhs == rhs }
-        return self == other
     }
 }
 

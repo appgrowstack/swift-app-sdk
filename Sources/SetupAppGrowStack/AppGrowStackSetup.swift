@@ -3,8 +3,10 @@ import AppEnvironment
 import AppGrowStackCore
 import AppLinks
 import CampaignCore
+import ConfigAppGrowStack
 import Foundation
 import LinksAppGrowStack
+import RulesCore
 import SessionsAppGrowStack
 import SessionsCore
 #if canImport(UIKit)
@@ -27,10 +29,11 @@ public final class AppGrowStackSetup {
     #endif
 
     public convenience init(installID: String, uid: @escaping @MainActor () -> String?,
-                            publicKey: String? = AppGrowStack.publicKey(), server: AppGrowStackServer = .production,
+                            publicKey: String? = AppGrowStack.publicKey(), signingKeys: [SigningKey], server: AppGrowStackServer = .production,
                             environment: AppEnvironment = .current, noCaptureScreens: Set<String> = []) {
         let stack = publicKey.map {
-            AppGrowStack(publicKey: $0, server: server, installID: installID, app: AppGrowStackApp.current(environment: environment))
+            AppGrowStack(publicKey: $0, signingKeys: signingKeys, server: server, installID: installID, assignment: { await .resolve(installID: installID) },
+                         app: AppGrowStackApp.current(environment: environment))
         }
         let sink: any SessionSink = stack?.sessionSink() ?? FileSessionSink()
         let sessions = AppSessions(sink: sink, deviceInfo: Self.deviceInfo(environment: environment, uid: uid, installID: installID))

@@ -40,6 +40,7 @@ public struct ConfigAssignment: Sendable, Hashable {
             group.cancelAll()
             return first
         }
+        if let kept = kept(in: store) { return kept }
         guard let id = read, !id.isEmpty else {
             store.pinnedInstallID = installID
             return .install(installID)

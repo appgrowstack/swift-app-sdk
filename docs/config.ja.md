@@ -31,7 +31,6 @@ let config = RemoteConfigValues(
     facts: ["is_premium": .bool(isPremium)],
     assignment: await ConfigAssignment.resolve(installID: installID),   // appTransactionID, else the install id
     segments: savedSegments,                         // the person's segments, saved before this launch
-    publicKeys: [ConfigSigningKey(id: "k1", base64: signingKey)!],   // checks the set's signature
     record: { event in analytics.track(event.name, event.parameters) }
 )
 RemoteConfigValues.current = config
@@ -98,6 +97,7 @@ PaywallView()
 | `ConfigStorage`・`ConfigAssignmentStore` | 起動をまたいで持つ物。最後の組とETag、割り当てのid |
 | `ConfigContext` | 規則が読む端末の値。アプリの値は`RemoteConfigValues(facts:)`で足す |
 | `ConfigEvent`・`ConfigRead`・`ConfigValueSource` | SDKがアプリの計測に渡す物（`experiment_exposed`・`config_rejected`）と、値の出どころ |
+| `RulesCore` | 設定とキャンペーンが使う共通のJSONの値・署名の確認・条件・バージョンの比較。取った組は取得元の`signingKeys`で確認する |
 | `ExperimentCore` | 設定とキャンペーンが使う共通のハッシュ・レイヤーの区画・案・holdout |
 | `ConfigSwiftUI` | `Text(param:default:)`・`Color(param:default:)`・`.exposesParam(_:)` |
 | `ConfigTesting` | `FakeConfigSetSource`・`MemoryConfigStorage`・`MemoryConfigAssignmentStore`・`RecordingConfigSink` |

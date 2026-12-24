@@ -15,8 +15,11 @@ The order: a DEBUG build is `debug_build`, the simulator is `simulator`. Otherwi
 ```swift
 import AppEnvironment
 import AppGrowStackCore
+import ConfigAppGrowStack
+import RulesCore
 
-let stack = AppGrowStack(publicKey: "pk_…", server: .production, installID: installID, app: .current())
+let stack = AppGrowStack(publicKey: "pk_…", signingKeys: [SigningKey(id: "k1", base64: "…")!], server: .production,
+                         installID: installID, assignment: { await .resolve(installID: installID) }, app: .current())
 
 Task { await AppEnvironment.refresh() }
 ```

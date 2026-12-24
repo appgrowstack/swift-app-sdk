@@ -1,4 +1,5 @@
 import AppEnvironment
+import RulesCore
 #if canImport(UIKit)
 import Foundation
 import MetricKit
@@ -434,7 +435,7 @@ extension SessionDeviceInfo {
         let locale = Locale.current
         return SessionDeviceInfo(
             installID: installID, uid: uid, platform: .ios,
-            appVersion: SessionRules.appVersion(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
+            appVersion: AppVersion.normalized(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
             build: SessionRules.build(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String),
             environment: environment,
             lang: SessionRules.lang(code: locale.language.languageCode?.identifier, script: locale.language.script?.identifier),

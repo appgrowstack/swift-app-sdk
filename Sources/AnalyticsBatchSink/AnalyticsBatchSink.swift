@@ -1,5 +1,6 @@
 import AnalyticsCore
 import Foundation
+import RulesCore
 import os
 
 public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
@@ -87,8 +88,8 @@ public final class AnalyticsBatchSink: AnalyticsClient, Sendable {
         }
     }
 
-    static func props(of event: any AnalyticsEvent, adding extra: [String: String]) -> [String: WireValue] {
-        var props = event.parameters.mapValues(WireValue.init)
+    static func props(of event: any AnalyticsEvent, adding extra: [String: String]) -> [String: JSONValue] {
+        var props = event.parameters.mapValues(JSONValue.init)
         for (key, value) in extra where !value.isEmpty && props[key] == nil {
             props[key] = .string(value)
         }

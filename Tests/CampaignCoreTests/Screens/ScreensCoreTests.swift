@@ -2,6 +2,7 @@ import CampaignCore
 import CampaignTesting
 import Foundation
 import PurchasesCore
+import RulesCore
 import Testing
 
 private let bundleA = Data("<html>a</html>".utf8)
@@ -23,13 +24,13 @@ enum Cases {
         return files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
     }
 
-    static func load(_ folder: String, _ name: String) throws -> ScreenObject {
+    static func load(_ folder: String, _ name: String) throws -> [String: JSONValue] {
         let data = try Data(contentsOf: url(folder).appending(path: "\(name).json"))
-        return try #require(ScreenJSON.parse(data)?.object)
+        return try #require(JSONValue.parse(data)?.object)
     }
 }
 
-private func fact(_ json: ScreenJSON) -> RemoteScreenFact? {
+private func fact(_ json: JSONValue) -> RemoteScreenFact? {
     switch json {
     case .string(let value): .string(value)
     case .int(let value): .int(value)
@@ -39,22 +40,22 @@ private func fact(_ json: ScreenJSON) -> RemoteScreenFact? {
     }
 }
 
-private func setup(_ json: ScreenObject) throws -> RemoteScreenHostSetup {
+private func setup(_ json: [String: JSONValue]) throws -> RemoteScreenHostSetup {
     let plan = try #require(json["plan"]?.object)
     let bounds = plan["inline_height"]?.object
     let height = bounds.flatMap { b in b["min"]?.number.flatMap { lo in b["max"]?.number.map { lo...$0 } } }
     let manifest = try #require(json["manifest"]?.object)
     var actions: [String: [String: RemoteScreenActionArg]] = [:]
-    for (name, action) in manifest["actions"]?.object?.entries ?? [] {
+    for (name, action) in manifest["actions"]?.object ?? [:] {
         var args: [String: RemoteScreenActionArg] = [:]
-        for (arg, value) in action.object?["args"]?.object?.entries ?? [] {
+        for (arg, value) in action.object?["args"]?.object ?? [:] {
             let kind = try #require(value.object?["type"]?.string.flatMap(RemoteScreenActionArg.Kind.init(rawValue:)))
             args[arg] = RemoteScreenActionArg(kind, required: value.object?["required"]?.bool ?? false)
         }
         actions[name] = args
     }
     var facts: [String: RemoteScreenFact] = [:]
-    for (name, value) in json["facts"]?.object?.entries ?? [] { facts[name] = fact(value) }
+    for (name, value) in json["facts"]?.object ?? [:] { facts[name] = fact(value) }
     return RemoteScreenHostSetup(
         plan: RemoteScreenPlan(
             screen: try #require(plan["screen"]?.string), sha256: try #require(plan["sha256"]?.string),
@@ -71,7 +72,7 @@ private func setup(_ json: ScreenObject) throws -> RemoteScreenHostSetup {
         }, offer: RemoteScreenOffer(json: json["offer"]), closable: json["closable"]?.bool)
 }
 
-private func input(_ json: ScreenObject) throws -> RemoteScreenHostInput {
+private func input(_ json: [String: JSONValue]) throws -> RemoteScreenHostInput {
     let at = try #require(json["at_ms"]?.int)
     switch json["kind"]?.string {
     case "message": return .message(atMs: at, try #require(json["message"]?.string))
@@ -79,14 +80,14 @@ private func input(_ json: ScreenObject) throws -> RemoteScreenHostInput {
     case "reset": return .reset(atMs: at)
     case "update":
         var facts: [String: RemoteScreenFact] = [:]
-        for (name, value) in json["facts"]?.object?.entries ?? [] { facts[name] = fact(value) }
+        for (name, value) in json["facts"]?.object ?? [:] { facts[name] = fact(value) }
         return .update(atMs: at, facts: facts, products: json["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [])
     default: return .nativeClose(atMs: at, how: try #require(json["how"]?.string.flatMap(RemoteScreenCloseHow.init(rawValue:))))
     }
 }
 
-private func eventJSON(_ event: RemoteScreenEvent) -> ScreenJSON {
-    .object(ScreenObject([("name", .string(event.name)), ("props", .object(event.props))]))
+private func eventJSON(_ event: RemoteScreenEvent) -> JSONValue {
+    .object(["name": .string(event.name), "props": .object(event.props)])
 }
 
 struct BridgeCaseTests {
@@ -113,12 +114,12 @@ struct BridgeCaseTests {
                 out.effects += settled.effects
                 out.events += settled.events
             }
-            let reply = try out.reply.map { try ScreenJSON(string: $0) } ?? .null
+            let reply = try out.reply.map { try #require(JSONValue.parse($0)) } ?? .null
             let where_ = "\(name) step \(index + 1)"
             #expect(reply.sameValue(as: expect["reply"] ?? .null), "\(where_): reply \(reply.text)")
             #expect((out.push?.json ?? .null).sameValue(as: expect["push"] ?? .null), "\(where_): push")
-            #expect(ScreenJSON.array(out.effects.map(\.json)).sameValue(as: expect["effects"] ?? .null), "\(where_): effects")
-            #expect(ScreenJSON.array(out.events.map(eventJSON)).sameValue(as: expect["events"] ?? .null), "\(where_): events")
+            #expect(JSONValue.array(out.effects.map(\.json)).sameValue(as: expect["effects"] ?? .null), "\(where_): effects")
+            #expect(JSONValue.array(out.events.map(eventJSON)).sameValue(as: expect["events"] ?? .null), "\(where_): events")
             #expect(machine.state.phase.rawValue == expect["phase"]?.string, "\(where_): phase")
         }
     }
@@ -175,7 +176,7 @@ struct SelectCaseTests {
         let json = try Cases.load("screens/select", name)
         let screens = RemoteScreenSpec.screens(json["screens"])
         var stored: [String: String] = [:]
-        for (sha, value) in json["stored"]?.object?.entries ?? [] { stored[sha] = value.string }
+        for (sha, value) in json["stored"]?.object ?? [:] { stored[sha] = value.string }
         let outcome = RemoteScreenSelection.choose(
             show: try #require(json["show"]?.string), screens: screens, platform: try #require(json["platform"]?.string),
             hostVersion: try #require(json["host_version"]?.string)) { sha in
@@ -184,7 +185,7 @@ struct SelectCaseTests {
             }
         let expect = try #require(json["expect"]?.object)
         #expect((outcome.shown ?? "skip") == expect["shown"]?.string, "\(name)")
-        #expect((outcome.sha256.map(ScreenJSON.string) ?? .null) == expect["sha256"], "\(name)")
+        #expect((outcome.sha256.map(JSONValue.string) ?? .null) == expect["sha256"], "\(name)")
         let failed = expect["failed"]?.array?.compactMap { item -> RemoteScreenSelection.Failed? in
             guard let screen = item.object?["screen"]?.string,
                   let reason = item.object?["reason"]?.string.flatMap(RemoteScreenFailure.init(rawValue:)) else { return nil }
@@ -204,7 +205,7 @@ struct SelectCaseTests {
         let sha = String(repeating: "a", count: 64)
         func spec(_ kind: String, _ presentation: String?) throws -> RemoteScreenSpec {
             let tail = presentation.map { #","presentation":"\#($0)""# } ?? ""
-            return try #require(RemoteScreenSpec(id: "p1", json: ScreenJSON(string: #"{"sha256":"\#(sha)","kind":"\#(kind)"\#(tail)}"#)))
+            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","kind":"\#(kind)"\#(tail)}"#) ?? .null))
         }
         #expect(try spec("paywall", nil).presentation == .full)
         #expect(try spec("paywall", "drawer").presentation == .full)
@@ -296,7 +297,7 @@ struct PricingTests {
 
 private struct Recorded: Equatable {
     let name: String
-    let props: [String: ScreenJSON]
+    let props: [String: JSONValue]
 }
 
 struct PaywallRecordTests {
@@ -304,7 +305,7 @@ struct PaywallRecordTests {
 
     @Test func thePaywallRecordsMatchTheParityFixtureSharedWithKotlin() throws {
         let data = try Data(contentsOf: casesDirectory.deletingLastPathComponent().appending(path: "Parity/paywall-events.json"))
-        let fixture = try #require(ScreenJSON.parse(data)?.object)
+        let fixture = try #require(JSONValue.parse(data)?.object)
         let planJSON = try #require(fixture["plan"]?.object)
         let steps = try #require(fixture["steps"]?.object)
         let screen = try #require(planJSON["screen"]?.string)
@@ -325,12 +326,12 @@ struct PaywallRecordTests {
             + recorder.purchaseResult(annual, result, at: try at("result_s"))
             + recorder.closed(.purchased, at: try at("result_s"))
         let expected = try #require(fixture["events"]?.array).map { event in
-            let props = event.object?["props"]?.object?.entries.map { entry in
-                (entry.key, entry.value == .string("<pw_id>") ? ScreenJSON.string("0000abcd") : entry.value)
+            let props = event.object?["props"]?.object?.map { entry in
+                (entry.key, entry.value == .string("<pw_id>") ? JSONValue.string("0000abcd") : entry.value)
             } ?? []
             return Recorded(name: event.object?["name"]?.string ?? "", props: Dictionary(uniqueKeysWithValues: props))
         }
-        #expect(events.map { Recorded(name: $0.name, props: Dictionary(uniqueKeysWithValues: $0.props.entries.map { ($0.key, $0.value) })) }
+        #expect(events.map { Recorded(name: $0.name, props: $0.props) }
             == expected)
     }
 
@@ -400,7 +401,7 @@ struct IntroOfferTests {
     }
 
     @Test func aBrokenOfferIsDropped() throws {
-        let json = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","has_intro_offer":true,"intro_offer":{"price":"¥5,000","period":"decade"}}"#)
+        let json = try #require(JSONValue.parse(#"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","has_intro_offer":true,"intro_offer":{"price":"¥5,000","period":"decade"}}"#))
         let product = try #require(RemoteScreenProduct(json: json))
         #expect(product.introOffer == nil)
     }
@@ -423,7 +424,7 @@ struct CloseSideTests {
         let sha = String(repeating: "a", count: 64)
         func close(_ text: String?) throws -> RemoteScreenClose? {
             let tail = text.map { #","close":"\#($0)""# } ?? ""
-            return try #require(RemoteScreenSpec(id: "p1", json: ScreenJSON(string: #"{"sha256":"\#(sha)","kind":"paywall"\#(tail)}"#))).close
+            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","kind":"paywall"\#(tail)}"#) ?? .null)).close
         }
         #expect(try close("start") == .start)
         #expect(try close("end") == .end)
@@ -453,7 +454,7 @@ struct PassAndPerDayTests {
         #expect(yearly.json.object?["price_per_day"] == nil)
         #expect(yearly.period.days(pass: nil) == 365)
         #expect(RemoteScreenProduct.Period.lifetime.days(pass: nil) == nil)
-        let broken = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥2,700","period":"pass","pass_length":{"unit":"decade","count":1}}"#)
+        let broken = try #require(JSONValue.parse(#"{"package_id":"a","product_id":"b","price":"¥2,700","period":"pass","pass_length":{"unit":"decade","count":1}}"#))
         #expect(try #require(RemoteScreenProduct(json: broken)).passLength == nil)
     }
 }
@@ -507,7 +508,7 @@ struct CommitmentTests {
     @Test func withoutThePlanThereIsNoCommitmentKey() throws {
         let product = RemoteScreenProduct(packageID: "$rc_annual", productID: "a", price: "¥6,000", period: .year)
         #expect(product.json.object?["commitment"] == nil)
-        let broken = try ScreenJSON(string: #"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","commitment":{"price":"¥500"}}"#)
+        let broken = try #require(JSONValue.parse(#"{"package_id":"a","product_id":"b","price":"¥6,000","period":"year","commitment":{"price":"¥500"}}"#))
         #expect(try #require(RemoteScreenProduct(json: broken)).commitment == nil)
     }
 }

@@ -2,6 +2,7 @@ import ConfigCore
 import ConfigTesting
 import ExperimentCore
 import Foundation
+import RulesCore
 import Testing
 
 private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -41,7 +42,7 @@ struct AssignmentAndSegmentTests {
            {"name":"a","weight":1,"values":{"headline":"a"}},{"name":"b","weight":1,"values":{"headline":"b"}}],
            "starts_at":"2027-01-01T00:00:00Z","ends_at":null}]}
         """#
-        func read(_ person: String, at date: Date) -> ConfigJSON? {
+        func read(_ person: String, at date: Date) -> JSONValue? {
             ConfigSession(set: Data(json.utf8), facts: [:], person: person, assignment: ConfigAssignment(id: person, source: .appTransaction),
                           internalDevice: false, segments: [], now: date).read("headline", as: .string, fallback: .null).value
         }
@@ -75,6 +76,16 @@ struct AssignmentAndSegmentTests {
         #expect(session(json, segments: ["power_free"]).read("badge", as: .string, fallback: .string("x")).value == .string("none"))
         let bad = session(#"{"schema_version":1,"project":"p","version":1,"flags":{"x":{"type":"bool","default":false,"rules":[{"when":{"segment":"a","not":"yes"},"value":true}]}}}"#)
         #expect(bad.read("x", as: .bool, fallback: .bool(true)).source == .fallback)
+    }
+
+    @Test func theIdPinnedByAnotherResolveInTheMeantimeIsUsed() async {
+        let store = MemoryConfigAssignmentStore()
+        let late = await ConfigAssignment.resolve(installID: "i1", store: store, appTransactionID: {
+            store.pinnedInstallID = "i1"
+            return "txn-1"
+        })
+        #expect(late == .install("i1"))
+        #expect(store.appTransactionID == nil)
     }
 
     @Test func anInstallThatCouldNotReadTheAppStoreKeepsTheInstallID() async {

@@ -1,6 +1,7 @@
 import AppEnvironment
 @testable import AppGrowStackCore
 import Foundation
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -27,12 +28,35 @@ func stack(
     http: FakeHTTP = FakeHTTP(),
     now: Date = Date(timeIntervalSince1970: 1_800_000_000)
 ) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: server, installID: installID,
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: server, installID: installID, assignment: { nil }, storefront: { nil },
                  firstSeenAt: firstSeenAt, app: app, storage: storage, deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"),
-                 http: http, now: { now })
+                 http: http, meStore: MemoryAppGrowStackMeStore(), now: { now })
 }
 
 struct AppGrowStackTests {
+    @Test func theStackKeepsAtMostTwoSigningKeys() {
+        let keys = (1...3).map { SigningKey(id: "k\($0)", publicKey: Data(count: 32)) }
+        let s = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: keys, installID: "i1", assignment: { nil }, storefront: { nil }, app: app,
+                             storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP())
+        #expect(s.signingKeys == Array(keys.prefix(2)))
+        #expect(s.misconfiguration == nil)
+    }
+
+    @Test func onlyTheProductionServerNeedsSigningKeys() {
+        #expect(AppGrowStack.misconfiguration(server: .production, signingKeys: []) == .signingKeysMissing)
+        #expect(AppGrowStack.misconfiguration(server: .staging, signingKeys: []) == nil)
+    }
+
+    #if os(macOS) && DEBUG
+    @Test func aDebugBuildStopsWithoutSigningKeysOnTheProductionServer() async {
+        await #expect(processExitsWith: .failure) {
+            _ = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [], installID: "i1", assignment: { nil }, storefront: { nil },
+                             app: AppGrowStackApp(version: "1.0", build: "1", environment: AppEnvironment(reason: .simulator), lang: "ja"),
+                             storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"))
+        }
+    }
+    #endif
+
     @Test func installIDIsLowercasedAndIsThePerson() {
         let s = stack()
         #expect(s.installID == "a1b2c3d4-0000-4000-8000-00000000000f")

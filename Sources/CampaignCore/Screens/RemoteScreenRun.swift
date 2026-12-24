@@ -1,5 +1,6 @@
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public protocol RemoteScreenClock: Sendable {
     func nowMs() -> Int
@@ -35,11 +36,11 @@ public struct RemoteScreenTimings: Sendable, Hashable {
         self.registeredAtMs = registeredAtMs
     }
 
-    private func since(_ at: Int?) -> ScreenJSON {
+    private func since(_ at: Int?) -> JSONValue {
         at.map { .int(max(0, $0 - registeredAtMs)) } ?? .null
     }
 
-    public var props: [(String, ScreenJSON)] {
+    public var props: [(String, JSONValue)] {
         [("prepare_ms", since(preparedAtMs)), ("webview_ms", since(webViewAtMs)), ("page_ms", since(pageAtMs)),
          ("bridge_ms", since(bridgeAtMs)), ("ready_ms", since(readyAtMs)), ("warm", .bool(warm)),
          ("prepared", .bool(prepared))]
@@ -238,7 +239,11 @@ public final class RemoteScreenRun {
         self.request = request
         machine.retarget(RemoteScreenPlan(request))
         machine.restep(request.paywall?.step)
-        paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
+        if held == nil, phase == .shown {
+            paywall.retarget(machine.setup.plan)
+        } else {
+            paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
+        }
     }
 
     public func reset() {
@@ -286,6 +291,14 @@ public final class RemoteScreenRun {
         handle(machine.step(.nativeClose(atMs: now, how: how)))
     }
 
+    public func endStep() -> CampaignPaywallClose? {
+        let notify = onStepEnd
+        onStepEnd = nil
+        nativeClose(.action)
+        onStepEnd = notify
+        return paywallClose
+    }
+
     public func reveal(registeredAtMs: Int) {
         guard let events = held else { return }
         held = nil
@@ -304,7 +317,7 @@ public final class RemoteScreenRun {
         var props = event.props
         props["placement"] = .string(plan.placement)
         props["campaign"] = .string(plan.campaign)
-        props["price_tier"] = plan.priceTier.map(ScreenJSON.string) ?? .null
+        props["price_tier"] = plan.priceTier.map(JSONValue.string) ?? .null
         props["set_version"] = .int(plan.setVersion)
         return RemoteScreenEvent(name: event.name, props: props)
     }
@@ -437,6 +450,7 @@ public final class RemoteScreenOpener {
     public let clock: any RemoteScreenClock
     private let paywallCount: @MainActor () -> Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
+    private var lastRead: [OfferingID: [PurchasePackage]] = [:]
 
     public init(bundles: RemoteScreenBundles, purchasing: (any StorePurchasing)?, entitlements: EntitlementResolver? = nil,
                 actions: [RemoteScreenAppAction] = [],
@@ -459,18 +473,21 @@ public final class RemoteScreenOpener {
 
     public func packages(for request: RemoteScreenRequest) async -> [PurchasePackage] {
         guard !request.screen.kind.isInline, let purchasing else { return [] }
-        return (try? await purchasing.offering(OfferingID(rawValue: request.offering ?? "default")).packages) ?? []
+        let id = OfferingID(rawValue: request.offering ?? "default")
+        guard let read = try? await purchasing.offering(id).packages, !read.isEmpty else { return lastRead[id] ?? [] }
+        lastRead[id] = read
+        return read
     }
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
-                     surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
+                     surface makeSurface: (RemoteScreenRequest, Data, JSONValue) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         await open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits, recordsFailures: false,
                    surface: makeSurface)
     }
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
                      recordsFailures: Bool, fetchesMissing: Bool = false,
-                     surface makeSurface: (RemoteScreenRequest, Data, ScreenJSON) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
+                     surface makeSurface: (RemoteScreenRequest, Data, JSONValue) -> any RemoteScreenSurface) async -> RemoteScreenRun? {
         let registered = registeredAtMs ?? clock.nowMs()
         var held: [RemoteScreenEvent]? = holding ? [] : nil
         let note = { (event: RemoteScreenEvent) in

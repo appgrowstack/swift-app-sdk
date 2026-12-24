@@ -1,18 +1,19 @@
 import ExperimentCore
 import Foundation
+import RulesCore
 
 struct ConfigExperiment: Sendable {
     struct Variant: Sendable {
         let name: String
         let weight: Int
-        let values: [String: ConfigJSON]
+        let values: [String: JSONValue]
     }
 
     let id: String
     let layer: String
     let buckets: ExperimentBuckets
-    let when: ConfigCondition?
-    let appVersion: [String: ConfigVersionRange]?
+    let when: RuleCondition?
+    let appVersion: [String: AppVersionRange]?
     let variants: [Variant]
     let startsAt: Date
     let endsAt: Date?
@@ -25,9 +26,9 @@ struct ConfigExperiment: Sendable {
         variants.contains { $0.values[key] != nil }
     }
 
-    func applies(at now: Date, facts: [String: ConfigJSON], segments: Set<String>) -> Bool {
-        now >= startsAt && (endsAt.map { now < $0 } ?? true) && ConfigVersionRange.fits(appVersion, facts: facts)
-            && (when?.evaluate(facts, segments: segments) ?? true)
+    func applies(at now: Date, facts: [String: JSONValue], segments: Set<String>) -> Bool {
+        now >= startsAt && (endsAt.map { now < $0 } ?? true)
+            && ConfigRule.holds(when: when, appVersion: appVersion, facts: facts, segments: segments)
     }
 
     private static let keys: Set<String> = ["id", "layer", "buckets", "when", "app_version", "variants", "starts_at", "ends_at", "price_test", "rotation"]
@@ -35,7 +36,7 @@ struct ConfigExperiment: Sendable {
     private static var name: Regex<Substring> { /^[a-z0-9_]{1,40}$/ }
     private static var experimentID: Regex<Substring> { /^[a-z0-9-]{3,40}$/ }
 
-    init(_ json: ConfigJSON) throws {
+    init(_ json: JSONValue) throws {
         guard let object = json.object, object.keys.allSatisfy(Self.keys.contains),
               let id = object["id"]?.string, id.wholeMatch(of: Self.experimentID) != nil,
               let layer = object["layer"]?.string, ExperimentLayer.isName(layer),
@@ -76,17 +77,11 @@ struct ConfigExperiment: Sendable {
             guard let period = raw.string.flatMap(ExperimentRotation.Period.init(rawValue:)) else { throw ConfigFlag.Invalid() }
             rotation = ExperimentRotation(period: period, startsAt: startsAt)
         }
-        let when: ConfigCondition?
-        do {
-            when = try object["when"].map { try ConfigCondition.parse($0) }
-        } catch {
-            throw ConfigFlag.Invalid()
-        }
         self.id = id
         self.layer = layer
         self.buckets = buckets
-        self.when = when
-        self.appVersion = try ConfigFlag.appVersion(object)
+        self.when = try ConfigRule.when(object)
+        self.appVersion = try ConfigRule.appVersion(object)
         self.variants = variants
         self.startsAt = startsAt
         self.endsAt = endsAt

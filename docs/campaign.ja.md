@@ -21,8 +21,8 @@
 - **出来事の後の画面。** `placements` が `["on_event"]` の型 `screen` のキャンペーンは `triggers` を持ち、`review_ask`・`survey` と一緒に出来事の判定で組の順に見ます。1つの出来事で出すのは1件だけです。きっかけは数え（`"count": { "within_days": 7, "eq": 3 }`。今の出来事を入れた数）と待ち（`delay_seconds`。30まで）を持てます。対象は `event_count` と `days_since_event` を読めます。エンジンは出来事と `where` ごとの数を端末に90日分持ちます。端末でまだ分からない数は `count_not_ready` で飛ばし、キャンペーンごとに1回だけ記録します。待つ間に `screen_viewed` の画面が変わるか裏に回ったら `moved_on` で出しません。選んだ画面は `presentScreen` に渡します（`CampaignRuntime` が入れます）
 - **訪問。** エンジンは起動の時と、30分以上裏にあった後に前に戻った時に `session_started`（`cold`・`session_number`・`minutes_since_last`）を送ります。iOSではアプリの出入りを自分で見ます。ほかでは `enteredBackground()` と `enteredForeground()` を呼びます。きっかけに `session_started` を書けます。新しい訪問では `max_per_session` を0から数えます
 - **製品の決まり。** 組の `policy` は `max_per_session`・`max_per_day`・`min_minutes_between`（既定10。`CampaignHistory.lastPopupAt` から数えます）を持ちます。止めるのはSDKが開く物（出来事の判定のキャンペーンと、断ったペイウォールの後のプレースメント）だけです。本人が開くプレースメントは止めませんが、全画面・シート・真ん中の1枚・ペイウォールを出した時刻は `min_minutes_between` の数え始めにします。断ったペイウォールの後の申し出は、そのペイウォールの前に出した物から数えます
-- **署名した組。** `publicKeys:`（Ed25519、2つまで）を渡すと、`signature` が合わない組は使わず、`campaign_rejected(_set, bad_signature)` を記録します
-- **出さない側に倒れる。** 起動の直後は最初の取得を待ってから判定します。通信できないときは手元の組を `cache_hours`（既定は72時間）まで使い、その後は何も出しません。読めない組が届いたら前の組を使います。知らないプレースメント・動き・値・演算子・紹介先や型のずれは、そのキャンペーンだけを飛ばし、`campaign_rejected` を1回だけ記録します
+- **署名した組。** 組は`CampaignSetFetching`の`signingKeys`（Ed25519、2つまで。コネクタは`AppGrowStack`に渡した物を返す）で確認します。`signature` が合わない組は使わず、`campaign_rejected(_set, bad_signature)` を記録します
+- **出さない側に倒れる。** 手元に組があれば、次の組を取得する間もすぐに判定します。通信できないときも手元の組を `cache_hours`（既定は72時間）まで使います。使える組が無いとき、出す場所は起動の最初の取得を1秒まで待ち、間に合わなければ何も出しません。イベントは最初の取得が終わってから判定します。読めない組が届いたら前の組を使います。知らないプレースメント・動き・値・演算子・紹介先や型のずれは、そのキャンペーンだけを飛ばし、`campaign_rejected` を1回だけ記録します
 - **計測はアプリの計測へ。** `campaign_*`・`app_updated`・`link_opened` をクロージャに渡すだけで、SDKは何も送りません
 - **単体で動く。** `BundledCampaignSetFetcher` はアプリのバンドルに同梱した組のJSONを読みます。ほかから取るときは、`CampaignSetFetching` を満たす別の物に差し替えます
 - **外部の依存なし。** Foundation・Observation・CryptoKitだけ。SwiftUIは `CampaignSwiftUI`、WebKitは `CampaignWebKit` の中だけです

@@ -1,6 +1,7 @@
 import ExperimentCore
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public enum CampaignRejectReason: String, Sendable, Hashable, Codable, CaseIterable {
     case parseError = "parse_error"
@@ -36,12 +37,12 @@ public struct Campaign: Sendable, Equatable {
     public let placement: String
     public let status: String
     let platforms: [String]
-    let appVersion: [String: ResolvedVersionRange]?
+    let appVersion: [String: AppVersionRange]?
     let channels: [String]
     let startsAt: Date?
     let endsAt: Date?
     let triggers: [CampaignTrigger]
-    let audience: CampaignCondition?
+    let audience: RuleCondition?
     let limits: CampaignLimits
     let layer: String
     let holdout: ExperimentBuckets?
@@ -50,7 +51,7 @@ public struct Campaign: Sendable, Equatable {
     let onTap: CampaignTap
     public let placements: [String]
     let screen: CampaignScreenRef?
-    var signalWhere: CampaignCondition? = nil
+    var signalWhere: RuleCondition? = nil
     public internal(set) var paywall: CampaignPaywall? = nil
     public internal(set) var flow: ScreenFlow? = nil
 }
@@ -144,7 +145,7 @@ public struct CampaignPriceTier: Sendable, Equatable, Hashable {
 struct CampaignTrigger: Sendable, Equatable {
     let id: String
     let event: String
-    let condition: CampaignCondition?
+    let condition: RuleCondition?
     let waitSeconds: Int
     var whereJSON: JSONValue = .null
     var count: CampaignTriggerCount? = nil
@@ -178,7 +179,7 @@ struct CampaignLimits: Sendable, Equatable {
 
 struct CampaignLaunchEvent: Sendable, Equatable {
     let event: String
-    let condition: CampaignCondition?
+    let condition: RuleCondition?
 }
 
 enum CampaignTap: Sendable, Equatable {
@@ -252,7 +253,7 @@ public struct CampaignLegal: Sendable, Hashable {
 }
 
 public struct CampaignRelease: Sendable, Equatable {
-    public let version: CampaignVersion
+    public let version: AppVersion
     public let releasedAt: Date
     public let halted: Bool
 }

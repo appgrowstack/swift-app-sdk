@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public struct PreviewCatalog: Sendable, Hashable, Codable {
     public var org: String
@@ -170,10 +171,10 @@ public struct PreviewScreen: Sendable, Hashable, Codable {
     public var screen: String
     public var bundle: PreviewBundle
     public var pattern: String?
-    public var fixture: PreviewJSON?
+    public var fixture: JSONValue?
     public var stages: [PreviewStageName]
 
-    public init(screen: String, bundle: PreviewBundle, pattern: String? = nil, fixture: PreviewJSON? = nil, stages: [PreviewStageName]) {
+    public init(screen: String, bundle: PreviewBundle, pattern: String? = nil, fixture: JSONValue? = nil, stages: [PreviewStageName]) {
         self.screen = screen
         self.bundle = bundle
         self.pattern = pattern
@@ -208,11 +209,11 @@ public struct PreviewNotice: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var kind: String
     public var importance: String
-    public var text: [String: PreviewJSON]
-    public var image: PreviewJSON?
-    public var link: PreviewJSON?
+    public var text: [String: JSONValue]
+    public var image: JSONValue?
+    public var link: JSONValue?
 
-    public init(id: String, kind: String, importance: String, text: [String: PreviewJSON], image: PreviewJSON? = nil, link: PreviewJSON? = nil) {
+    public init(id: String, kind: String, importance: String, text: [String: JSONValue], image: JSONValue? = nil, link: JSONValue? = nil) {
         self.id = id
         self.kind = kind
         self.importance = importance
@@ -225,7 +226,7 @@ public struct PreviewNotice: Sendable, Hashable, Codable, Identifiable {
 public struct PreviewPattern: Sendable, Hashable, Codable, Identifiable {
     public struct Example: Sendable, Hashable, Codable, Identifiable {
         public var id: String
-        public var fixture: PreviewJSON
+        public var fixture: JSONValue
     }
 
     public var pattern: String

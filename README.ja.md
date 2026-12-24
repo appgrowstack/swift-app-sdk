@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.29.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.30.0")
 ```
 
 ```swift
@@ -25,7 +25,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 |---|---|---|
 | 計測 | `AnalyticsCore`・`AnalyticsSwiftUI`・`AnalyticsBatchSink`・`AnalyticsTesting` | [docs/analytics.ja.md](docs/analytics.ja.md) |
 | キャンペーン | `CampaignCore`・`CampaignSwiftUI`・`CampaignTesting` | [docs/campaign.ja.md](docs/campaign.ja.md) |
-| リモートの設定と実験 | `ConfigCore`・`ConfigSwiftUI`・`ExperimentCore`・`ConfigTesting` | [docs/config.ja.md](docs/config.ja.md) |
+| リモートの設定と実験 | `ConfigCore`・`ConfigSwiftUI`・`RulesCore`・`ExperimentCore`・`ConfigTesting` | [docs/config.ja.md](docs/config.ja.md) |
 | リモートの画面とキャンペーンの実行 | `CampaignCore`・`CampaignWebKit`・`CampaignTesting` | [docs/screens.ja.md](docs/screens.ja.md) |
 | プレビュー | `PreviewCore`・`PreviewAppGrowStack` | [docs/preview.ja.md](docs/preview.ja.md) |
 | 行動の記録 | `SessionsCore`・`SessionsCapture`・`SessionsSwiftUI`・`SessionsTesting` | [docs/sessions.ja.md](docs/sessions.ja.md) |

@@ -8,6 +8,7 @@ import DebugCore
 import Foundation
 import PurchasesAppGrowStack
 import PurchasesCore
+import RulesCore
 import SessionsCore
 
 extension AppGrowStack {
@@ -158,7 +159,7 @@ struct DebugRecordingAnalytics: AnalyticsClient {
         base.setUserProperty(property)
     }
 
-    static func json(_ value: AnalyticsValue) -> DebugJSON {
+    static func json(_ value: AnalyticsValue) -> JSONValue {
         switch value {
         case .text(let text): .string(text)
         case .count(let count): .int(count)

@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import MediaAppGrowStack
 import MediaCore
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -23,8 +24,8 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
     }
 }
 
-func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "a1",
+func stack(_ http: FakeHTTP, signingKeys: [SigningKey] = []) -> AppGrowStack {
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: signingKeys, server: .staging, installID: "a1", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "2.4.0", build: "240", environment: AppEnvironment(reason: .simulator), lang: "ja", region: "JP"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
@@ -39,7 +40,7 @@ struct MediaAppGrowStackTests {
         #expect(try await source.fetch(etag: "\"v2-sandbox\"") == .notModified(country: nil))
 
         let first = http.requests[0]
-        #expect(first.url?.absoluteString == "https://api.appgrowstack.com/v1/media/catalogs/pk_KUdMabcdefghijklmnopqrst")
+        #expect(first.url?.absoluteString == "https://api-staging.appgrowstack.com/v1/media/catalogs/pk_KUdMabcdefghijklmnopqrst")
         #expect(first.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(first.value(forHTTPHeaderField: "AppGrowStack-Environment") == "sandbox/simulator")
         #expect(first.value(forHTTPHeaderField: "AppGrowStack-Client") == "ios/2.4.0/swift-app-media/\(MediaSDK.version)")
@@ -47,8 +48,8 @@ struct MediaAppGrowStackTests {
     }
 
     @Test func aCatalogWithoutAValidSignatureIsRefused() async {
-        let key = ConfigSigningKey(id: "k1", publicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
-        let source = stack(FakeHTTP([(200, catalog, [:])])).mediaSource(publicKeys: [key])
+        let key = SigningKey(id: "k1", publicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
+        let source = stack(FakeHTTP([(200, catalog, [:])]), signingKeys: [key]).mediaSource()
         await #expect(throws: MediaCatalogSignatureFailure.self) { try await source.fetch(etag: nil) }
     }
 

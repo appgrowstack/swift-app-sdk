@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public struct CampaignCounts: Sendable, Equatable, Codable {
     static let keepDays = 90
@@ -20,7 +21,7 @@ public struct CampaignCounts: Sendable, Equatable, Codable {
         var days: [String: Int]
         var seenAt: Date
 
-        var key: CampaignCountKey { CampaignCountKey(event: event, whereJSON: whereJSON) }
+        var key: RuleCountKey { RuleCountKey(event: event, whereJSON: whereJSON) }
 
         enum CodingKeys: String, CodingKey {
             case event, whereJSON = "where", startedAt, lastAt, total, days, seenAt
@@ -33,15 +34,15 @@ public struct CampaignCounts: Sendable, Equatable, Codable {
         self.notReadyReported = notReadyReported
     }
 
-    func entry(_ key: CampaignCountKey) -> Entry? {
+    func entry(_ key: RuleCountKey) -> Entry? {
         keys.first { $0.key == key }
     }
 
-    static func keys(of set: CampaignSet) -> [CampaignCountKey] {
-        var out: [CampaignCountKey] = []
+    static func keys(of set: CampaignSet) -> [RuleCountKey] {
+        var out: [RuleCountKey] = []
         for campaign in set.campaigns {
-            let triggerKeys = campaign.triggers.filter { $0.count != nil }.map { CampaignCountKey(event: $0.event, whereJSON: $0.whereJSON) }
-            let audienceKeys = (campaign.audience?.countConditions ?? []).map(\.key)
+            let triggerKeys = campaign.triggers.filter { $0.count != nil }.map { RuleCountKey(event: $0.event, whereJSON: $0.whereJSON) }
+            let audienceKeys = (campaign.audience?.counts ?? []).map(\.key)
             for key in triggerKeys + audienceKeys where !out.contains(key) { out.append(key) }
         }
         return Array(out.prefix(maxKeys))
@@ -67,7 +68,7 @@ public struct CampaignCounts: Sendable, Equatable, Codable {
         let oldest = CampaignCountReader.day(calendar.date(byAdding: .day, value: -(keepDays - 1), to: now) ?? now, calendar)
         for index in counts.keys.indices {
             let entry = counts.keys[index]
-            if CampaignCountReader.matches(entry.key, where: whereOf(entry.whereJSON, registry: registry), event) {
+            if CampaignCountReader.matches(entry.key, where: whereOf(entry.whereJSON), event) {
                 counts.keys[index].total += 1
                 counts.keys[index].lastAt = now
                 counts.keys[index].days[today, default: 0] += 1
@@ -78,8 +79,8 @@ public struct CampaignCounts: Sendable, Equatable, Codable {
         return counts
     }
 
-    private static func whereOf(_ json: JSONValue, registry: CampaignRegistry) -> CampaignCondition? {
-        json.isNull ? nil : try? CampaignCondition.parse(json, subject: .prop, registry: registry)
+    private static func whereOf(_ json: JSONValue) -> RuleCondition? {
+        json.isNull ? nil : try? RuleCondition.parse(json, .props)
     }
 }
 
@@ -114,13 +115,13 @@ struct CampaignCountReader {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    static func matches(_ key: CampaignCountKey, where condition: CampaignCondition?, _ event: CampaignObservedEvent) -> Bool {
+    static func matches(_ key: RuleCountKey, where condition: RuleCondition?, _ event: CampaignObservedEvent) -> Bool {
         guard event.name == key.event, !event.name.hasPrefix(CampaignCounts.uncountedPrefix) else { return false }
         guard let condition else { return true }
         return CampaignRules.propsMatch(condition, event.props)
     }
 
-    func reading(_ condition: CampaignCountCondition) -> Reading {
+    func reading(_ condition: RuleCount) -> Reading {
         switch condition.measure {
         case .eventCount: count(condition.key, where: condition.condition, withinDays: condition.withinDays)
         case .daysSinceEvent: daysSince(condition.key, where: condition.condition)
@@ -128,7 +129,7 @@ struct CampaignCountReader {
     }
 
     func trigger(_ trigger: CampaignTrigger, _ count: CampaignTriggerCount) -> Reading {
-        self.count(CampaignCountKey(event: trigger.event, whereJSON: trigger.whereJSON), where: trigger.condition, withinDays: count.withinDays)
+        self.count(RuleCountKey(event: trigger.event, whereJSON: trigger.whereJSON), where: trigger.condition, withinDays: count.withinDays)
     }
 
     private func wholeLife(_ entry: CampaignCounts.Entry) -> Bool {
@@ -136,7 +137,7 @@ struct CampaignCountReader {
         return entry.startedAt <= store.firstSeenAt
     }
 
-    func count(_ key: CampaignCountKey, where condition: CampaignCondition?, withinDays: Int?) -> Reading {
+    func count(_ key: RuleCountKey, where condition: RuleCondition?, withinDays: Int?) -> Reading {
         guard let entry = store?.entry(key) else { return .notReady }
         let added = Self.matches(key, where: condition, event) ? 1 : 0
         guard let withinDays else { return wholeLife(entry) ? .value(entry.total + added) : .notReady }
@@ -150,7 +151,7 @@ struct CampaignCountReader {
         return .value(sum)
     }
 
-    func daysSince(_ key: CampaignCountKey, where condition: CampaignCondition?) -> Reading {
+    func daysSince(_ key: RuleCountKey, where condition: RuleCondition?) -> Reading {
         guard let entry = store?.entry(key) else { return .notReady }
         if Self.matches(key, where: condition, event) { return .value(0) }
         if let last = entry.lastAt {

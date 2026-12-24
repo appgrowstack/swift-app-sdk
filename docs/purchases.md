@@ -61,11 +61,13 @@ The resolver answers in this order:
 
 1. An override from `EntitlementOverriding`, when one is readable.
 2. The server answer kept from the last 15 minutes (15 minutes exactly still counts).
-3. Otherwise the server is read and the answer is kept.
+3. Otherwise the server is read and the answer is kept. `AppGrowStackEntitlementServer` reads `stack.me`, one request for the person's segments, price tier, entitlement and offer windows, so an answer another part of the app just read is used.
 4. When the server cannot be reached, the kept answer until it expires.
 5. In every case, a Premium answer from the store alone (`Transaction.currentEntitlements`) makes the answer Premium.
 
 It reads again on start, when the app returns to the foreground with an answer older than 15 minutes, after a purchase or restore, and when a transaction arrives. Transactions that could not be sent wait on the device (up to 50, oldest dropped) and are sent on the next start or foreground. `updates` and the `entitlement_changed` event come only when the answer changes. Before the first answer, `current` is not Premium, `state` is `none`, `source` is `local` and `checkedAt` is `nil`. `ready(timeout:)` waits for the first answer and returns `nil` after the timeout. `forget()` drops the kept answer and the unsent transactions.
+
+An `EntitlementServer` of your own needs only `read()` and `send(_:)`. Give `latest` and `changes()` when something else also reads the entitlement, and the resolver uses that answer without asking again.
 
 ## Testing
 

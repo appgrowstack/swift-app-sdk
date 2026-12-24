@@ -9,8 +9,8 @@ struct BundledCampaignSetFetcherTests {
         let etag = try #require(bundled.etag)
         #expect(BundledCampaignSetFetcher(data: json).etag == etag)
         #expect(BundledCampaignSetFetcher(data: Data("{}".utf8)).etag != etag)
-        #expect(try await bundled.fetch(etag: nil) == .fetched(json, etag: etag))
-        #expect(try await bundled.fetch(etag: "\"v3\"") == .fetched(json, etag: etag))
+        #expect(try await bundled.fetch(etag: nil) == .bundled(json, etag: etag))
+        #expect(try await bundled.fetch(etag: "\"v3\"") == .bundled(json, etag: etag))
         #expect(try await bundled.fetch(etag: etag) == .notModified)
     }
 

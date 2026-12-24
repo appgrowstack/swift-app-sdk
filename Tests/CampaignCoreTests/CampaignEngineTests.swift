@@ -116,7 +116,7 @@ struct CampaignEngineTests {
         ])
     }
 
-    @Test func firstEventOfALaunchWaitsForTheFetch() async {
+    @Test func firstEventOfALaunchIsDecidedWithTheSetOnHandWhileTheNextOneIsFetched() async {
         let storage = InMemoryCampaignStorage()
         let clock = FakeCampaignClock(Fixture.start)
         let first = Harness(storage: storage, clock: clock)
@@ -125,9 +125,9 @@ struct CampaignEngineTests {
         let next = Harness(storage: storage, clock: clock)
         await next.fetcher.enqueue(.set(Fixture.set([], version: 2), etag: "\"v2\""))
         await next.engine.receive(Fixture.paywallClosed)
-        #expect(next.engine.presenting == nil)
+        #expect(next.recorder.events(named: "campaign_eligible").map { $0.parameters["set_version"] } == [.int(1)])
+        for _ in 0..<2000 where next.engine.set?.version != 2 { await Task.yield() }
         #expect(next.engine.set?.version == 2)
-        #expect(next.count("campaign_eligible") == 0)
     }
 
     @Test func firstLaunchOfANewerVersionDecidesAppUpdated() async throws {

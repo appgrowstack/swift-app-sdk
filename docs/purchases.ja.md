@@ -61,11 +61,13 @@ for await next in entitlements.updates { render(next) }
 
 1. `EntitlementOverriding` の上書きを読める時は、それを返す
 2. 15分以内に読んだサーバーの答え（15分ちょうどを含む）があれば、それを使う
-3. 無ければサーバーを読み、答えを保存する
+3. 無ければサーバーを読み、答えを保存する。`AppGrowStackEntitlementServer`は`stack.me`を読む。グループ・値段の段階・権利・オファーの期間を1つの要求で読むので、アプリのほかの所が読んだばかりの答えも使う
 4. サーバーに届かない時は、保存した答えをその期限まで使う
 5. どの場合も、ストアだけの答え（`Transaction.currentEntitlements`）がPremiumなら、答えをPremiumにする
 
 読み直すのは、始めた時・保存した答えが15分より古い状態で前面に戻った時・購入と復元の後・取引が届いた時。送れなかった取引は端末に溜め（50件まで。古い物から捨てる）、次に始めた時と前面に戻った時に送る。`updates` と `entitlement_changed` のイベントは、答えが変わった時だけ出る。最初の答えが出るまで、`current` はPremiumでなく、`state` は `none`・`source` は `local`・`checkedAt` は `nil`。`ready(timeout:)` は最初の答えを待ち、時間が過ぎたら `nil` を返す。`forget()` は保存した答えと送れなかった取引を消す。
+
+自分で作る`EntitlementServer`に要るのは`read()`と`send(_:)`だけ。ほかの所でも権利を読むなら`latest`と`changes()`を渡すと、読み直さずにその答えを使う。
 
 ## テスト
 

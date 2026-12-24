@@ -127,6 +127,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             guard built else { return (nil, .fallback, .failed) }
         }
         let lent = held.lend(key)
+        if lent.item?.phase == .closed { lent.item?.reset() }
         if let run = lent.item, run.isUsable {
             run.retarget(request)
             run.update(facts: request.facts, packages: run.packages)
@@ -410,6 +411,13 @@ final class RemoteScreenShowing {
         self.render = render
         self.miss = miss
         self.report = report
+    }
+
+    func present(clock: any RemoteScreenClock, _ show: () async -> Void) async {
+        presentAtMs = clock.nowMs()
+        ready(atMs: presentAtMs)
+        await show()
+        presented(atMs: clock.nowMs())
     }
 
     func ready(atMs: Int) {

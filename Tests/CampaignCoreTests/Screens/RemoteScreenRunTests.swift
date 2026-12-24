@@ -3,6 +3,7 @@ import CampaignTesting
 import Foundation
 import PurchasesCore
 import PurchasesTesting
+import RulesCore
 import Testing
 
 private let pageA = Data("<html>a</html>".utf8)
@@ -111,6 +112,31 @@ struct RemoteScreenRunTests {
         #expect(run.request.screen.id == "a")
         #expect(run.phase == .shown)
         #expect(harness.failures().isEmpty)
+    }
+
+    @Test func aPaywallThatIsShownAgainWithoutClosingKeepsItsRecord() async throws {
+        let harness = ScreenHarness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        run.markShown()
+        run.retarget(harness.request())
+        run.nativeClose(.closeButton)
+        let shown = harness.sink.events.filter { $0.name == "paywall_shown" }
+        let closed = harness.sink.events.filter { $0.name == "paywall_closed" }
+        #expect(closed.map { $0.props["pw_id"] } == shown.map { $0.props["pw_id"] })
+        #expect(run.paywallClose?.outcome == .declined)
+    }
+
+    @Test func leavingAPaywallForTheNextStepRecordsItsCloseOnceWithoutEndingTheStep() async throws {
+        let harness = ScreenHarness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        var ends: [RemoteScreenStepEnd] = []
+        run.onStepEnd = { ends.append($0) }
+        run.markShown()
+        #expect(run.endStep()?.outcome == .declined)
+        #expect(run.endStep()?.via == .continueFree)
+        #expect(harness.sink.events.filter { $0.name == "paywall_closed" }.count == 1)
+        #expect(ends == [])
+        #expect(run.onStepEnd != nil)
     }
 
     @Test func withoutAPriceTierTheHostIsAskedForItsOwnOffering() async throws {
@@ -275,7 +301,7 @@ struct RemoteScreenRunTests {
         run.receive(#"{"id":3,"method":"purchase","args":{"packageId":"$rc_annual"}}"#, from: origin)
         purchasing.finish(.cancelled)
         await waitUntil { (surface?.delivered.count ?? 0) >= 3 }
-        let replies = (surface?.delivered ?? []).compactMap { ScreenJSON.parse(Data($0.utf8))?.object }.filter { $0["id"]?.int != 1 }
+        let replies = (surface?.delivered ?? []).compactMap { JSONValue.parse(Data($0.utf8))?.object }.filter { $0["id"]?.int != 1 }
         #expect(replies.map { $0["id"]?.int } == [2, 3])
         #expect(replies.map { $0["result"]?.string } == ["cancelled", "cancelled"])
         #expect(purchasing.purchases == 1)

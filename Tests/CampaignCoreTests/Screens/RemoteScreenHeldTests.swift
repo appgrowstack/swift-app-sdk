@@ -3,6 +3,7 @@ import CampaignTesting
 import Foundation
 import PurchasesCore
 import PurchasesTesting
+import RulesCore
 import Testing
 
 private let pageA = Data("<html>a</html>".utf8)
@@ -27,10 +28,10 @@ private struct ScreenHarness {
     let haptics = Haptics()
     let opener: RemoteScreenOpener
 
-    init(stored: [String: Data] = [hashA: pageA, hashB: pageB]) {
+    init(stored: [String: Data] = [hashA: pageA, hashB: pageB], purchasing: FakePurchasing = FakePurchasing(screens: ["default": [annual]])) {
         let bundles = RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore(stored))
         let haptics = haptics
-        opener = RemoteScreenOpener(bundles: bundles, purchasing: FakePurchasing(screens: ["default": [annual]]), lang: "ja",
+        opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, lang: "ja",
                                     region: "JP", platform: RemoteScreenPlatform(haptic: { haptics.played.append($0) }), clock: clock,
                                     record: sink.record)
     }
@@ -144,7 +145,7 @@ struct RemoteScreenHeldRunTests {
 
     @Test func thePageGetsItsValuesBeforeItsScriptRuns() async throws {
         let harness = ScreenHarness()
-        var placed: ScreenJSON?
+        var placed: JSONValue?
         _ = try #require(await harness.opener.open(harness.request(facts: ["habit_name": .string("読書")]), holding: true) { _, _, context in
             placed = context
             return FakeRemoteScreenSurface(.ready(height: nil))
@@ -170,11 +171,22 @@ struct RemoteScreenHeldRunTests {
         run.update(facts: ["habit_name": .string("散歩"), "other": .int(1)], packages: [annual.package(offering: "default")])
         let push = try #require(surface?.pushes.last?.object)
         #expect(push["push"] == .string("update"))
-        #expect(push["context"]?.object?["facts"] == .object(ScreenObject([("habit_name", .string("散歩"))])))
+        #expect(push["context"]?.object?["facts"] == .object(["habit_name": .string("散歩")]))
         run.update(facts: ["habit_name": .string("散歩"), "other": .int(2)], packages: [annual.package(offering: "default")])
         #expect(surface?.pushes.count == 1)
         run.update(facts: ["habit_name": .string("散歩")], packages: [])
         #expect(surface?.pushes.count == 2)
+    }
+
+    @Test(arguments: [[], [PurchaseOffering(id: "default", packages: [])]])
+    func aFailedOrEmptyReadKeepsTheProductsReadBefore(later: [PurchaseOffering]) async {
+        let store = FakePurchasing(screens: ["default": [annual]])
+        let harness = ScreenHarness(purchasing: store)
+        let read = await harness.opener.packages(for: harness.request())
+        #expect(read.map(\.id) == ["$rc_annual"])
+        store.offerings = later
+        #expect(await harness.opener.packages(for: harness.request()) == read)
+        #expect(await harness.opener.packages(for: harness.request(offering: "other")).isEmpty)
     }
 
     @Test func aClosedScreenIsResetAndHeldAgainUntilTheNextTap() async throws {
@@ -191,7 +203,7 @@ struct RemoteScreenHeldRunTests {
         #expect(run.phase == .closed)
         run.reset()
         #expect(surface?.pauses == 1)
-        #expect(surface?.pushes.last == .object(ScreenObject([("push", .string("reset"))])))
+        #expect(surface?.pushes.last == .object(["push": .string("reset")]))
         #expect(run.phase == .shown)
         #expect(run.held?.map(\.name) == ["screen_shown"])
         #expect(harness.sink.names == ["screen_shown", "screen_closed"])

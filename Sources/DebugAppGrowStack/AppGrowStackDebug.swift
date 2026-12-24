@@ -70,8 +70,8 @@ public final class AppGrowStackDebug: DebugConnection {
     public var isInternalDevice: Bool { AnalyticsInternalDevice.isInternal(defaults: defaults) }
 
     public func refresh() async {
-        await stack.refreshSegments(force: true)
-        await purchases?.entitlements.refresh(force: true)
+        await stack.me.refresh(force: true)
+        await purchases?.entitlements.refresh()
     }
 
     public func products() -> [String] {

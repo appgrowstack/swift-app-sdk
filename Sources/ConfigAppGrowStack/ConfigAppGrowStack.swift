@@ -1,10 +1,13 @@
 import AppGrowStackCore
 import ConfigCore
 import Foundation
+import RulesCore
 
 public struct AppGrowStackConfigSetSource: ConfigSetSource {
     let stack: AppGrowStack
     let fallback: (any ConfigSetSource)?
+
+    public var signingKeys: [SigningKey] { stack.signingKeys }
 
     public func fetch(etag: String?) async throws -> ConfigFetchResult {
         do {
@@ -43,5 +46,15 @@ extension AppGrowStack {
 extension AppGrowStack {
     public func usePreview(_ config: RemoteConfigValues) {
         onPreview { [weak config] link in config?.preview = ConfigPreview(link.variants) }
+    }
+}
+
+extension AppGrowStackAssignment {
+    public init(_ assignment: ConfigAssignment) {
+        self.init(source: assignment.source.rawValue, id: assignment.id)
+    }
+
+    public static func resolve(installID: String, timeout: Duration = .seconds(2)) async -> AppGrowStackAssignment {
+        AppGrowStackAssignment(await ConfigAssignment.resolve(installID: installID, timeout: timeout))
     }
 }

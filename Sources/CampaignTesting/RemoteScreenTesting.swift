@@ -1,5 +1,6 @@
 import CampaignCore
 import Foundation
+import RulesCore
 
 public final class MemoryRemoteScreenBundleStore: RemoteScreenBundleStore, @unchecked Sendable {
     private let lock = NSLock()
@@ -98,9 +99,9 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
         height.map { #"{"id":1,"method":"ready","args":{"height":\#($0)}}"# } ?? #"{"id":1,"method":"ready"}"#
     }
 
-    public var pushes: [ScreenJSON] {
+    public var pushes: [JSONValue] {
         delivered.compactMap { text in
-            guard let value = try? ScreenJSON(string: text), value.object?["push"] != nil else { return nil }
+            guard let value = JSONValue.parse(text), value.object?["push"] != nil else { return nil }
             return value
         }
     }
@@ -136,7 +137,7 @@ public final class FakeRemoteScreenSurface: RemoteScreenSurface {
     public func deliver(_ reply: String) {
         delivered.append(reply)
         guard answersReset, case .ready(let height) = behavior,
-              (try? ScreenJSON(string: reply))?.object?["push"]?.string == "reset" else { return }
+              JSONValue.parse(reply)?.object?["push"]?.string == "reset" else { return }
         sendReady(height: height)
     }
 

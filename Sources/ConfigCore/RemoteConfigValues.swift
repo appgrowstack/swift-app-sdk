@@ -1,8 +1,9 @@
 import Foundation
+import RulesCore
 
 public enum ConfigSDK {
     public static let name = "swift-app-config"
-    public static let version = "0.29.1"
+    public static let version = "0.30.0"
 }
 
 public final class RemoteConfigValues: @unchecked Sendable {
@@ -17,7 +18,6 @@ public final class RemoteConfigValues: @unchecked Sendable {
     private let source: any ConfigSetSource
     private let storage: any ConfigStorage
     private let record: @Sendable (ConfigEvent) -> Void
-    private let publicKeys: [ConfigSigningKey]
     private let lock = NSLock()
     public let session: ConfigSession
 
@@ -26,23 +26,21 @@ public final class RemoteConfigValues: @unchecked Sendable {
         storage: any ConfigStorage = UserDefaultsConfigStorage(),
         bundled: BundledConfigSetSource? = nil,
         context: ConfigContext,
-        facts: [String: ConfigJSON] = [:],
+        facts: [String: JSONValue] = [:],
         assignment: ConfigAssignment,
         segments: Set<String> = [],
         isInternalDevice: @Sendable () -> Bool = { false },
         now: Date = Date(),
-        publicKeys: [ConfigSigningKey] = [],
         record: @escaping @Sendable (ConfigEvent) -> Void
     ) {
         self.source = source
         self.storage = storage
         self.record = record
-        let keys = Array(publicKeys.prefix(ConfigSignature.maxKeys))
-        self.publicKeys = keys
         var saved = storage.setData
-        if let data = saved, !ConfigSignature.verify(data, keys: keys) {
-            record(.rejected(key: "_set", reason: .badSignature, setVersion: ConfigJSON.parse(data)?.object?["version"]?.int ?? 0))
+        if let data = saved, !SetSignature.verify(data, keys: source.signingKeys) {
+            record(.rejected(key: "_set", reason: .badSignature, setVersion: JSONValue.parse(data)?.object?["version"]?.int ?? 0))
             saved = nil
+            storage.etag = nil
         }
         session = ConfigSession(
             set: saved ?? bundled?.data,
@@ -66,7 +64,7 @@ public final class RemoteConfigValues: @unchecked Sendable {
         for event in session.takeRecords() { record(event) }
     }
 
-    public func read(_ key: String, as type: ConfigFlagType, default defaultValue: ConfigJSON) -> ConfigRead {
+    public func read(_ key: String, as type: ConfigFlagType, default defaultValue: JSONValue) -> ConfigRead {
         let read = session.read(key, as: type, fallback: defaultValue)
         flush()
         return read
@@ -88,7 +86,7 @@ public final class RemoteConfigValues: @unchecked Sendable {
         read(key, as: .string, default: .string(defaultValue)).value.string ?? defaultValue
     }
 
-    public func json(_ key: String, default defaultValue: ConfigJSON) -> ConfigJSON {
+    public func json(_ key: String, default defaultValue: JSONValue) -> JSONValue {
         read(key, as: .json, default: defaultValue).value
     }
 
@@ -120,10 +118,19 @@ public final class RemoteConfigValues: @unchecked Sendable {
     public func refresh() async -> Bool {
         let etag = storage.etag
         guard let result = try? await source.fetch(etag: etag) else { return false }
-        guard case .fetched(let data, let newTag) = result else { return false }
-        guard ConfigSignature.verify(data, keys: publicKeys) else {
-            record(.rejected(key: "_set", reason: .badSignature, setVersion: ConfigJSON.parse(data)?.object?["version"]?.int ?? 0))
-            return false
+        let data: Data
+        let newTag: String?
+        switch result {
+        case .notModified: return false
+        case .fetched(let fetched, let etag):
+            guard SetSignature.verify(fetched, keys: source.signingKeys) else {
+                record(.rejected(key: "_set", reason: .badSignature, setVersion: JSONValue.parse(fetched)?.object?["version"]?.int ?? 0))
+                return false
+            }
+            (data, newTag) = (fetched, etag)
+        case .bundled(let bundled, let etag):
+            guard SetSignature.verify(bundled, keys: source.signingKeys) else { return false }
+            (data, newTag) = (bundled, etag)
         }
         lock.withLock {
             storage.setData = data

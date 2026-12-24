@@ -11,6 +11,7 @@ import Foundation
 import PurchasesAppGrowStack
 import PurchasesCore
 import PurchasesTesting
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -49,10 +50,10 @@ private let catalog = PurchaseCatalog(offerings: ["default": [.init(id: "$rc_ann
 private let annual = PurchasePackage(id: "$rc_annual", offering: "default", productID: "app_premium_annual", plan: .annual, price: "¥6,000")
 
 private func stack(_ reason: AppEnvironment.Reason, marks: Set<String>) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: installID,
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: installID, assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "3.4.0", build: "140", environment: AppEnvironment(reason: reason), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(personID: "uid:abc"), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"),
-                 http: FakeHTTP(), segmentStore: MemoryAppGrowStackSegmentStore(membership: .init(ids: marks.union(["paid"]), fetchedAt: start)),
+                 http: FakeHTTP(), meStore: MemoryAppGrowStackMeStore(saved: .init(segments: .init(value: .init(ids: marks.union(["paid"])), readAt: start))),
                  now: { start })
 }
 

@@ -1,5 +1,6 @@
 import ExperimentCore
 import Foundation
+import RulesCore
 
 public final class ConfigSession: @unchecked Sendable {
     public static let schemaVersion = 1
@@ -7,14 +8,14 @@ public final class ConfigSession: @unchecked Sendable {
     private struct LoadedSet {
         let project: String
         let version: Int
-        let flags: [String: ConfigJSON]
-        let experiments: [ConfigJSON]
+        let flags: [String: JSONValue]
+        let experiments: [JSONValue]
         let globalHoldout: Bool
     }
 
     private let lock = NSLock()
     private let set: LoadedSet?
-    private let facts: [String: ConfigJSON]
+    private let facts: [String: JSONValue]
     private let person: String
     private let internalDevice: Bool
     private let segments: Set<String>
@@ -27,7 +28,7 @@ public final class ConfigSession: @unchecked Sendable {
     private var pending: [ConfigEvent] = []
     private var forced = ConfigPreview.none
 
-    public init(set: Data?, stored: Data? = nil, facts: [String: ConfigJSON], person: String, assignment: ConfigAssignment,
+    public init(set: Data?, stored: Data? = nil, facts: [String: JSONValue], person: String, assignment: ConfigAssignment,
                 internalDevice: Bool, segments: Set<String> = [], now: Date) {
         self.facts = facts
         self.person = person
@@ -40,11 +41,11 @@ public final class ConfigSession: @unchecked Sendable {
         if let rejected { record(rejected) }
     }
 
-    private static func asSet(_ json: ConfigJSON?) -> LoadedSet? {
+    private static func asSet(_ json: JSONValue?) -> LoadedSet? {
         guard let object = json?.object, object["schema_version"]?.int == schemaVersion,
               let project = object["project"]?.string, let version = object["version"]?.int,
               let flags = object["flags"]?.object else { return nil }
-        let experiments: [ConfigJSON]
+        let experiments: [JSONValue]
         switch object["experiments"] {
         case nil: experiments = []
         case .array(let list): experiments = list
@@ -55,9 +56,9 @@ public final class ConfigSession: @unchecked Sendable {
     }
 
     private static func load(_ data: Data?, stored: Data?, rejected: inout ConfigEvent?) -> LoadedSet? {
-        let fallback = { stored.flatMap(ConfigJSON.parse).flatMap(asSet) }
+        let fallback = { stored.flatMap(JSONValue.parse).flatMap(asSet) }
         guard let data else { return fallback() }
-        guard let json = ConfigJSON.parse(data), let object = json.object else {
+        guard let json = JSONValue.parse(data), let object = json.object else {
             rejected = .rejected(key: "_set", reason: .parseError, setVersion: 0)
             return fallback()
         }
@@ -105,7 +106,7 @@ public final class ConfigSession: @unchecked Sendable {
         }
     }
 
-    public func read(_ key: String, as type: ConfigFlagType, fallback: ConfigJSON) -> ConfigRead {
+    public func read(_ key: String, as type: ConfigFlagType, fallback: JSONValue) -> ConfigRead {
         lock.withLock {
             let got = resolve(key, as: type, fallback: fallback)
             resolved[key] = got
@@ -143,8 +144,8 @@ public final class ConfigSession: @unchecked Sendable {
         return out
     }
 
-    private func finish(_ key: String, _ type: ConfigFlagType, _ value: ConfigJSON, source: ConfigValueSource,
-                        arm: ConfigExperimentArm? = nil, fallback: ConfigJSON) -> ConfigRead {
+    private func finish(_ key: String, _ type: ConfigFlagType, _ value: JSONValue, source: ConfigValueSource,
+                        arm: ConfigExperimentArm? = nil, fallback: JSONValue) -> ConfigRead {
         guard type == .text else { return ConfigRead(key: key, value: value, source: source, arm: arm) }
         guard let picked = ConfigText.pick(value, lang: facts["lang"]?.string) else {
             return ConfigRead(key: key, value: fallback, source: .fallbackLang)
@@ -152,7 +153,7 @@ public final class ConfigSession: @unchecked Sendable {
         return ConfigRead(key: key, value: .string(picked), source: source, arm: arm)
     }
 
-    private func resolve(_ key: String, as type: ConfigFlagType, fallback: ConfigJSON) -> ConfigRead {
+    private func resolve(_ key: String, as type: ConfigFlagType, fallback: JSONValue) -> ConfigRead {
         let miss = ConfigRead(key: key, value: fallback, source: .fallback)
         guard let set, let raw = set.flags[key] else { return miss }
         let result = parsed[key] ?? Result { try ConfigFlag(raw) }.mapError { _ in ConfigFlag.Invalid() }
@@ -180,7 +181,7 @@ public final class ConfigSession: @unchecked Sendable {
         }
         for experiment in parsedExperiments() where experiment.changes(key) {
             guard experiment.applies(at: now, facts: facts, segments: segments) else { continue }
-            func value(at index: Int) -> ConfigJSON? {
+            func value(at index: Int) -> JSONValue? {
                 guard let value = experiment.variants[index].values[key] else { return flag.defaultValue }
                 guard type.fits(value) else {
                     record(.rejected(key: key, reason: .invalid, setVersion: set.version))

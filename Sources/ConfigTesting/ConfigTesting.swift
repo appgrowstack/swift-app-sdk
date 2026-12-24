@@ -1,12 +1,17 @@
 import ConfigCore
 import Foundation
+import RulesCore
 
 public final class FakeConfigSetSource: ConfigSetSource, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [Result<ConfigFetchResult, Error>]
     private var asked: [String?] = []
+    public let signingKeys: [SigningKey]
 
-    public init(_ answers: [Result<ConfigFetchResult, Error>] = []) { self.answers = answers }
+    public init(_ answers: [Result<ConfigFetchResult, Error>] = [], signingKeys: [SigningKey] = []) {
+        self.answers = answers
+        self.signingKeys = signingKeys
+    }
 
     public var etags: [String?] { lock.withLock { asked } }
 

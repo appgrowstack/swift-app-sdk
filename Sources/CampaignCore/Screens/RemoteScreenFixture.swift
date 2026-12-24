@@ -1,5 +1,6 @@
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public struct RemoteScreenFixture: Sendable, Hashable {
     public var langs: [String]
@@ -31,10 +32,10 @@ public struct RemoteScreenFixture: Sendable, Hashable {
         self.products = products
     }
 
-    public init?(json: ScreenJSON) {
+    public init?(json: JSONValue) {
         guard let object = json.object, let region = object["region"]?.string else { return nil }
         var facts: [String: RemoteScreenFact] = [:]
-        for (name, value) in object["facts"]?.object?.entries ?? [] {
+        for (name, value) in object["facts"]?.object ?? [:] {
             if let fact = Self.fact(value) { facts[name] = fact }
         }
         self.init(langs: object["langs"]?.array?.compactMap(\.string) ?? [], region: region, facts: facts,
@@ -47,7 +48,7 @@ public struct RemoteScreenFixture: Sendable, Hashable {
                   closable: object["closable"]?.bool)
     }
 
-    static func fact(_ json: ScreenJSON) -> RemoteScreenFact? {
+    static func fact(_ json: JSONValue) -> RemoteScreenFact? {
         switch json {
         case .string(let value): .string(value)
         case .int(let value): .int(value)

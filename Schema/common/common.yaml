@@ -1,4 +1,4 @@
-version: 16
+version: 18
 name: common
 dialect: envelope
 
@@ -506,6 +506,25 @@ events:
         values: [param, screen, price]
         description: param = アプリの文言・色・画面・screen = リモート画面とキャンペーン・price = 値段の段階を出したペイウォール
 
+  - name: config_rejected
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 設定の組かパラメーターを使えなかった。key・理由・組のバージョンごとに1回だけ
+    parameters:
+      key:
+        type: token
+        type_name: ConfigRejectedKey
+        pattern: "(_set|_experiment:[a-z0-9-]{3,40}|[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3})"
+        description: 使えなかったパラメーターの key。組全体は _set、実験は _experiment:<id>
+      reason:
+        type: enum
+        type_name: ConfigRejectedReason
+        values: [parse_error, schema_too_new, invalid, type_mismatch, bad_signature]
+      set_version:
+        type: count
+        description: 使えなかった組のバージョン。読めない組は 0
+
   - name: campaign_eligible
     kind: outcome
     dedup: always
@@ -578,7 +597,7 @@ events:
       reason:
         type: enum
         type_name: CampaignRejectReason
-        values: [parse_error, schema_too_new, invalid, unknown_placement, unknown_action, unknown_asset, unknown_fact, unknown_operator, unknown_target, missing_value, unknown_value, type_mismatch]
+        values: [parse_error, schema_too_new, invalid, unknown_placement, unknown_action, unknown_asset, unknown_fact, unknown_operator, unknown_target, missing_value, unknown_value, type_mismatch, unknown_screen, bad_signature]
 
   - name: campaigns_stale
     kind: outcome
@@ -1205,6 +1224,23 @@ events:
       ms:
         type: count
         description: 起動から用意を終えるまでのミリ秒
+
+  - name: sdk_misconfigured
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: production の接続で SDK の設定が足りない。起動ごとに1回
+    parameters:
+      sdk:
+        type: token
+        type_name: SdkName
+        pattern: "[a-z0-9_]{1,40}"
+        description: 設定が足りない SDK（appgrowstack）
+      reason:
+        type: enum
+        type_name: SdkMisconfiguredReason
+        values: [signing_keys_missing]
+        description: signing_keys_missing は配信の組の署名を確かめる公開キーが無い
 
   - name: media_failed
     kind: outcome

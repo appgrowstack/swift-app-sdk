@@ -1,9 +1,11 @@
 import CampaignCore
 import Foundation
+import RulesCore
 
 public actor FakeCampaignSetFetcher: CampaignSetFetching {
     public enum Response: Sendable {
         case set(Data, etag: String?)
+        case bundled(Data, etag: String?)
         case notModified
         case offline
         case status(Int)
@@ -13,8 +15,12 @@ public actor FakeCampaignSetFetcher: CampaignSetFetching {
 
     private var queue: [Response]
     public private(set) var requestedETags: [String?] = []
+    public nonisolated let signingKeys: [SigningKey]
 
-    public init(_ responses: [Response] = []) { self.queue = responses }
+    public init(_ responses: [Response] = [], signingKeys: [SigningKey] = []) {
+        self.queue = responses
+        self.signingKeys = signingKeys
+    }
 
     public func enqueue(_ response: Response) { queue.append(response) }
 
@@ -25,6 +31,7 @@ public actor FakeCampaignSetFetcher: CampaignSetFetching {
         guard !queue.isEmpty else { throw Offline() }
         switch queue.removeFirst() {
         case .set(let data, let etag): return .fetched(data, etag: etag)
+        case .bundled(let data, let etag): return .bundled(data, etag: etag)
         case .notModified: return .notModified
         case .offline: throw Offline()
         case .status(let status): throw CampaignSetFetchFailure(status: status)

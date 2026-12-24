@@ -3,6 +3,7 @@ import CampaignCore
 import DebugCore
 import Foundation
 import PurchasesCore
+import RulesCore
 
 extension AppGrowStackDebug {
     static let sdk = "swift-app-sdk/\(AppGrowStackSDK.version)"
@@ -91,8 +92,8 @@ extension AppGrowStackDebug {
         campaigns().map { DebugRow($0.id, "\($0.type) · \($0.status) · \($0.placement)") }
     }
 
-    private func traceRow(_ trace: DebugJSON) -> DebugRow {
-        guard case .object(let object) = trace else { return DebugRow("trace", trace.text) }
+    private func traceRow(_ trace: JSONValue) -> DebugRow {
+        guard case .object(let object) = trace else { return DebugRow("trace", trace.prettyText) }
         let campaign: String = if case .string(let id)? = object["campaign"] { id } else { "—" }
         let outcome: String = if case .string(let value)? = object["outcome"] { value } else { "—" }
         return DebugRow(campaign, outcome)
@@ -113,13 +114,13 @@ extension AppGrowStackDebug {
         }
     }
 
-    private static func short(_ value: DebugJSON) -> String {
+    private static func short(_ value: JSONValue) -> String {
         switch value {
         case .string(let text): text
         case .int(let count): String(count)
         case .double(let number): String(number)
         case .bool(let flag): flag ? "true" : "false"
-        default: value.text
+        default: value.prettyText
         }
     }
 

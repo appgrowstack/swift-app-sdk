@@ -1,6 +1,7 @@
 import AppGrowStackCore
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public struct AppGrowStackEntitlementFailure: Error, Sendable, Hashable {
     public let status: Int
@@ -17,13 +18,6 @@ public struct AppGrowStackEntitlementServer: EntitlementServer {
 
     public init(stack: AppGrowStack) {
         self.stack = stack
-    }
-
-    func readRequest() -> URLRequest {
-        var request = stack.request("GET", "/v1/entitlements/me", sdk: PurchasesSDK.name, version: PurchasesSDK.version)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 10
-        return request
     }
 
     func sendRequests(_ transactions: [StoreTransaction]) -> [URLRequest] {
@@ -49,7 +43,21 @@ public struct AppGrowStackEntitlementServer: EntitlementServer {
     }
 
     public func read() async -> ServerEntitlement? {
-        await answer(readRequest())
+        await stack.me.refresh(force: true).contains(.entitlement) ? latest?.entitlement : nil
+    }
+
+    public var latest: EntitlementCache? {
+        stack.me.saved.entitlement.flatMap { saved in
+            Self.entitlement(saved.value).map { EntitlementCache(entitlement: $0, readAt: saved.readAt) }
+        }
+    }
+
+    public func changes() -> AsyncStream<Void> { stack.me.changes }
+
+    public func forget() { stack.me.forget(.entitlement) }
+
+    static func entitlement(_ json: JSONValue) -> ServerEntitlement? {
+        (json.foundation as? [String: Any]).flatMap(ServerEntitlement.init(json:))
     }
 
     public func send(_ transactions: [StoreTransaction]) async -> ServerEntitlement? {
@@ -64,8 +72,10 @@ public struct AppGrowStackEntitlementServer: EntitlementServer {
     }
 
     private func answer(_ request: URLRequest) async -> ServerEntitlement? {
-        guard let (data, response) = try? await stack.send(request), (200..<300).contains(response.statusCode) else { return nil }
-        return ServerEntitlement(json: data)
+        guard let (data, response) = try? await stack.send(request), (200..<300).contains(response.statusCode),
+              let json = JSONValue.parse(data), let entitlement = Self.entitlement(json) else { return nil }
+        stack.me.put(entitlement: json)
+        return entitlement
     }
 }
 

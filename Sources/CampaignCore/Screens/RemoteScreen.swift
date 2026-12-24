@@ -1,5 +1,6 @@
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public enum RemoteScreenKind: String, Sendable, Hashable, CaseIterable {
     case paywall
@@ -92,13 +93,13 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.dismissAfterSeconds = dismissAfterSeconds
     }
 
-    public init?(id: String, json: ScreenJSON) {
+    public init?(id: String, json: JSONValue) {
         guard RemoteScreenSpec.isID(id), let object = json.object,
               let sha = object["sha256"]?.string, Self.isSHA256(sha),
               let kind = object["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:)),
               let fallback = RemoteScreenFallback(object["fallback"]?.string ?? "skip") else { return nil }
         var minHost: [String: String] = [:]
-        for (platform, value) in object["min_host"]?.object?.entries ?? [] {
+        for (platform, value) in object["min_host"]?.object ?? [:] {
             if let text = value.string { minHost[platform] = text }
         }
         let script = object["script_sha256"]?.string.flatMap { Self.isScriptHash($0) ? $0 : nil }
@@ -119,9 +120,9 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         kind == .sheet || (kind.requiresCloseButton && presentation == .sheet)
     }
 
-    public static func screens(_ json: ScreenJSON?) -> [String: RemoteScreenSpec] {
+    public static func screens(_ json: JSONValue?) -> [String: RemoteScreenSpec] {
         var out: [String: RemoteScreenSpec] = [:]
-        for (id, value) in json?.object?.entries ?? [] {
+        for (id, value) in json?.object ?? [:] {
             if let spec = RemoteScreenSpec(id: id, json: value) { out[id] = spec }
         }
         return out
@@ -147,7 +148,7 @@ public enum RemoteScreenFact: Sendable, Hashable {
     case bool(Bool)
     case date(Date)
 
-    public var json: ScreenJSON {
+    public var json: JSONValue {
         switch self {
         case .string(let value): .string(value)
         case .int(let value): .int(value)

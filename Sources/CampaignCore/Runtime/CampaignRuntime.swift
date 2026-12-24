@@ -118,7 +118,7 @@ public final class CampaignRuntime {
     public func priceTier() async -> RemoteScreenPriceTier? {
         guard let set = engine.set else { return nil }
         return RemoteScreenPricing.tier(CampaignScreenMapping.ladder(set.priceTiers), personTier: pricing.personTier(),
-                                        assignmentSource: pricing.assignmentSource, storefront: await storefront())
+                                        assignmentSource: await pricing.assignmentSource(), storefront: await storefront())
     }
 
     public func preview(_ preview: CampaignPreview) {
@@ -144,10 +144,6 @@ public final class CampaignRuntime {
         return (choice, request)
     }
 
-    func remember(_ choice: CampaignScreenChoice) {
-        choices[Self.key(choice.placement, choice.campaign)] = choice
-    }
-
     func forget(_ choice: CampaignScreenChoice) {
         choices[Self.key(choice.placement, choice.campaign)] = nil
     }
@@ -160,7 +156,7 @@ public final class CampaignRuntime {
             values[Self.paywallDeclinesFact] = .int(engine.paywallDeclines)
         }
         return CampaignScreenMapping.request(choice, set: set, source: source, facts: values, personTier: pricing.personTier(),
-                                             assignmentSource: pricing.assignmentSource, storefront: await storefront(), offering: offering)
+                                             assignmentSource: await pricing.assignmentSource(), storefront: await storefront(), offering: offering)
     }
 
     private func refreshVisible() async {
@@ -172,8 +168,12 @@ public final class CampaignRuntime {
 
     func shown(_ request: RemoteScreenRequest) {
         guard let choice = choices[Self.key(request.placement, request.campaign)] else { return }
-        if request.screen.kind == .paywall, let tier = request.priceTier, tier == pricing.personTier() { pricing.exposed(tier) }
+        exposePrice(request)
         Task { @MainActor in await engine.screenShown(choice) }
+    }
+
+    func exposePrice(_ request: RemoteScreenRequest) {
+        if request.screen.kind == .paywall, let tier = request.priceTier, tier == pricing.personTier() { pricing.exposed(tier) }
     }
 
     private func storefront() async -> String? {

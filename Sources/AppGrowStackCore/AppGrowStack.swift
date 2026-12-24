@@ -1,11 +1,13 @@
 import AppEnvironment
 import CryptoKit
 import Foundation
+import RulesCore
 import Security
 
 public final class AppGrowStack: Sendable {
     public let publicKey: String
     public let server: AppGrowStackServer
+    public let signingKeys: [SigningKey]
     public let installID: String
     public let app: AppGrowStackApp
     public let firstSeenAt: Date
@@ -13,7 +15,9 @@ public final class AppGrowStack: Sendable {
     public let isInternalDevice: @Sendable () -> Bool
     public let deviceHash: String
     let http: any AppGrowStackHTTP
-    let segmentStore: any AppGrowStackSegmentStore
+    public let assignment: @Sendable () async -> AppGrowStackAssignment?
+    public let storefront: @Sendable () async -> String?
+    let meState: AppGrowStackMeState
     public let clock: AppGrowStackClock
     let storage: any AppGrowStackStorage
     let adopted: AppGrowStackAdoptedPerson
@@ -22,24 +26,33 @@ public final class AppGrowStack: Sendable {
 
     public init(
         publicKey: String,
+        signingKeys: [SigningKey],
         server: AppGrowStackServer = .production,
         installID: String,
+        assignment: @escaping @Sendable () async -> AppGrowStackAssignment?,
+        storefront: @escaping @Sendable () async -> String? = { await AppGrowStackStorefront.current() },
         firstSeenAt: Date? = AppGrowStack.installedAt(),
         app: AppGrowStackApp,
         isInternalDevice: @escaping @Sendable () -> Bool = { false },
         storage: any AppGrowStackStorage = UserDefaultsAppGrowStackStorage(),
         deviceStore: any AppGrowStackDeviceStore = KeychainAppGrowStackDeviceStore(),
         http: any AppGrowStackHTTP = URLSessionAppGrowStackHTTP(),
-        segmentStore: any AppGrowStackSegmentStore = UserDefaultsAppGrowStackSegmentStore(),
+        meStore: any AppGrowStackMeStore = UserDefaultsAppGrowStackMeStore(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         let started = ContinuousClock.now
-        self.segmentStore = segmentStore
+        if Self.misconfiguration(server: server, signingKeys: signingKeys) != nil {
+            assertionFailure("AppGrowStack: signingKeys is empty on the production server, so a changed set would not be noticed")
+        }
+        self.assignment = assignment
+        self.storefront = storefront
+        self.meState = AppGrowStackMeState(store: meStore)
         self.storage = storage
         self.adopted = AppGrowStackAdoptedPerson(storage.personID.flatMap(AppGrowStackIdentity.validPersonID))
         self.clock = AppGrowStackClock(device: now)
         self.publicKey = publicKey
         self.server = server
+        self.signingKeys = Array(signingKeys.prefix(SetSignature.maxKeys))
         self.installID = installID.lowercased()
         self.app = app
         self.isInternalDevice = isInternalDevice
@@ -52,6 +65,14 @@ public final class AppGrowStack: Sendable {
         self.firstSeenAt = earliest
         let elapsed = ContinuousClock.now - started
         startMs = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+    }
+
+    public var misconfiguration: AppGrowStackMisconfiguration? {
+        Self.misconfiguration(server: server, signingKeys: signingKeys)
+    }
+
+    static func misconfiguration(server: AppGrowStackServer, signingKeys: [SigningKey]) -> AppGrowStackMisconfiguration? {
+        server == .production && signingKeys.isEmpty ? .signingKeysMissing : nil
     }
 
     public static let publicKeyInfoKey = "APPGROWSTACK_PUBLIC_KEY"
@@ -108,6 +129,10 @@ public final class AppGrowStack: Sendable {
     }
 }
 
+public enum AppGrowStackMisconfiguration: String, Sendable, Hashable {
+    case signingKeysMissing = "signing_keys_missing"
+}
+
 public enum AppGrowStackServer: Sendable, Hashable {
     case production
     case staging
@@ -144,18 +169,12 @@ public struct AppGrowStackApp: Sendable, Hashable {
     public static func current(environment: AppEnvironment = .current, bundle: Bundle = .main, locale: Locale = .current) -> AppGrowStackApp {
         let info = bundle.infoDictionary ?? [:]
         return AppGrowStackApp(
-            version: normalizedVersion(info["CFBundleShortVersionString"] as? String ?? "0.0"),
+            version: AppVersion.normalized(info["CFBundleShortVersionString"] as? String),
             build: String((info["CFBundleVersion"] as? String ?? "0").prefix(32)),
             environment: environment,
             lang: bundle.preferredLocalizations.first ?? locale.language.languageCode?.identifier ?? "en",
             region: locale.region?.identifier
         )
-    }
-
-    static func normalizedVersion(_ raw: String) -> String {
-        let parts = raw.split(separator: ".").prefix(3)
-        guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return "0.0" }
-        return parts.joined(separator: ".")
     }
 }
 

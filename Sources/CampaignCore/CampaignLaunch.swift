@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 enum CampaignLaunch {
     struct Start {
@@ -11,7 +12,7 @@ enum CampaignLaunch {
         if let given = context.firstSeenAt, given < state.firstSeenAt { state.firstSeenAt = given }
         let current = context.appVersion
         var updatedFrom: String?
-        if let last = state.lastAppVersion, let from = CampaignVersion(last), let to = CampaignVersion(current), to > from {
+        if let last = state.lastAppVersion, let from = AppVersion(last), let to = AppVersion(current), to > from {
             updatedFrom = last
         }
         state.lastAppVersion = current

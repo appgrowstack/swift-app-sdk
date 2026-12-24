@@ -70,7 +70,7 @@ final class PricingCalls {
     var exposed: [String] = []
 
     var pricing: CampaignPricing {
-        CampaignPricing(personTier: { self.tier }, assignmentSource: "app_transaction", storefront: { "JPN" },
+        CampaignPricing(personTier: { self.tier }, assignmentSource: { "app_transaction" }, storefront: { "JPN" },
                         refresh: { self.refreshed.append($0) }, exposed: { self.exposed.append($0) })
     }
 }

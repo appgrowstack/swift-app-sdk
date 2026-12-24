@@ -1,5 +1,6 @@
 import AppEnvironment
 import Foundation
+import RulesCore
 
 public struct SupportContext: Sendable, Hashable, Encodable {
 
@@ -54,7 +55,7 @@ public struct SupportContext: Sendable, Hashable, Encodable {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return SupportContext(
             platform: "ios",
-            appVersion: normalizedVersion(info["CFBundleShortVersionString"] as? String ?? "0.0"),
+            appVersion: AppVersion.normalized(info["CFBundleShortVersionString"] as? String),
             build: String((info["CFBundleVersion"] as? String ?? "0").prefix(32)),
             osVersion: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
             deviceModel: String(hardwareModel().prefix(64)),
@@ -65,12 +66,6 @@ public struct SupportContext: Sendable, Hashable, Encodable {
             recentEvents: recentEvents,
             campaignsShown: campaignsShown
         )
-    }
-
-    static func normalizedVersion(_ raw: String) -> String {
-        let parts = raw.split(separator: ".").prefix(3)
-        guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCIIDigit) }) else { return "0.0" }
-        return parts.joined(separator: ".")
     }
 
     static func hardwareModel() -> String {
@@ -102,8 +97,4 @@ public struct SupportContext: Sendable, Hashable, Encodable {
         try c.encode(Array(recentEvents.prefix(20)), forKey: .recentEvents)
         try c.encode(Array(campaignsShown.prefix(10)), forKey: .campaignsShown)
     }
-}
-
-private extension Character {
-    var isASCIIDigit: Bool { isASCII && isNumber }
 }

@@ -8,6 +8,7 @@ import ConfigTesting
 import Foundation
 import MediaAppGrowStack
 import MediaCore
+import RulesCore
 import SessionsAppGrowStack
 import SessionsCore
 import SessionsTesting
@@ -45,14 +46,17 @@ final class Env: @unchecked Sendable {
     func stack(firstSeenMs: Int?, reason: AppEnvironment.Reason = .simulator) -> AppGrowStack {
         AppGrowStack(
             publicKey: "pk_flow",
+            signingKeys: [],
             server: .staging,
             installID: "flow-install",
+            assignment: { nil },
+            storefront: { nil },
             firstSeenAt: firstSeenMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
             app: AppGrowStackApp(platform: "ios", version: "2.0.0", build: "200", environment: AppEnvironment(reason: reason), lang: "ja", region: "JP"),
             storage: stackStorage,
             deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "flow-device"),
             http: FakeHTTP(env: self),
-            segmentStore: MemoryAppGrowStackSegmentStore(),
+            meStore: MemoryAppGrowStackMeStore(),
             now: { [clock] in Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000) }
         )
     }
@@ -166,7 +170,7 @@ final class ConfigStore: Store {
             guard let key = args["key"]?.string, let type = args["type"]?.string.flatMap(ConfigFlagType.init(rawValue:)) else {
                 throw FlowError(code: "bad_args", message: "key and type")
             }
-            let fallback = ConfigJSON.parse(args["default"]?.data ?? Data("null".utf8)) ?? .null
+            let fallback = JSONValue.parse(args["default"]?.data ?? Data("null".utf8)) ?? .null
             let read = config.read(key, as: type, default: fallback)
             lastRead = .object(["key": .string(key), "value": J.parse(read.value.data()) ?? .null,
                                 "source": .string(read.source.rawValue), "variant": read.variant.map(J.string) ?? .null])

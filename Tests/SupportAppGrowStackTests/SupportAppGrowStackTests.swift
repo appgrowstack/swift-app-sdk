@@ -1,6 +1,7 @@
 import AppEnvironment
 import AppGrowStackCore
 import Foundation
+import RulesCore
 import SupportAppGrowStack
 import SupportCore
 import Testing
@@ -29,7 +30,7 @@ let ticketJSON = #"{"tickets":[{"ticket_id":"tkt_0123456789abcdef","status":"ans
 let articlesJSON = #"{"articles":[{"slug":"cancel-subscription","lang":"ja","title":"サブスクリプションを解約する","summary":"iPhoneはApp Store、AndroidはGoogle Playで解約します。","url":"https://gohobishukan.com/help/cancel-subscription/","tags":["billing"],"updated_at":1}]}"#
 
 func stack(_ http: FakeHTTP, server: AppGrowStackServer = .production) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: server, installID: "A1B2C3D4-0000-4000-8000-000000000001",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: server, installID: "A1B2C3D4-0000-4000-8000-000000000001", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "3.2.0", build: "120", environment: AppEnvironment(reason: .appStore), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }

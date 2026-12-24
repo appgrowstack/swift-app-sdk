@@ -1,5 +1,6 @@
 import Foundation
 import PurchasesCore
+import RulesCore
 
 public enum PaywallOutcome: Sendable, Hashable {
     case entitled(EntitlementSource)
@@ -76,7 +77,6 @@ public final class Paywall {
     let record: @Sendable (RemoteScreenEvent) -> Void
     let now: @Sendable () -> Date
     private let bundledData: @Sendable () -> Data?
-    private let publicKeys: [CampaignSigningKey]
     private let appName: String
     public let forEntitled: Set<String>
     public var closableMinimalPlacements: Set<String> = []
@@ -87,7 +87,7 @@ public final class Paywall {
 
     public init(runtime: CampaignRuntime, presenter: any PaywallPresenting, purchasing: any StorePurchasing, entitlements: EntitlementResolver,
                 offerWindows: OfferWindows = OfferWindows(), bundled: @escaping @Sendable () -> Data? = { nil },
-                publicKeys: [CampaignSigningKey] = [], appName: String = Paywall.displayName(),
+                appName: String = Paywall.displayName(),
                 forEntitled: Set<String> = Paywall.forEntitledPlacements, now: @escaping @Sendable () -> Date = { Date() },
                 record: @escaping @Sendable (RemoteScreenEvent) -> Void = { _ in }) {
         self.runtime = runtime
@@ -96,7 +96,6 @@ public final class Paywall {
         self.entitlements = entitlements
         self.offerWindows = offerWindows
         self.bundledData = bundled
-        self.publicKeys = publicKeys
         self.appName = appName
         self.forEntitled = forEntitled
         self.now = now
@@ -184,9 +183,8 @@ public final class Paywall {
     }
 
     public func reportClosed(_ close: CampaignPaywallClose) async {
-        guard let follow = await followUp(close) else { return }
-        _ = await runSession(follow.choice, follow.request, set: follow.set, closeButton: nil, startAt: nil, via: nil, countsShown: true,
-                             over: false).end
+        guard let follow = await followUp([close]) else { return }
+        _ = await runSession(follow.choice, follow.request, set: follow.set, closeButton: nil, startAt: nil, via: nil, recording: .campaign).end
     }
 
     struct Resolution {
@@ -198,7 +196,7 @@ public final class Paywall {
         let choice: CampaignScreenChoice
         let request: RemoteScreenRequest
         let set: CampaignSet
-        let kind: PaywallGateDecision.Shown
+        let recording: PaywallSession.Recording
     }
 
     func resolve(_ placement: String, signal: [String: CampaignValue], tappedAt: ContinuousClock.Instant?, forced: PaywallForce?,
@@ -207,6 +205,8 @@ public final class Paywall {
         busy = true
         defer { busy = false }
         let started = ContinuousClock.now
+        let registeredAtMs = runtime.screens.clock.nowMs()
+        let sinceTapMs = tappedAt.map { CampaignRuntime.milliseconds(started - $0) } ?? 0
         let entitlement = forced == nil ? await currentEntitlement() : Entitlement.initial
         let file = bundled()
         let fallbackGate = (runtime.engine.set ?? file?.set)?.fallbackGate(placement) ?? .none
@@ -220,8 +220,7 @@ public final class Paywall {
         case .campaign(let campaign):
             if let set = runtime.engine.set, let choice = await runtime.engine.forcedScreen(placement: placement, campaign: campaign),
                let request = await runtime.request(choice, source: nil, values) {
-                runtime.remember(choice)
-                shown = Shown(choice: choice, request: request, set: set, kind: .campaign)
+                shown = Shown(choice: choice, request: request, set: set, recording: .campaign)
             }
         case .screen(let id):
             if let set = runtime.engine.set ?? file?.set, let (screen, params) = CampaignRules.screen(.id(id), set: set,
@@ -229,18 +228,18 @@ public final class Paywall {
                 let choice = CampaignScreenChoice(campaign: Self.debugCampaign, screen: screen, setVersion: set.version, placement: placement,
                                                   params: params)
                 if let request = await runtime.request(choice, source: nil, values, set: set) {
-                    shown = Shown(choice: choice, request: request, set: set, kind: .bundled)
+                    shown = Shown(choice: choice, request: request, set: set, recording: .nothing)
                 }
             }
         case nil: break
         }
         if forced == nil, let resolved = await runtime.resolve(placement, source: nil, values, signal: signal), let set = runtime.engine.set {
-            shown = Shown(choice: resolved.choice, request: resolved.request, set: set, kind: .campaign)
+            shown = Shown(choice: resolved.choice, request: resolved.request, set: set, recording: .campaign)
         }
         if shown == nil, fallbackGate == .purchase, let file, let choice = file.choice(placement, params: runtime.engine.campaignParams),
            let request = await runtime.request(choice, source: nil, values, set: file.set) {
             await presenter.seed(file.bundles)
-            shown = Shown(choice: choice, request: request, set: file.set, kind: .bundled)
+            shown = Shown(choice: choice, request: request, set: file.set, recording: .presentation)
         }
         guard let shown else {
             if fallbackGate == .none { return finish(placement, campaign: nil, outcome: .skipped, featureCalled: true, started: started) }
@@ -249,19 +248,20 @@ public final class Paywall {
         }
         let watcher = watchEntitlement()
         defer { watcher.cancel() }
-        let outcome = await showPaywall(shown, placement: placement, tappedAt: tappedAt)
+        let timing = PaywallSession.Timing(tappedAtMs: registeredAtMs - sinceTapMs, sinceTapMs: sinceTapMs, decidedAtMs: runtime.screens.clock.nowMs())
+        let outcome = await showPaywall(shown, placement: placement, timing: timing)
         let gate = (shown.choice.paywall ?? CampaignPaywall()).resolvedGate
         return finish(placement, campaign: shown.choice.campaign, outcome: outcome,
                       featureCalled: PaywallRules.featureCalled(gate: gate, outcome: outcome.name), started: started)
     }
 
-    private func showPaywall(_ shown: Shown, placement: String, tappedAt: ContinuousClock.Instant?) async -> PaywallOutcome {
+    private func showPaywall(_ shown: Shown, placement: String, timing: PaywallSession.Timing) async -> PaywallOutcome {
         let values = shown.choice.paywall ?? CampaignPaywall()
         let gate = values.resolvedGate
         let followUpPossible = values.resolvedCloseButton == .ifFollowUp ? await hasFollowUp(placement, choice: shown.choice) : false
         let closeButton = values.showsCloseButton(followUp: followUpPossible)
         let original = await runSession(shown.choice, shown.request, set: shown.set, closeButton: closeButton, startAt: nil, via: nil,
-                                        countsShown: shown.kind == .campaign, over: false, tappedAt: tappedAt)
+                                        recording: shown.recording, staysOpenWhenClosed: true, timing: timing)
         var end = original.end
         while true {
             switch end {
@@ -283,15 +283,15 @@ public final class Paywall {
                     end = await original.session.run()
                     continue
                 }
-            case .closed(let close):
-                let follow = await followUp(close)
+            case .closed(let closes):
+                let follow = await followUp(closes)
                 if gate == .purchase {
                     guard let follow else {
                         await original.session.close()
                         return .closed
                     }
                     let result = await runSession(follow.choice, follow.request, set: follow.set, closeButton: nil, startAt: nil, via: nil,
-                                                  countsShown: true, over: true).end
+                                                  recording: .campaign).end
                     switch result {
                     case .purchased, .restored, .entitled:
                         await original.session.close()
@@ -308,7 +308,7 @@ public final class Paywall {
                 await original.session.close()
                 guard let follow else { return .closed }
                 let result = await runSession(follow.choice, follow.request, set: follow.set, closeButton: nil, startAt: nil, via: nil,
-                                              countsShown: true, over: false).end
+                                              recording: .campaign).end
                 switch result {
                 case .purchased: return .purchased(productID: lastTransaction?.productID)
                 case .restored: return .restored
@@ -320,35 +320,42 @@ public final class Paywall {
     }
 
     private func openOffer(over session: PaywallSession, set: CampaignSet) async -> PaywallSession.End {
-        guard let window = offerWindows.all.first(where: { $0.state == .open }) else { return .closed(nil) }
+        guard let window = offerWindows.all.first(where: { $0.state == .open }) else { return .closed([]) }
         for campaign in set.campaigns where campaign.type == .screen {
             guard let flow = campaign.flow, let stepID = flow.step(offer: window.offerID), let step = flow.steps[stepID],
                   let (screen, params) = CampaignRules.screen(step.screen, set: set, params: runtime.engine.campaignParams) else { continue }
             let choice = CampaignScreenChoice(campaign: campaign.id, screen: screen, setVersion: set.version, placement: session.placement,
                                               params: params, paywall: campaign.paywall, flow: flow)
             guard let request = await runtime.request(choice, source: nil, runtime.facts.values, set: set) else { continue }
-            return await runSession(choice, request, set: set, closeButton: nil, startAt: stepID, via: Self.bannerVia, countsShown: false, over: true).end
+            return await runSession(choice, request, set: set, closeButton: nil, startAt: stepID, via: Self.bannerVia, recording: .continued).end
         }
-        return .closed(nil)
+        return .closed([])
     }
 
     private func runSession(_ choice: CampaignScreenChoice, _ request: RemoteScreenRequest, set: CampaignSet, closeButton: Bool?, startAt: String?,
-                            via: String?, countsShown: Bool, over: Bool, tappedAt: ContinuousClock.Instant? = nil)
+                            via: String?, recording: PaywallSession.Recording, staysOpenWhenClosed: Bool = false,
+                            timing: PaywallSession.Timing? = nil)
         async -> (session: PaywallSession, end: PaywallSession.End) {
         let values = choice.paywall ?? CampaignPaywall()
         let session = PaywallSession(paywall: self, choice: choice, set: set, firstRequest: request,
-                                     closeButton: closeButton ?? values.showsCloseButton(followUp: false), countsShown: countsShown, tappedAt: tappedAt)
+                                     closeButton: closeButton ?? values.showsCloseButton(followUp: false), recording: recording, timing: timing)
         guard await session.start(at: startAt, via: via) else { return (session, .notShown) }
         let end = await session.run()
-        switch end {
-        case .closed where over: await session.close()
-        default: break
-        }
+        if case .closed = end, !staysOpenWhenClosed { await session.close() }
         return (session, end)
     }
 
-    private func followUp(_ close: CampaignPaywallClose?) async -> (choice: CampaignScreenChoice, request: RemoteScreenRequest, set: CampaignSet)? {
-        guard let close, let signal = await runtime.engine.paywallClosed(close),
+    @discardableResult
+    func recordDeclines(_ closes: [CampaignPaywallClose]) async -> (close: CampaignPaywallClose, signal: CampaignDeclineSignal)? {
+        var last: (close: CampaignPaywallClose, signal: CampaignDeclineSignal)?
+        for close in closes {
+            if let signal = await runtime.engine.paywallClosed(close) { last = (close, signal) }
+        }
+        return last
+    }
+
+    private func followUp(_ closes: [CampaignPaywallClose]) async -> (choice: CampaignScreenChoice, request: RemoteScreenRequest, set: CampaignSet)? {
+        guard let (close, signal) = await recordDeclines(closes),
               !CampaignDeclineSignal.followUpPlacements.contains(close.placement),
               let resolved = await runtime.resolve(signal.placement, source: nil, runtime.facts.values, signal: signal.props),
               let set = runtime.engine.set else { return nil }
@@ -403,7 +410,7 @@ public final class Paywall {
 
     func bundled() -> PaywallBundledFile? {
         if let bundledFile { return bundledFile }
-        let file = bundledData().flatMap { PaywallBundledFile.load($0, registry: runtime.engine.registry, keys: publicKeys) }
+        let file = bundledData().flatMap { PaywallBundledFile.load($0, registry: runtime.engine.registry, keys: runtime.engine.signingKeys) }
         bundledFile = .some(file)
         return file
     }
@@ -422,11 +429,12 @@ public final class Paywall {
     }
 
     private func finish(_ placement: String, campaign: String?, outcome: PaywallOutcome, featureCalled: Bool, started: ContinuousClock.Instant) -> Resolution {
-        var props: [(String, ScreenJSON)] = [("placement", .string(placement))]
-        if let campaign { props.append(("campaign", .string(campaign))) }
-        props += [("outcome", .string(outcome.name.rawValue)), ("feature_called", .bool(featureCalled)),
-                  ("ms", .int(CampaignRuntime.milliseconds(ContinuousClock.now - started)))]
-        record(RemoteScreenEvent(name: "paywall_gate_resolved", props: ScreenObject(props)))
+        var props: [String: JSONValue] = [
+            "placement": .string(placement), "outcome": .string(outcome.name.rawValue), "feature_called": .bool(featureCalled),
+            "ms": .int(CampaignRuntime.milliseconds(ContinuousClock.now - started)),
+        ]
+        props["campaign"] = campaign.map(JSONValue.string)
+        record(RemoteScreenEvent(name: "paywall_gate_resolved", props: props))
         return Resolution(outcome: outcome, featureCalled: featureCalled)
     }
 }
@@ -435,13 +443,24 @@ public final class Paywall {
 final class PaywallSession {
     enum End: Sendable, Hashable {
         case purchased, restored, entitled, openOffer, notShown
-        case closed(CampaignPaywallClose?)
+        case closed([CampaignPaywallClose])
+    }
+
+    enum Recording {
+        case campaign, continued, presentation, nothing
+    }
+
+    struct Timing {
+        let tappedAtMs: Int
+        let sinceTapMs: Int
+        let decidedAtMs: Int
     }
 
     private struct Step {
         let id: String
         var handle: PaywallStepHandle
         var request: RemoteScreenRequest
+        var ended = false
     }
 
     unowned let paywall: Paywall
@@ -449,22 +468,24 @@ final class PaywallSession {
     let set: CampaignSet
     let firstRequest: RemoteScreenRequest
     let closeButton: Bool
-    let countsShown: Bool
-    let tappedAt: ContinuousClock.Instant?
+    let recording: Recording
+    private var timing: Timing?
     private var stack: [Step] = []
     private var kinds: [String: RemoteScreenKind] = [:]
     private var shownOnce = false
+    private var closedBy = RemoteScreenCloseHow.closeButton
+    private var closes: [CampaignPaywallClose] = []
     private var expiry: Task<Void, Never>?
 
-    init(paywall: Paywall, choice: CampaignScreenChoice, set: CampaignSet, firstRequest: RemoteScreenRequest, closeButton: Bool, countsShown: Bool,
-         tappedAt: ContinuousClock.Instant?) {
+    init(paywall: Paywall, choice: CampaignScreenChoice, set: CampaignSet, firstRequest: RemoteScreenRequest, closeButton: Bool, recording: Recording,
+         timing: Timing?) {
         self.paywall = paywall
         self.choice = choice
         self.set = set
         self.firstRequest = firstRequest
         self.closeButton = closeButton
-        self.countsShown = countsShown
-        self.tappedAt = tappedAt
+        self.recording = recording
+        self.timing = timing
         if let flow = choice.flow {
             for (id, step) in flow.steps {
                 if let (screen, _) = CampaignRules.screen(step.screen, set: set, params: paywall.runtime.engine.campaignParams) {
@@ -486,7 +507,7 @@ final class PaywallSession {
             request.paywall = context(stepID: nil, step: nil, offer: nil)
             guard let handle = await open(request) else { return false }
             stack = [Step(id: "", handle: handle, request: request)]
-            markShown(request)
+            await markShown(request, params: choice.params)
             return true
         }
         let answer: ScreenFlowStepAnswer
@@ -508,12 +529,17 @@ final class PaywallSession {
                 return .entitled
             case .openOffer:
                 return .openOffer
+            case .closed(let how):
+                closedBy = how
+                endStep(stack.count - 1)
+            case .next:
+                closedBy = .action
             default:
                 break
             }
             guard let flow = choice.flow else {
                 switch end {
-                case .closed: return .closed(presenter.paywallClose(top.handle))
+                case .closed: return .closed(takeCloses())
                 case .purchased:
                     await close(.purchased)
                     return .purchased
@@ -541,16 +567,17 @@ final class PaywallSession {
                     await close(.purchased)
                     return end == .restored ? .restored : .purchased
                 }
-                let close = presenter.paywallClose(top.handle)
                 await closeAbove(0)
-                return .closed(close)
+                endStep(0)
+                return .closed(takeCloses())
             }
             if !(await show(to, presentation: presentation, from: top.id, via: input.name)) {
                 await close()
-                return .closed(nil)
+                await paywall.recordDeclines(takeCloses())
+                return .closed([])
             }
         }
-        return .closed(nil)
+        return .closed([])
     }
 
     func reopenBase(banner: Bool) async -> Bool {
@@ -565,23 +592,38 @@ final class PaywallSession {
         request.paywall = context
         guard await presenter.reopenStep(base.handle, with: request) else { return false }
         base.request = request
+        base.ended = false
         stack = [base]
         return true
     }
 
-    func close(_ how: RemoteScreenCloseHow = .closeButton) async {
+    func close(_ how: RemoteScreenCloseHow? = nil) async {
         expiry?.cancel()
         guard let base = stack.first else { return }
         await presenter.closeStep(base.handle)
         stack = []
-        if shownOnce, countsShown { await paywall.runtime.engine.screenFinished(choice, closedBy: how) }
+        if shownOnce, recording == .campaign || (recording == .continued && how == .purchased) {
+            await paywall.runtime.engine.screenFinished(choice, closedBy: how ?? closedBy)
+        }
         paywall.runtime.forget(choice)
     }
 
     private func closeAbove(_ index: Int) async {
         guard stack.count > index + 1 else { return }
+        for dropped in stack.indices.reversed() where dropped > index { endStep(dropped) }
         await presenter.closeStep(stack[index + 1].handle)
         stack = Array(stack[...index])
+    }
+
+    private func endStep(_ index: Int) {
+        guard stack.indices.contains(index), !stack[index].ended else { return }
+        stack[index].ended = true
+        if let close = presenter.endStep(stack[index].handle) { closes.append(close) }
+    }
+
+    private func takeCloses() -> [CampaignPaywallClose] {
+        defer { closes = [] }
+        return closes
     }
 
     private func show(_ stepID: String, presentation: ScreenFlowPresentation, from: String?, via: String?) async -> Bool {
@@ -593,10 +635,10 @@ final class PaywallSession {
             window = paywall.offerWindows.window(offer.id)
             if window == nil, let started = await paywall.offerWindows.start(offer) {
                 window = started
-                paywall.record(RemoteScreenEvent(name: "offer_window_started", props: ScreenObject([
-                    ("offer", .string(offer.id)), ("ends_at", .int(Int((started.endsAt.timeIntervalSince1970 * 1000).rounded()))),
-                    ("campaign", .string(choice.campaign)), ("flow_step", .string(stepID)),
-                ])))
+                paywall.record(RemoteScreenEvent(name: "offer_window_started", props: [
+                    "offer": .string(offer.id), "ends_at": .int(Int((started.endsAt.timeIntervalSince1970 * 1000).rounded())),
+                    "campaign": .string(choice.campaign), "flow_step": .string(stepID),
+                ]))
             }
         }
         let offering = offer?.offering?.rawValue ?? step.offering?.rawValue ?? choice.paywall?.offering?.rawValue
@@ -613,6 +655,7 @@ final class PaywallSession {
             await closeAbove(index)
             guard await presenter.reopenStep(stack[index].handle, with: request) else { return false }
             stack[index].request = request
+            stack[index].ended = false
             handle = stack[index].handle
         case .overlay:
             handle = await open(request)
@@ -620,42 +663,51 @@ final class PaywallSession {
         case .replace, .close:
             if let base = stack.first {
                 await closeAbove(0)
-                handle = await presenter.replaceStep(base.handle, with: request) { [weak self] presented in self?.presented(presented, request) }
+                endStep(0)
+                let timing = takeTiming()
+                handle = await presenter.replaceStep(base.handle, with: request) { [weak self] presented in self?.presented(presented, timing) }
             } else {
                 handle = await open(request)
             }
             if let handle { stack = [Step(id: stepID, handle: handle, request: request)] }
         }
         guard handle != nil else { return false }
-        markShown(request)
-        var props: [(String, ScreenJSON)] = [("campaign", .string(choice.campaign)), ("placement", .string(placement)), ("flow_step", .string(stepID)),
-                                             ("screen", .string(request.screen.id))]
-        if let from { props.append(("from_step", .string(from))) }
-        if let via { props.append(("via", .string(via))) }
-        paywall.record(RemoteScreenEvent(name: "paywall_step_shown", props: ScreenObject(props)))
+        await markShown(request, params: params)
+        var props: [String: JSONValue] = ["campaign": .string(choice.campaign), "placement": .string(placement), "flow_step": .string(stepID),
+                                          "screen": .string(request.screen.id)]
+        props["from_step"] = from.map(JSONValue.string)
+        props["via"] = via.map(JSONValue.string)
+        paywall.record(RemoteScreenEvent(name: "paywall_step_shown", props: props))
         armExpiry(window, stepID: stepID)
         return true
     }
 
-    private func markShown(_ request: RemoteScreenRequest) {
-        guard !shownOnce else { return }
+    private func markShown(_ request: RemoteScreenRequest, params: [String]) async {
+        let isFirst = !shownOnce
         shownOnce = true
-        guard countsShown else { return }
-        paywall.runtime.remember(choice)
-        paywall.runtime.shown(request)
+        guard recording != .nothing else { return }
+        params.forEach(paywall.runtime.engine.campaignParams.expose)
+        guard recording == .campaign else { return }
+        paywall.runtime.exposePrice(request)
+        if isFirst { await paywall.runtime.engine.screenShown(choice.exposing([])) }
     }
 
     private func open(_ request: RemoteScreenRequest) async -> PaywallStepHandle? {
         let registeredAtMs = paywall.runtime.screens.clock.nowMs()
-        let handle = await presenter.openStep(request, registeredAtMs: registeredAtMs) { [weak self] presented in self?.presented(presented, request) }
-        return handle
+        let timing = takeTiming()
+        return await presenter.openStep(request, registeredAtMs: registeredAtMs) { [weak self] presented in self?.presented(presented, timing) }
     }
 
-    private func presented(_ presented: RemoteScreenPresented, _ request: RemoteScreenRequest) {
-        let sinceTapMs = tappedAt.map { CampaignRuntime.milliseconds(ContinuousClock.now - $0) } ?? 0
+    private func takeTiming() -> Timing {
+        defer { timing = nil }
         let nowMs = paywall.runtime.screens.clock.nowMs()
-        paywall.runtime.engine.screenPresented(choice, CampaignScreenMapping.presented(presented, sinceTapMs: sinceTapMs, factsMs: nil,
-                                                                                         tappedAtMs: nowMs - sinceTapMs, decidedAtMs: nowMs))
+        return timing ?? Timing(tappedAtMs: nowMs, sinceTapMs: 0, decidedAtMs: nowMs)
+    }
+
+    private func presented(_ presented: RemoteScreenPresented, _ timing: Timing) {
+        guard recording != .nothing else { return }
+        paywall.runtime.engine.screenPresented(choice, CampaignScreenMapping.presented(presented, sinceTapMs: timing.sinceTapMs, factsMs: nil,
+                                                                                         tappedAtMs: timing.tappedAtMs, decidedAtMs: timing.decidedAtMs))
     }
 
     private func armExpiry(_ window: OfferWindow?, stepID: String) {

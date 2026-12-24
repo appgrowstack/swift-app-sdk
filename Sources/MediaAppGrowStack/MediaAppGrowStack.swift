@@ -1,7 +1,7 @@
 import AppGrowStackCore
-import ConfigCore
 import Foundation
 import MediaCore
+import RulesCore
 
 public struct MediaCatalogFetchFailure: Error, Sendable, Hashable {
     public let status: Int
@@ -15,7 +15,6 @@ public struct AppGrowStackMediaCatalogSource: MediaCatalogSource {
     public static let countryHeader = "AppGrowStack-Country"
 
     let stack: AppGrowStack
-    let publicKeys: [ConfigSigningKey]
 
     public func fetch(etag: String?) async throws -> MediaCatalogFetch {
         var request = stack.request("GET", "/v1/media/catalogs/\(stack.publicKey)", sdk: MediaSDK.name, version: MediaSDK.version)
@@ -27,7 +26,7 @@ public struct AppGrowStackMediaCatalogSource: MediaCatalogSource {
         let country = Self.country(response.value(forHTTPHeaderField: Self.countryHeader))
         switch response.statusCode {
         case 200:
-            guard ConfigSignature.verify(data, keys: publicKeys) else { throw MediaCatalogSignatureFailure() }
+            guard SetSignature.verify(data, keys: stack.signingKeys) else { throw MediaCatalogSignatureFailure() }
             return .fetched(data, etag: response.value(forHTTPHeaderField: "ETag"), country: country)
         case 304:
             return .notModified(country: country)
@@ -101,8 +100,8 @@ public struct AppGrowStackMediaDownloader: MediaDownloader {
 extension AppGrowStack {
     public static let mediaDirectoryName = "appgrowstack-media"
 
-    public func mediaSource(publicKeys: [ConfigSigningKey] = []) -> AppGrowStackMediaCatalogSource {
-        AppGrowStackMediaCatalogSource(stack: self, publicKeys: publicKeys)
+    public func mediaSource() -> AppGrowStackMediaCatalogSource {
+        AppGrowStackMediaCatalogSource(stack: self)
     }
 
     public func mediaPrivateURLs(userToken: @escaping @Sendable () async -> String?) -> AppGrowStackMediaPrivateURLs {
@@ -121,7 +120,6 @@ extension AppGrowStack {
     public func startMedia(
         storage: any MediaCatalogStorage = FileMediaCatalogStorage.applicationSupport(AppGrowStack.mediaDirectoryName),
         files: MediaFileStore = .caches(AppGrowStack.mediaDirectoryName),
-        publicKeys: [ConfigSigningKey] = [],
         userToken: (@Sendable () async -> String?)? = nil,
         appearance: @escaping @Sendable () -> MediaAppearance = { .light },
         scale: @escaping @Sendable () -> Double = { 2 },
@@ -129,7 +127,7 @@ extension AppGrowStack {
         record: @escaping @Sendable (MediaFailure) -> Void
     ) -> MediaLibrary {
         let library = MediaLibrary(
-            source: mediaSource(publicKeys: publicKeys),
+            source: mediaSource(),
             storage: storage,
             files: files,
             downloader: mediaDownloader(),

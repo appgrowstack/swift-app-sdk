@@ -1,6 +1,7 @@
 import ExperimentCore
 import Foundation
 import PurchasesCore
+import RulesCore
 
 package enum CampaignSetLoader {
     public static let schemaVersion = 1
@@ -87,7 +88,7 @@ package enum CampaignSetLoader {
     private static func offersOf(_ json: JSONValue?) -> [CampaignTimedOffer] {
         (json?.array ?? []).compactMap { item in
             guard let object = item.object, let id = object["id"]?.string, !id.isEmpty,
-                  let offering = object["offering"]?.string.map { OfferingID(rawValue: $0) }, offering.isValid,
+                  let offering = object["offering"]?.string.map({ OfferingID(rawValue: $0) }), offering.isValid,
                   let minutes = object["window_minutes"]?.int, (1...10080).contains(minutes) else { return nil }
             let store = object["store_offer"]?.object.map { raw in
                 CampaignTimedOffer.StoreOffer(ios: raw["ios"]?.string, android: raw["android"]?.string)
@@ -109,7 +110,7 @@ package enum CampaignSetLoader {
             if let raw = entry["min_host"] {
                 guard let platforms = raw.object else { continue }
                 if let ios = platforms["ios"] {
-                    guard let text = ios.string, CampaignVersion(text) != nil else { continue }
+                    guard let text = ios.string, AppVersion(text) != nil else { continue }
                     minHost = text
                 }
             }
@@ -150,7 +151,7 @@ package enum CampaignSetLoader {
             guard let items = value.array else { continue }
             releases[platform] = items.compactMap { item in
                 guard let row = item.object,
-                      let version = row["version"]?.string.flatMap(CampaignVersion.init(appVersion:)),
+                      let version = row["version"]?.string.flatMap(AppVersion.init(appVersion:)),
                       let releasedAt = row["released_at"]?.int,
                       let halted = row["halted"]?.bool else { return nil }
                 return CampaignRelease(version: version, releasedAt: Date(timeIntervalSince1970: Double(releasedAt) / 1000),
@@ -217,7 +218,7 @@ package enum CampaignSetLoader {
               object["purpose"]?.string != nil,
               let priority = object["priority"]?.int,
               let platforms = object["platforms"]?.array?.compactMap(\.string), !platforms.isEmpty,
-              let appVersion = ResolvedVersionRange.platforms(object["app_version"]),
+              let appVersion = AppVersionRange.platforms(object["app_version"]),
               let goals = object["goals"]?.array, !goals.isEmpty,
               let layer = object["layer"]?.string, ExperimentLayer.isName(layer),
               case .some(let holdout) = holdoutOf(object["holdout"])
@@ -275,20 +276,20 @@ package enum CampaignSetLoader {
             platforms = items.compactMap(\.string)
             guard platforms.count == items.count else { throw .invalid }
         }
-        var appVersion: [String: ResolvedVersionRange]?
+        var appVersion: [String: AppVersionRange]?
         if let raw = object["app_version"] {
-            guard let ranges = ResolvedVersionRange.platforms(raw) else { throw .invalid }
+            guard let ranges = AppVersionRange.platforms(raw) else { throw .invalid }
             appVersion = ranges
         }
-        let audience: CampaignCondition?
+        let audience: RuleCondition?
         if let raw = object["audience"], !raw.isNull {
-            audience = try CampaignCondition.parse(raw, subject: .fact, registry: registry, anyFact: true)
+            audience = try condition(raw, .facts(allowsCounts: true))
         } else {
             audience = nil
         }
-        let signalWhere: CampaignCondition?
+        let signalWhere: RuleCondition?
         if let raw = object["signal_where"], !raw.isNull {
-            signalWhere = try CampaignCondition.parse(raw, subject: .prop, registry: registry)
+            signalWhere = try condition(raw, .props)
         } else {
             signalWhere = nil
         }
@@ -334,7 +335,7 @@ package enum CampaignSetLoader {
             paywall.closeButton = button
         }
         if let raw = object["offering"] {
-            guard let offering = raw.string.map { OfferingID(rawValue: $0) }, offering.isValid else { throw .invalid }
+            guard let offering = raw.string.map({ OfferingID(rawValue: $0) }), offering.isValid else { throw .invalid }
             paywall.offering = offering
         }
         return paywall
@@ -354,7 +355,7 @@ package enum CampaignSetLoader {
             }
             var offering: OfferingID?
             if let raw = step["offering"] {
-                guard let name = raw.string.map { OfferingID(rawValue: $0) }, name.isValid else { throw .invalid }
+                guard let name = raw.string.map({ OfferingID(rawValue: $0) }), name.isValid else { throw .invalid }
                 offering = name
             }
             steps[id] = ScreenFlowStep(screen: screen, offering: offering, offer: step["offer"]?.string, next: next)
@@ -400,8 +401,7 @@ package enum CampaignSetLoader {
                 guard let seconds = raw.int, (0...maxDelaySeconds).contains(seconds) else { throw .invalid }
                 delay = seconds
             }
-            let condition = whereValue.isNull
-                ? nil : try CampaignCondition.parse(whereValue, subject: .prop, registry: registry)
+            let condition = whereValue.isNull ? nil : try Self.condition(whereValue, .props)
             triggers.append(CampaignTrigger(id: id, event: event, condition: condition, waitSeconds: wait, whereJSON: whereValue,
                                             count: try triggerCountOf(object["count"]), delaySeconds: delay))
         }
@@ -417,16 +417,24 @@ package enum CampaignSetLoader {
               let value = object[op.rawValue]?.int, value >= 1 else { throw .invalid }
         var withinDays: Int?
         if let raw = object["within_days"] {
-            guard let days = raw.int, (1...CampaignCondition.maxCountDays).contains(days) else { throw .invalid }
+            guard let days = raw.int, (1...RuleCondition.maxCountDays).contains(days) else { throw .invalid }
             withinDays = days
         }
         return CampaignTriggerCount(op: op, value: value, withinDays: withinDays)
     }
 
-    private static func audienceOf(_ json: JSONValue?, registry: CampaignRegistry) throws(CampaignRejection) -> CampaignCondition? {
+    private static func condition(_ json: JSONValue, _ grammar: RuleGrammar) throws(CampaignRejection) -> RuleCondition {
+        do {
+            return try RuleCondition.parse(json, grammar)
+        } catch {
+            throw CampaignRejection(rule: error)
+        }
+    }
+
+    private static func audienceOf(_ json: JSONValue?, registry: CampaignRegistry) throws(CampaignRejection) -> RuleCondition? {
         guard let json else { throw .invalid }
         if json.isNull { return nil }
-        return try CampaignCondition.parse(json, subject: .fact, registry: registry)
+        return try condition(json, .facts(allowsCounts: true, knowsFact: { registry.fact($0) != nil }))
     }
 
     private static func limitsOf(_ json: JSONValue?, registry: CampaignRegistry) throws(CampaignRejection) -> CampaignLimits {
@@ -457,8 +465,7 @@ package enum CampaignSetLoader {
         for item in items {
             guard let object = item.object, let event = object["event"]?.string, !event.isEmpty,
                   let whereValue = object["where"] else { throw .invalid }
-            let condition = whereValue.isNull
-                ? nil : try CampaignCondition.parse(whereValue, subject: .prop, registry: registry)
+            let condition = whereValue.isNull ? nil : try Self.condition(whereValue, .props)
             events.append(CampaignLaunchEvent(event: event, condition: condition))
         }
         return events

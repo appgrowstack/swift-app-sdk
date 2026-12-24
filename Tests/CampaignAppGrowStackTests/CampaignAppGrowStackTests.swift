@@ -3,6 +3,7 @@ import AppGrowStackCore
 import CampaignAppGrowStack
 import CampaignCore
 import Foundation
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -27,9 +28,9 @@ struct Offline: Error {}
 private var clientPattern: Regex<(Substring, Substring, Substring?, Substring?)> { #/^(ios|android)\/\d+\.\d+(\.\d+)?\/[a-z][a-z0-9-]{1,40}\/\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/# }
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "a1",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: .production, installID: "a1", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .appStore), lang: "ja"),
-                 storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
+                 storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http, meStore: MemoryAppGrowStackMeStore())
 }
 
 let bundled = BundledCampaignSetFetcher(data: Data(#"{"version":1,"campaigns":[]}"#.utf8))
@@ -54,10 +55,16 @@ struct CampaignAppGrowStackTests {
         #expect(http.requests[1].value(forHTTPHeaderField: "If-None-Match") == "\"v4\"")
     }
 
+    @Test func theSourceCarriesTheKeysOfTheStack() {
+        let stack = stack(FakeHTTP([]))
+        #expect(stack.campaignSource().signingKeys == [SigningKey(id: "k1", publicKey: Data(count: 32))])
+        #expect(stack.campaignSource(fallback: bundled).signingKeys == stack.signingKeys)
+    }
+
     @Test func contextCarriesTheBuildAndTheEarlierFirstSeenDate() {
         let earlier = Date(timeIntervalSince1970: 1_700_000_000)
         let storage = MemoryAppGrowStackStorage(firstSeenAt: Date(timeIntervalSince1970: 1_760_000_000))
-        let stack = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1", firstSeenAt: earlier,
+        let stack = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: "a1", assignment: { nil }, storefront: { nil }, firstSeenAt: earlier,
                                  app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .testFlight), lang: "ja", region: "JP"),
                                  storage: storage, deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP([]))
         let context = stack.campaignContext
@@ -72,7 +79,7 @@ struct CampaignAppGrowStackTests {
 
     @Test func theBundledSetIsUsedOnlyUntilTheFirstFetch() async throws {
         let offline = stack(FakeHTTP([.failure(Offline()), .failure(Offline())])).campaignSource(fallback: bundled)
-        #expect(try await offline.fetch(etag: nil) == .fetched(Data(#"{"version":1,"campaigns":[]}"#.utf8), etag: bundled.etag))
+        #expect(try await offline.fetch(etag: nil) == .bundled(Data(#"{"version":1,"campaigns":[]}"#.utf8), etag: bundled.etag))
         await #expect(throws: Offline.self) { try await offline.fetch(etag: "\"v4\"") }
         await #expect(throws: Offline.self) { try await stack(FakeHTTP([.failure(Offline())])).campaignSource().fetch(etag: nil) }
     }

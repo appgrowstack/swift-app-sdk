@@ -4,6 +4,7 @@ import AppGrowStackCore
 import AppLinks
 import CampaignCore
 import Foundation
+import RulesCore
 import SessionsCore
 import SessionsTesting
 import SetupAppGrowStack
@@ -36,7 +37,7 @@ struct TestEvent: AnalyticsEvent {
 @MainActor
 func setup(environment: AppEnvironment = AppEnvironment(reason: .appStore), stack withStack: Bool = true) -> AppGrowStackSetup {
     let stack = withStack ? AppGrowStack(
-        publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99", firstSeenAt: nil,
+        publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99", assignment: { nil }, storefront: { nil }, firstSeenAt: nil,
         app: AppGrowStackApp(version: "3.3.0", build: "1", environment: environment, lang: "ja"),
         storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc")) : nil
     let sessions = AppSessions(sink: RecordingSessionSink(), deviceInfo: {
@@ -66,7 +67,7 @@ struct AppGrowStackSetupTests {
     @Test func theRemoteScreenRecordKeepsOnlyScalarProps() {
         let tracked = Tracked()
         let record = setup().remoteScreenRecord(tracked.track)
-        record(RemoteScreenEvent(name: "paywall_shown", props: ScreenObject([("nth", .int(2)), ("screen", .string("a")), ("extra", .null)])))
+        record(RemoteScreenEvent(name: "paywall_shown", props: ["nth": .int(2), "screen": .string("a"), "extra": .null]))
         #expect(tracked.all.first?.parameters == ["nth": .count(2), "screen": .text("a")])
         #expect(tracked.all.first?.kind == .impression)
     }
@@ -122,7 +123,7 @@ struct AppGrowStackSetupTests {
     }
 
     @Test func noKeyMeansNoStack() {
-        let s = AppGrowStackSetup(installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99", uid: { nil }, publicKey: nil,
+        let s = AppGrowStackSetup(installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99", uid: { nil }, publicKey: nil, signingKeys: [],
                                   environment: AppEnvironment(reason: .simulator))
         #expect(s.stack == nil)
         #expect(s.attribution == nil)

@@ -3,6 +3,7 @@ import AppGrowStackCore
 import AppLinks
 import Foundation
 import LinksAppGrowStack
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -25,7 +26,7 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 struct Offline: Error {}
 
 func stack(_ http: FakeHTTP, environment: AppEnvironment = AppEnvironment(reason: .appStore)) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .staging, installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: .staging, installID: "3F2A9C1E-0B7D-4E55-9A10-7C3D2B1A0F99", assignment: { nil }, storefront: { nil },
                  firstSeenAt: Date(timeIntervalSince1970: 1_700_000_000),
                  app: AppGrowStackApp(version: "3.3.0", build: "1", environment: environment, lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)

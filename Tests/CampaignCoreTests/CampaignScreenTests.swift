@@ -3,6 +3,7 @@ import CampaignTesting
 import CryptoKit
 import ExperimentCore
 import Foundation
+import RulesCore
 import Testing
 
 private let shaA = String(repeating: "a", count: 64)
@@ -37,7 +38,7 @@ private func screenSet(_ campaigns: [[String: Any]] = [screenCampaign()]) -> Dat
     Fixture.set([], extra: ["screen_campaigns": campaigns, "screens": screens, "pricing": pricing])
 }
 
-private final class ParamBox: @unchecked Sendable {
+final class ParamBox: @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String]
     private var shown: [String] = []
@@ -107,7 +108,7 @@ struct CampaignScreenTests {
 
         await harness.engine.screenShown(choice)
         let shown = try #require(harness.recorder.events(named: "campaign_shown").first)
-        #expect(shown.parameters["screen"] == .string("paywall_dark_gold_v1"))
+        #expect(shown.parameters["screen"] == nil)
         #expect(shown.parameters["variant"] == nil)
         harness.engine.screenPresented(choice, CampaignScreenPresented(screen: "paywall_dark_gold_v1", render: .prepared, miss: .none,
                                                                        registerMs: 30, decideMs: 42, readyMs: 44, presentMs: 45,
@@ -271,21 +272,31 @@ struct CampaignScreenTests {
 
     @Test func aSetWhoseSignatureDoesNotMatchIsNotUsed() async throws {
         let key = Curve25519.Signing.PrivateKey()
-        let keys = [CampaignSigningKey(id: "k1", publicKey: key.publicKey.rawRepresentation)]
+        let keys = [SigningKey(id: "k1", publicKey: key.publicKey.rawRepresentation)]
         let unsigned = screenSet()
         var object = try #require(try JSONSerialization.jsonObject(with: unsigned) as? [String: Any])
-        let signature = try key.signature(for: try #require(CampaignSignature.canonical(unsigned)))
+        let signature = try key.signature(for: SetSignature.canonical(#require(JSONValue.parse(unsigned))))
         object["signature"] = signature.base64EncodedString()
         object["key_id"] = "k1"
         let signed = try JSONSerialization.data(withJSONObject: object)
 
-        let good = Harness(publicKeys: keys)
+        let good = Harness(fetcher: FakeCampaignSetFetcher(signingKeys: keys))
         await good.load(signed)
         #expect(good.engine.set?.campaigns.count == 1)
 
-        let bad = Harness(publicKeys: keys)
+        let bad = Harness(fetcher: FakeCampaignSetFetcher(signingKeys: keys))
         await bad.load(unsigned)
         #expect(bad.engine.set == nil)
         #expect(bad.recorder.events(named: "campaign_rejected").first?.parameters["reason"] == .string("bad_signature"))
+    }
+
+    @Test func theUnsignedSetShippedInTheAppIsUsedButNotSaved() async throws {
+        let keys = [SigningKey(id: "k1", publicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)]
+        let box = Harness(fetcher: FakeCampaignSetFetcher([.bundled(screenSet(), etag: "\"bundled-1\"")], signingKeys: keys))
+        await box.engine.refresh()
+        #expect(box.engine.set?.campaigns.count == 1)
+        #expect(await box.storage.loadSet() == nil)
+        #expect(await box.storage.loadState()?.etag == nil)
+        #expect(box.recorder.events(named: "campaign_rejected").isEmpty)
     }
 }

@@ -1,4 +1,4 @@
-export const CATALOG_VERSION = 16 as const;
+export const CATALOG_VERSION = 18 as const;
 export const INCLUDES = [] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
@@ -49,11 +49,13 @@ export const AssignmentSource = ["app_transaction", "android_id", "install_id"] 
 export type AssignmentSource = (typeof AssignmentSource)[number];
 export const ExposureSurface = ["param", "screen", "price"] as const;
 export type ExposureSurface = (typeof ExposureSurface)[number];
+export const ConfigRejectedReason = ["parse_error", "schema_too_new", "invalid", "type_mismatch", "bad_signature"] as const;
+export type ConfigRejectedReason = (typeof ConfigRejectedReason)[number];
 export const CampaignSide = ["treatment", "holdout"] as const;
 export type CampaignSide = (typeof CampaignSide)[number];
 export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn", "count_not_ready", "moved_on", "screen_missing"] as const;
 export type CampaignSkipReason = (typeof CampaignSkipReason)[number];
-export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid", "unknown_placement", "unknown_action", "unknown_asset", "unknown_fact", "unknown_operator", "unknown_target", "missing_value", "unknown_value", "type_mismatch"] as const;
+export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid", "unknown_placement", "unknown_action", "unknown_asset", "unknown_fact", "unknown_operator", "unknown_target", "missing_value", "unknown_value", "type_mismatch", "unknown_screen", "bad_signature"] as const;
 export type CampaignRejectReason = (typeof CampaignRejectReason)[number];
 export const CampaignsLoadResult = ["fetched", "not_modified", "cached", "none"] as const;
 export type CampaignsLoadResult = (typeof CampaignsLoadResult)[number];
@@ -87,6 +89,8 @@ export const DebugMenuVia = ["shake", "tap", "link", "launch"] as const;
 export type DebugMenuVia = (typeof DebugMenuVia)[number];
 export const DebugOverrideKind = ["entitlement", "purchase", "clock", "experiment", "source"] as const;
 export type DebugOverrideKind = (typeof DebugOverrideKind)[number];
+export const SdkMisconfiguredReason = ["signing_keys_missing"] as const;
+export type SdkMisconfiguredReason = (typeof SdkMisconfiguredReason)[number];
 export const MediaFailedReason = ["unknown_key", "no_variant", "download_failed", "hash_mismatch", "not_entitled", "kind_mismatch"] as const;
 export type MediaFailedReason = (typeof MediaFailedReason)[number];
 export const LinkOpenedKind = ["short", "store_page", "app", "deferred"] as const;
@@ -301,6 +305,14 @@ export const EVENTS = {
       policy_version: { type: "count", origin: "common" },
       assignment_source: { type: "enum", origin: "common", values: AssignmentSource, extensible: false },
       surface: { type: "enum", origin: "common", values: ExposureSurface, extensible: false },
+    },
+  },
+  config_rejected: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      key: { type: "token", origin: "common", pattern: "(_set|_experiment:[a-z0-9-]{3,40}|[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3})", maxLength: 64 },
+      reason: { type: "enum", origin: "common", values: ConfigRejectedReason, extensible: false },
+      set_version: { type: "count", origin: "common" },
     },
   },
   campaign_eligible: {
@@ -551,6 +563,13 @@ export const EVENTS = {
       ms: { type: "count", origin: "common" },
     },
   },
+  sdk_misconfigured: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      sdk: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+      reason: { type: "enum", origin: "common", values: SdkMisconfiguredReason, extensible: false },
+    },
+  },
   media_failed: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -608,7 +627,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped", "action_result", "startup_stage"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "config_rejected", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "sdk_misconfigured", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped", "action_result", "startup_stage"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -636,6 +655,7 @@ export interface EventProps {
   notice_opened: { notice: string; kind: NoticeKind; from: NoticeOpenSource };
   notice_link_tapped: { notice: string; kind: NoticeKind; link: NoticeLinkKind };
   experiment_exposed: { experiment: string; variant: string; layer: string; key: string; set_version: number; propensity: number; policy_version: number; assignment_source: AssignmentSource; surface: ExposureSurface };
+  config_rejected: { key: string; reason: ConfigRejectedReason; set_version: number };
   campaign_eligible: { campaign: string; set_version: number; trigger: string; side: CampaignSide; propensity: number; policy_version: number };
   campaign_skipped: { campaign: string; set_version: number; trigger: string; reason: CampaignSkipReason };
   campaign_rejected: { campaign: string; set_version: number; reason: CampaignRejectReason };
@@ -663,6 +683,7 @@ export interface EventProps {
   debug_reset: { id: string };
   debug_scenario_applied: { id: string };
   sdk_start: { sdk: string; ms: number };
+  sdk_misconfigured: { sdk: string; reason: SdkMisconfiguredReason };
   media_failed: { key: string; reason: MediaFailedReason; catalog_version: number };
   app_updated: { from_version: string; to_version: string };
   link_opened: { kind: LinkOpenedKind; target?: string; campaign?: string; code?: string; route?: string; unknown_route?: boolean };

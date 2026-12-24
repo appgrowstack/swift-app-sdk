@@ -3,6 +3,7 @@ import AppGrowStackCore
 import ConfigAppGrowStack
 import ConfigCore
 import Foundation
+import RulesCore
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -25,7 +26,7 @@ final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
 struct Offline: Error {}
 
 func stack(_ http: FakeHTTP) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", server: .production, installID: "a1",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], server: .production, installID: "a1", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "2.4.0", build: "240", environment: AppEnvironment(reason: .appStore), lang: "ja", region: "JP"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http)
 }
@@ -48,6 +49,11 @@ struct ConfigAppGrowStackTests {
         #expect(http.requests[1].value(forHTTPHeaderField: "If-None-Match") == "\"v4\"")
     }
 
+    @Test func theSourceCarriesTheKeysOfTheStack() {
+        let stack = stack(FakeHTTP([]))
+        #expect(stack.configSource(fallback: bundled).signingKeys == [SigningKey(id: "k1", publicKey: Data(count: 32))])
+    }
+
     @Test func otherStatusesThrow() async {
         let source = stack(FakeHTTP([.success((503, "", [:]))])).configSource()
         await #expect(throws: ConfigSetFetchFailure(status: 503)) { try await source.fetch(etag: "\"v4\"") }
@@ -55,7 +61,7 @@ struct ConfigAppGrowStackTests {
 
     @Test func theBundledSetIsUsedOnlyUntilTheFirstFetch() async throws {
         let offline = stack(FakeHTTP([.failure(Offline()), .failure(Offline())])).configSource(fallback: bundled)
-        #expect(try await offline.fetch(etag: nil) == .fetched(bundled.data!, etag: bundled.etag))
+        #expect(try await offline.fetch(etag: nil) == .bundled(bundled.data!, etag: bundled.etag))
         await #expect(throws: Offline.self) { try await offline.fetch(etag: "\"v4\"") }
     }
 
@@ -70,7 +76,7 @@ struct ConfigAppGrowStackTests {
 
 struct ConfigAppGrowStackPreviewTests {
     @Test func aPreviewLinkForcesTheVariantOnTheConfig() throws {
-        let s = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1",
+        let s = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: "a1", assignment: { nil }, storefront: { nil },
                              app: AppGrowStackApp(version: "2.4.0", build: "240", environment: AppEnvironment(reason: .simulator), lang: "ja"),
                              storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP([]))
         let config = RemoteConfigValues(source: s.configSource(), context: ConfigContext(platform: "ios", appVersion: "2.4.0", build: "240", channel: "debug", lang: "ja", region: nil, firstSeenAt: Date()),

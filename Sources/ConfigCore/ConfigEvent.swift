@@ -1,4 +1,5 @@
 import ExperimentCore
+import RulesCore
 
 public enum ConfigExposureSurface: String, Sendable, Hashable, CaseIterable {
     case param
@@ -56,7 +57,7 @@ public enum ConfigEvent: Sendable, Hashable {
         }
     }
 
-    public var parameters: [String: ConfigJSON] {
+    public var parameters: [String: JSONValue] {
         switch self {
         case let .exposed(exposure):
             return [
@@ -82,11 +83,11 @@ public enum ConfigValueSource: String, Sendable, Hashable {
 
 public struct ConfigRead: Sendable, Hashable {
     public let key: String
-    public let value: ConfigJSON
+    public let value: JSONValue
     public let source: ConfigValueSource
     public let arm: ConfigExperimentArm?
 
-    public init(key: String, value: ConfigJSON, source: ConfigValueSource, arm: ConfigExperimentArm? = nil) {
+    public init(key: String, value: JSONValue, source: ConfigValueSource, arm: ConfigExperimentArm? = nil) {
         self.key = key
         self.value = value
         self.source = source

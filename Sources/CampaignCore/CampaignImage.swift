@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public enum CampaignImage: Sendable, Hashable, Codable {
     case asset(String)

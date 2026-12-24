@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import RulesCore
 
 public protocol RemoteScreenBundleFetching: Sendable {
     func fetch(sha256: String) async throws -> Data
@@ -160,19 +161,7 @@ public enum RemoteScreenSelection {
     }
 
     static func hostIsAtLeast(_ have: String, _ want: String) -> Bool {
-        guard let have = numbers(have), let want = numbers(want) else { return false }
-        return !have.lexicographicallyPrecedes(want)
-    }
-
-    private static func numbers(_ text: String) -> [Int]? {
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...3).contains(parts.count) else { return nil }
-        var out: [Int] = []
-        for part in parts {
-            guard !part.isEmpty, part.allSatisfy({ ("0"..."9").contains($0) }), let number = Int(part) else { return nil }
-            out.append(number)
-        }
-        while out.count < 3 { out.append(0) }
-        return out
+        guard let have = AppVersion(have), let want = AppVersion(want) else { return false }
+        return have >= want
     }
 }

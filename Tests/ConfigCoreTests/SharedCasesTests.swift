@@ -2,6 +2,7 @@ import ConfigCore
 import ConfigTesting
 import ExperimentCore
 import Foundation
+import RulesCore
 import Testing
 
 struct SharedCasesTests {
@@ -13,12 +14,12 @@ struct SharedCasesTests {
         return files.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
     }()
 
-    static func read(_ url: URL) throws -> [String: ConfigJSON] {
+    static func read(_ url: URL) throws -> [String: JSONValue] {
         let data = try Data(contentsOf: url)
-        return try #require(ConfigJSON.parse(data)?.object)
+        return try #require(JSONValue.parse(data)?.object)
     }
 
-    static func canonical(_ value: ConfigJSON) -> String {
+    static func canonical(_ value: JSONValue) -> String {
         switch value {
         case .int(let i): String(i)
         case .double(let d): d.rounded() == d && abs(d) < 1e15 ? String(Int(d)) : String(d)

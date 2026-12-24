@@ -3,6 +3,7 @@ import CampaignCore
 import Foundation
 import PurchasesAppGrowStack
 import PurchasesCore
+import RulesCore
 #if canImport(WebKit)
 import CampaignWebKit
 #endif
@@ -51,12 +52,15 @@ public struct AppGrowStackOfferWindowServer: OfferWindowServer {
     }
 
     public func list() async -> [OfferWindow]? {
-        guard let (data, response) = try? await stack.send(request("GET", "")), response.statusCode == 200,
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let items = object["windows"] as? [[String: Any]] else {
-            return nil
-        }
-        return items.compactMap(OfferWindow.init(json:))
+        await stack.me.refresh()
+        return latest
     }
+
+    public var latest: [OfferWindow]? {
+        stack.me.saved.offerWindows?.value.compactMap { ($0.foundation as? [String: Any]).flatMap(OfferWindow.init(json:)) }
+    }
+
+    public func forget() { stack.me.forget(.offerWindows) }
 
     public func use(_ offerID: String, purchase: OfferWindowPurchase, purchasedAt: Date) async -> OfferWindow? {
         guard let (data, response) = try? await stack.send(useRequest(offerID, purchase: purchase, purchasedAt: purchasedAt)),
@@ -89,10 +93,10 @@ extension AppGrowStack {
     @MainActor
     public func paywall(runtime: CampaignRuntime, presenter: any PaywallPresenting, purchases: AppGrowStackPurchases,
                         offerWindows: OfferWindows? = nil, bundled: @escaping @Sendable () -> Data? = AppGrowStack.bundledCampaigns(),
-                        publicKeys: [CampaignSigningKey] = [], record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> Paywall {
+                        record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> Paywall {
         let windows = offerWindows ?? self.offerWindows()
         let paywall = Paywall(runtime: runtime, presenter: presenter, purchasing: purchases.purchasing, entitlements: purchases.entitlements,
-                              offerWindows: windows, bundled: bundled, publicKeys: publicKeys, now: clock.read, record: record)
+                              offerWindows: windows, bundled: bundled, now: clock.read, record: record)
         Task { await windows.sync() }
         return paywall
     }
@@ -102,10 +106,9 @@ extension AppGrowStack {
 extension AppGrowStack {
     @MainActor
     public func paywall(runtime: CampaignRuntime, host: RemoteScreenHost, purchases: AppGrowStackPurchases, offerWindows: OfferWindows? = nil,
-                        bundled: @escaping @Sendable () -> Data? = AppGrowStack.bundledCampaigns(), publicKeys: [CampaignSigningKey] = [],
+                        bundled: @escaping @Sendable () -> Data? = AppGrowStack.bundledCampaigns(),
                         record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> Paywall {
-        paywall(runtime: runtime, presenter: host, purchases: purchases, offerWindows: offerWindows, bundled: bundled, publicKeys: publicKeys,
-                record: record)
+        paywall(runtime: runtime, presenter: host, purchases: purchases, offerWindows: offerWindows, bundled: bundled, record: record)
     }
 }
 #endif

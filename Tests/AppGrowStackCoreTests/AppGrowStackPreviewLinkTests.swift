@@ -1,6 +1,7 @@
 import AppEnvironment
 import AppGrowStackCore
 import Foundation
+import RulesCore
 import Testing
 
 private let cases = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Cases/preview/link")
@@ -30,7 +31,7 @@ private let names: [String] = ((try? FileManager.default.contentsOfDirectory(atP
     .filter { $0.hasSuffix(".json") }.sorted()
 
 private func sandbox() -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "a1",
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: "a1", assignment: { nil }, storefront: { nil },
                  app: AppGrowStackApp(version: "3.3.0", build: "1", environment: AppEnvironment(reason: .simulator), lang: "ja"),
                  storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"))
 }

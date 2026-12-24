@@ -11,25 +11,27 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 - **つなぐ値は1つ。** `AppGrowStack` に公開キー・環境・install idを1回渡すと、どのコネクタもそこから読みます。機能にキーやURLを渡しません
 - **コネクタは機能ごとに1つ。** 使う機能のproductに加えて、その機能のコネクタのproductを足します
 - **よく使う配線は1つの初期化で。** `AppGrowStackSetup`（`SetupAppGrowStack`）が、`Info.plist` の公開キー（`APPGROWSTACK_PUBLIC_KEY`・`pk_` で始まらなければ使わない）から値を作り、行動の記録と録画、流入元の報告（sandboxのビルドでは作らない）を作ります。`tap` はアプリの出来事をキャンペーン・`stack.activity`・行動の記録に渡します。`campaignRecord(_:)` と `remoteScreenRecord(_:)` はSDKの出来事を `AnalyticsEvent` にし、出したキャンペーンを `stack.activity` に残します。`start()` は録画と流入元の報告を1回だけ始めます。`links(routes:track:)` は流入元の報告を共にする `AppLinks` を作ります。サーバーの答えの行き先はこれに渡り、`links.campaignFacts` がリンクの値をキャンペーンに渡します
+- **署名の公開キーを渡すのは1か所。** `signingKeys:`に、組の署名を確認するEd25519の公開キーを渡します。キーを替える間だけ2つにします。キャンペーン・ペイウォール・設定・メディアのカタログは、どれもこのキーで確認します。公開キーはシークレットではありません。`.production`で空なら、開発中のビルドは止まり、リリースのビルドは`stack.remoteScreenHost`が`sdk_misconfigured(reason: signing_keys_missing)`を起動ごとに1回記録します。`[]`を渡してよいのは`.staging`と`.local`だけです
 - **共通の情報。** install idの小文字への揃えは1か所で行います。初回の日付は知っている中で一番早い物にします（指定しなければ `UserDefaults` に保存）。直近の出来事と出したキャンペーンは、問い合わせのコネクタのために `stack.activity` に持ちます
 - **環境。** `.production`・`.staging`・`.local(URL)`。どのリクエストにも公開キーと `AppGrowStack-Client` のヘッダーを付けます
 - **本人の端末。**どのリクエストにも`AppGrowStack-Device`（`stack.deviceHash`）と`AppGrowStack-Install`（install id）のヘッダーも付けます。appgrowstackはこれで本人の端末を数から外し、利用者だけを数えます。端末のidは最初に1回作る乱数で、キーチェーンに置きます（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`・iCloudに同期しない）。アプリを消して入れ直しても、アカウントを作り直しても変わりません。送るのは`sha256(公開キー+ ":" +端末のid)`だけで、端末のidそのものは端末の外に出ません。本人は、appgrowstackのconsoleの本人のリンク（`https://<製品のドメイン>/app/owner-claim/<token>`）をその端末で開き、端末に1回だけマークを付けます。アプリはユニバーサルリンクで受けたURLを`stack.claimOwner(url)`に渡します。tokenを1回送り、サーバーが受けたら`true`を返します。本人のリンクとアプリのリンクの見分けは`AppGrowStack.ownerClaimToken(in:)`でします。キーチェーンが使えないときは`UserDefaults`に置きます（そのときは入れ直すと変わります）。テストは`deviceStore: MemoryAppGrowStackDeviceStore()`を渡します
 - **答えの読み方は1つの表。** `AppGrowStackAnswer` がどのコネクタでも同じに読みます。2xxは終わり、401・403・408・429・5xxは後で再送し、ほかの4xxは捨てます
 
-- **群れ。** `stack.refreshSegments()` は、保存してある所属が1時間より古ければ、その人の群れを読み（`GET /v1/people/me/segments`）、`UserDefaults` に保存します。失敗したら保存してある所属を残します。設定とキャンペーンが読むのは `stack.segments` です。同じ答えにある値段の段階は `stack.priceTier` で、値段の実験は `stack.priceExperiment` で読めます。値段の段階を出したペイウォールを開くと、キャンペーンの実行が`stack.exposePriceTier()`を呼び、`experiment_exposed`（`key: pricing.tier`・`surface: price`）を起動ごとに1回記録します。要求には公開キーと `AppGrowStack-Install` を付けます。`assignment:` を渡すと `AppGrowStack-Assignment: <source>:<id>` を、`storefront:`（2文字かApp Storeの3文字）を渡すと2文字にして `AppGrowStack-Storefront` を付けます
-- **差し込み口。** 差し込み口は `stack.campaignRuntime(campaigns:host:assignment:)` が作る `CampaignRuntime` を通ります（[リモートの画面](screens.ja.md#campaign-runtime)）。コネクタはその人の値段の段階・割り当ての元・ストアの国・`stack.refreshSegments` を渡し、`sandbox` のビルドでは試し出しのリンクのキャンペーンも渡します
+- **その人の値を1回で読む。** `stack.me.refresh()` は、グループ・値段の段階・権利・オファーの期間をまとめて読みます（`GET /v1/people/me`）。どれかを読んでから15分を過ぎたか、まだ読んでいないときだけ読みます。同時に呼ぶと、要求は1本にまとまります。サーバーが読めなかった値は、前の値と読んだ時刻を残し、次に呼んだ時に読み直します。`stack.me.saved` に4つの値と読んだ時刻があり、`UserDefaults` に保存します。設定とキャンペーンが読むのは `stack.segments` です。値段の段階は `stack.priceTier` で、値段の実験は `stack.priceExperiment` で読めます。権利は `stack.purchases(…)` に、オファーの期間は `stack.offerWindows()` に渡ります。購入と期間の開始の答えはすぐ反映し、その前に始まった読み取りの答えでは戻りません。その人の段階のペイウォールを開くと、キャンペーンの実行が`stack.exposePriceTier()`を呼び、`experiment_exposed`（`key: pricing.tier`・`surface: price`）を起動ごとに1回記録します
+- **値段を決める相手。** サーバーは決めた段階を30日使うので、どの読み取りにも `AppGrowStack-Assignment: <source>:<id>` と `AppGrowStack-Storefront`（2文字）を付けます。`AppGrowStack` に1回だけ渡します。`assignment:` に既定はなく、`ConfigAppGrowStack` の `.resolve(installID:)` が設定と同じidを返します。`storefront:` の既定はApp Storeの国です。読み取りはこの2つがそろうのを待ちます
+- **差し込み口。** 差し込み口は `stack.campaignRuntime(campaigns:host:)` が作る `CampaignRuntime` を通ります（[リモートの画面](screens.ja.md#campaign-runtime)）。コネクタはその人の値段の段階・割り当ての元・ストアの国・`stack.me.refresh` を渡し、`sandbox` のビルドでは試し出しのリンクのキャンペーンも渡します
 
 ### コネクタ
 
 | プロダクト | 機能 | 足す物 |
 |---|---|---|
-| `AppGrowStackCore` | なし | `AppGrowStack`（`firstSeenAt` の既定は `AppGrowStack.installedAt()`＝アプリのLibraryのフォルダを作った日）・`AppGrowStack.publicKey(bundle:)`・`AppGrowStackApp`・`AppGrowStackServer`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.refreshSegments(force:)`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
+| `AppGrowStackCore` | なし | `AppGrowStack`（`firstSeenAt` の既定は `AppGrowStack.installedAt()`＝アプリのLibraryのフォルダを作った日）・`AppGrowStack.publicKey(bundle:)`・`AppGrowStackApp`・`AppGrowStackServer`・`stack.segments`・`stack.priceTier`・`stack.priceExperiment`・`stack.me`・`stack.configContext`・`stack.startConfig(…)`（設定を作って`RemoteConfigValues.current`に置く）・`stack.exposePriceTier()` |
 | `LinksAppGrowStack` | リンク | `stack.attributionResolver()`: インストールの流入元をサーバーで決める（`POST /v1/links/attributions`）。`stack.attributionReporter()`: install id・バージョン・`firstSeenAt` を渡した `AttributionReporter`。sandboxのビルドでは `nil` |
-| `MediaAppGrowStack` | メディア | `stack.startMedia(...)`: カタログを読み（`GET /v1/media/catalogs/:key`。ETag・環境・答えの頭 `AppGrowStack-Country`）、公開の物はカタログの `base_url` から、有料の物は署名付きのURL（`POST /v1/media/private-urls`。ユーザーのトークンは頭 `AppGrowStack-User`）で取る `MediaLibrary`。`publicKeys:` を渡すと署名の合わないカタログを捨てる |
+| `MediaAppGrowStack` | メディア | `stack.startMedia(...)`: カタログを読み（`GET /v1/media/catalogs/:key`。ETag・環境・答えの頭 `AppGrowStack-Country`）、公開の物はカタログの `base_url` から、有料の物は署名付きのURL（`POST /v1/media/private-urls`。ユーザーのトークンは頭 `AppGrowStack-User`）で取る `MediaLibrary`。署名が`stack.signingKeys`に合わないカタログは捨てる |
 | `SetupAppGrowStack` | 計測・キャンペーン・リンク・行動の記録 | `AppGrowStackSetup`: 値・行動の記録・録画・流入元の報告を1つにまとめる。`AppGrowStackEventTap`・`CampaignAnalyticsEvent`・`RemoteScreenAnalyticsEvent`・`LinkAnalyticsEvent`。`tap` は `kind` が `app` か `deferred` の `link_opened` をキャンペーンに渡す |
 | `NoticesAppGrowStack` | お知らせ | `stack.noticeSource()`: このインストールの言語・OS・アプリのバージョンに合うお知らせを取り（`GET /v1/notices`）、既読にする（`POST /v1/notices/read`） |
 | `SupportAppGrowStack` | 問い合わせ | `stack.supportTransport(uid:tokens:)`: スクリーンショット付きの問い合わせ・そのインストールの問い合わせと返事（オーナーのトークンはKeychain）・ヘルプの記事をサーバーで扱う。`stack.supportContext(isPremium:sessionID:)`: 直近の出来事と出したキャンペーンを含む情報 |
-| `CampaignAppGrowStack` | キャンペーン | `stack.campaignSource(fallback:)`: 組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う。`CampaignParams.config()`: キャンペーンの`{ "param": … }`を`RemoteConfigValues.current`から読む。`stack.campaignRuntime(campaigns:host:assignment:facts:storefront:)`: その人の値段の段階のOfferingを売る`CampaignRuntime`（EU・英国と `install_id` では既定の段階）。`stack.campaignPricing(assignment:storefront:)`: その値段の部分だけ。`stack.remoteScreenHost(…)`・`stack.screenBundles()`: sha256でバンドルを取る（`GET /v1/screens/bundles/:public_key/:sha256`） |
+| `CampaignAppGrowStack` | キャンペーン | `stack.campaignSource(fallback:)`: 組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う。`CampaignParams.config()`: キャンペーンの`{ "param": … }`を`RemoteConfigValues.current`から読む。`stack.campaignRuntime(campaigns:host:facts:)`: その人の値段の段階のOfferingを売る`CampaignRuntime`（EU・英国と `install_id` では既定の段階）。`stack.campaignPricing`: その値段の部分だけ。`stack.remoteScreenHost(…)`・`stack.screenBundles()`: sha256でバンドルを取る（`GET /v1/screens/bundles/:public_key/:sha256`） |
 | `NotificationsAppGrowStack` | 通知 | `stack.notificationOpenReporter()`: 通知が開かれたことをサーバーに伝える（`POST /v1/notify/opened`）。`report(sendID:)` を `NotificationCenterDelegate(reportOpened:)` に渡す |
 | `SessionsAppGrowStack` | 行動の記録 | `stack.sessionSink()`: 軽い記録のバッチを送る `SessionSink`（`POST /v1/sessions/batches`）。サーバーが決めた録画の要否・残すプロパティ・録画を送るためのトークン・ライブの依頼を返す。`stack.sessionReplaySink()`: 録画の塊を送る（`PUT /v1/sessions/:session_id/segments/:seq`）。`stack.sessionDiagnosticSink()`: MetricKitの診断を呼び出しのツリーごと送る。`SessionDiagnosticOutbox(sink:)` に渡す（`POST /v1/sessions/diagnostics`）。`stack.sessionLiveConnector()`: ライブのWebSocket。`AppGrowStack.sessionEventProps(sessions)`: 計測の出来事に付ける `session_id` と `screen`（`AnalyticsBatchSink(extraProps:)` に渡す）。サーバーが出来事とセッションをつなぐ |
 | `ConfigAppGrowStack` | リモートの設定 | `stack.configSource(fallback:)`・`stack.configAssignment()`: 設定の組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う |
@@ -98,6 +100,7 @@ let campaigns = CampaignEngine(
 ```
 
 ```swift
+import AppGrowStackCore
 import ConfigAppGrowStack
 import ConfigCore
 
@@ -108,7 +111,7 @@ let config = stack.startConfig(                  // also installs RemoteConfigVa
     record: { event in analytics.track(event.name, event.parameters) }
 )
 
-Task { await stack.refreshSegments(assignment: AppGrowStackAssignment(source: "app_transaction", id: transactionID), storefront: "JPN") }
+Task { await stack.me.refresh() }
 ```
 
 ```swift
@@ -117,9 +120,7 @@ import CampaignWebKit
 
 @MainActor let host = stack.remoteScreenHost(purchasing: purchases,
                                              record: { event in analytics.track(event.name, event.props) })
-let assignment = await stack.configAssignment()
-@MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host,
-                                               assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
+@MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host)
 runtime.facts.provide("habit_name") { .string(habits.current.name) }
 Task { await runtime.refresh() }
 
@@ -143,9 +144,10 @@ await runtime.visible("locked_feature", source: "limit")
 |---|---|
 | `AppGrowStack` | どのコネクタも読む1つの値。公開キー・環境・install id・アプリ・端末のハッシュ・群れ・値段の段階・`activity` |
 | `AppGrowStackServer`・`AppGrowStackApp` | どのサーバーとやり取りするかと、コネクタが伝えるビルド |
-| `AppGrowStackStorage`・`AppGrowStackDeviceStore`・`AppGrowStackSegmentStore` | 起動をまたいで持つ物。`Memory…`はテストとプレビュー用 |
+| `AppGrowStackStorage`・`AppGrowStackDeviceStore`・`AppGrowStackMeStore` | 起動をまたいで持つ物。`Memory…`はテストとプレビュー用 |
 | `AppGrowStackHTTP` | コネクタの要求を送る（既定は`URLSessionAppGrowStackHTTP`）。テストではフェイクを渡す |
 | `AppGrowStackAnswer` | どのコネクタも答えの状態をこの表で読む |
-| `AppGrowStackAssignment`・`AppGrowStackStorefront` | 案を割り当てるidと、群れの要求に付けるストアの国 |
+| `AppGrowStackAssignment`・`AppGrowStackStorefront` | 案を割り当てるidと、その人の値を読む時に送るストアの国 |
+| `AppGrowStackMe`・`AppGrowStackMeSaved` | その人のグループ・値段の段階・権利・オファーの期間を1つの要求で読む物と、保存した値 |
 | `AppGrowStackPriceExperiment` | その人の値段の実験（`experiment`・`variant`・`layer`・`propensity`） |
 | コネクタの型 | `AppGrowStackCampaignSetFetcher`・`AppGrowStackConfigSetSource`・`AppGrowStackAttributionResolver`・`AppGrowStackNotificationOpenReporter`・`AppGrowStackSessionSink`・`AppGrowStackReplaySink`・`AppGrowStackLiveConnector`・`AppGrowStackSupportTransport`・`AppGrowStackScreenBundleFetcher`。上の表の`stack.…`で作る |

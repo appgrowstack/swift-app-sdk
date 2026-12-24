@@ -17,6 +17,10 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
   attribution reporter (not on sandbox builds). Its `tap` passes the app's events to the campaigns, `stack.activity` and the
   session record. `campaignRecord(_:)` and `remoteScreenRecord(_:)` turn the SDK's events into `AnalyticsEvent`s and remember the
   campaigns shown in `stack.activity`. `start()` starts the recording and the attribution once. `links(routes:track:)` makes the `AppLinks` that shares the attribution reporter: the server's destination goes to it, and `links.campaignFacts` gives the campaigns the link values
+- **One place for the signing keys.** `signingKeys:` takes the Ed25519 public keys of the sets, at most two while a key is
+  being replaced. The campaigns, the paywalls, the config and the media catalog all check with them. They are not
+  secrets. On `.production` an empty list stops a debug build, and a release build records
+  `sdk_misconfigured(reason: signing_keys_missing)` once per launch from `stack.remoteScreenHost`. Pass `[]` only for `.staging` and `.local`
 - **Shared context.** The install id is lowercased in one place, the first-seen date is the earliest
   one known (kept in `UserDefaults` by default), and recent events and campaigns shown are kept in
   `stack.activity` for the support connector
@@ -36,29 +40,35 @@ AppGrowStack server: one `AppGrowStack` value, and one connector product per fea
 - **One answer table.** `AppGrowStackAnswer` reads every status the same way in every connector:
   2xx is done, 401, 403, 408, 429 and 5xx are sent again later, and any other 4xx is dropped
 
-- **Segments.** `stack.refreshSegments()` reads the person's segments (`GET /v1/people/me/segments`)
-  when the saved ones are over an hour old, and keeps them in `UserDefaults`; a failure keeps the saved
-  ones. `stack.segments` is what the config and the campaigns read, and `stack.priceTier` is the person's
-  step of the price ladder from the same answer, with `stack.priceExperiment` when a price experiment
-  set it. When a paywall showing that tier opens, the campaign runtime calls `stack.exposePriceTier()`,
-  which records `experiment_exposed` (`key: pricing.tier`, `surface: price`) once per launch. The request carries the public key and
-  `AppGrowStack-Install`; with `assignment:` also `AppGrowStack-Assignment: <source>:<id>`, and with
-  `storefront:` (alpha-2 or the App Store's alpha-3) `AppGrowStack-Storefront` as alpha-2
-- **Placements.** Placements go through the `CampaignRuntime` that `stack.campaignRuntime(campaigns:host:assignment:)`
+- **The person's values, in one read.** `stack.me.refresh()` reads the segments, the price tier, the entitlement
+  and the offer windows together (`GET /v1/people/me`), when any of them was read more than 15 minutes ago or never.
+  Calls at the same time share one request. A value the server could not read keeps the previous one and its time,
+  and is read again at the next call. `stack.me.saved` has every value with the time it was read, kept in
+  `UserDefaults`. `stack.segments` is what the config and the campaigns read, and `stack.priceTier` is the person's
+  step of the price ladder, with `stack.priceExperiment` when a price experiment set it. The entitlement and the
+  offer windows go to `stack.purchases(…)` and `stack.offerWindows()`. The answer to a purchase or to a started
+  window applies at once, and a read that began before it cannot undo it. When a paywall showing the person's tier
+  opens, the campaign runtime calls `stack.exposePriceTier()`, which records `experiment_exposed`
+  (`key: pricing.tier`, `surface: price`) once per launch
+- **Who the price is decided for.** Every read carries `AppGrowStack-Assignment: <source>:<id>` and
+  `AppGrowStack-Storefront` (alpha-2), because the server keeps the tier it decides for 30 days. `AppGrowStack`
+  takes them once: `assignment:` has no default, and `.resolve(installID:)` of `ConfigAppGrowStack` gives the same id
+  as the config. `storefront:` is the App Store's country by default. The read waits for both
+- **Placements.** Placements go through the `CampaignRuntime` that `stack.campaignRuntime(campaigns:host:)`
   makes (see [Screens](screens.md#campaign-runtime)). The connector hands it the person's price tier, the
-  assignment source, the storefront and `stack.refreshSegments`, and on `sandbox` builds the campaigns of a preview link
+  assignment source, the storefront and `stack.me.refresh`, and on `sandbox` builds the campaigns of a preview link
 
 ### Connectors
 
 | Product | Feature | What it adds |
 |---|---|---|
-| `AppGrowStackCore` | none | `AppGrowStack` (its `firstSeenAt` defaults to `AppGrowStack.installedAt()`, the creation date of the app's Library folder), `AppGrowStack.publicKey(bundle:)`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.refreshSegments(force:)`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
+| `AppGrowStackCore` | none | `AppGrowStack` (its `firstSeenAt` defaults to `AppGrowStack.installedAt()`, the creation date of the app's Library folder), `AppGrowStack.publicKey(bundle:)`, `AppGrowStackApp`, `AppGrowStackServer`, `stack.segments`, `stack.priceTier`, `stack.priceExperiment`, `stack.me`, `stack.configContext`, `stack.startConfig(…)` (makes the config and installs it as `RemoteConfigValues.current`) and `stack.exposePriceTier()` |
 | `LinksAppGrowStack` | Links | `stack.attributionResolver()`: the install's source decided on the server (`POST /v1/links/attributions`). `stack.attributionReporter()`: the `AttributionReporter` with the stack's install id, version and `firstSeenAt`, or `nil` on sandbox builds |
-| `MediaAppGrowStack` | Media | `stack.startMedia(...)`: the `MediaLibrary` that reads the catalog (`GET /v1/media/catalogs/:key` with the ETag, the environment and the `AppGrowStack-Country` answer header), downloads public files from the catalog's `base_url` and premium files with signed URLs (`POST /v1/media/private-urls` with the user token in `AppGrowStack-User`). Pass `publicKeys:` to drop catalogs whose signature does not match |
+| `MediaAppGrowStack` | Media | `stack.startMedia(...)`: the `MediaLibrary` that reads the catalog (`GET /v1/media/catalogs/:key` with the ETag, the environment and the `AppGrowStack-Country` answer header), downloads public files from the catalog's `base_url` and premium files with signed URLs (`POST /v1/media/private-urls` with the user token in `AppGrowStack-User`). Catalogs whose signature does not match `stack.signingKeys` are dropped |
 | `SetupAppGrowStack` | Analytics, campaigns, links, session records | `AppGrowStackSetup`: the stack, the session record, the recording and the attribution reporter in one value. `AppGrowStackEventTap`, `CampaignAnalyticsEvent`, `RemoteScreenAnalyticsEvent` and `LinkAnalyticsEvent`. The tap passes `link_opened` with `kind` `app` or `deferred` to the campaigns |
 | `NoticesAppGrowStack` | Notices | `stack.noticeSource()`: the notices for this install in its language, platform and app version (`GET /v1/notices`), and marking them as read (`POST /v1/notices/read`) |
 | `SupportAppGrowStack` | Support | `stack.supportTransport(uid:tokens:)`: requests with screenshots, the install's own requests and replies (owner token in the Keychain) and help articles on the server. `stack.supportContext(isPremium:sessionID:)`: the context with the stack's recent events and campaigns shown |
-| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `RemoteConfigValues.current`. `stack.campaignRuntime(campaigns:host:assignment:facts:storefront:)`: the `CampaignRuntime` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.campaignPricing(assignment:storefront:)`: that pricing alone. `stack.remoteScreenHost(…)` and `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
+| `CampaignAppGrowStack` | Campaigns | `stack.campaignSource(fallback:)`: the set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds. `CampaignParams.config()`: a campaign's `{ "param": … }` values read from `RemoteConfigValues.current`. `stack.campaignRuntime(campaigns:host:facts:)`: the `CampaignRuntime` with the Offering of the person's price tier (the default tier in the EU and the UK and with `install_id`). `stack.campaignPricing`: that pricing alone. `stack.remoteScreenHost(…)` and `stack.screenBundles()`: bundles fetched by sha256 (`GET /v1/screens/bundles/:public_key/:sha256`) |
 | `NotificationsAppGrowStack` | Notifications | `stack.notificationOpenReporter()`: tells the server a delivery was opened (`POST /v1/notify/opened`). Hand `report(sendID:)` to `NotificationCenterDelegate(reportOpened:)` |
 | `SessionsAppGrowStack` | Session records | `stack.sessionSink()`: the `SessionSink` that sends the light record's batches (`POST /v1/sessions/batches`) and hands back the server's replay decision, kept properties, upload token and live offer. `stack.sessionReplaySink()`: the recording's segments (`PUT /v1/sessions/:session_id/segments/:seq`). `stack.sessionDiagnosticSink()`: MetricKit's diagnostics with their call stack trees, for `SessionDiagnosticOutbox(sink:)` (`POST /v1/sessions/diagnostics`). `stack.sessionLiveConnector()`: the live view's WebSocket. `AppGrowStack.sessionEventProps(sessions)`: `session_id` and `screen` for each analytics event (`AnalyticsBatchSink(extraProps:)`), so the server joins events to sessions |
 | `ConfigAppGrowStack` | Remote config | `stack.configSource(fallback:)` and `stack.configAssignment()`: the config set fetched from the server (ETag, 304), the bundled set until the first fetch succeeds |
@@ -127,6 +137,7 @@ let campaigns = CampaignEngine(
 ```
 
 ```swift
+import AppGrowStackCore
 import ConfigAppGrowStack
 import ConfigCore
 
@@ -137,7 +148,7 @@ let config = stack.startConfig(                  // also installs RemoteConfigVa
     record: { event in analytics.track(event.name, event.parameters) }
 )
 
-Task { await stack.refreshSegments(assignment: AppGrowStackAssignment(source: "app_transaction", id: transactionID), storefront: "JPN") }
+Task { await stack.me.refresh() }
 ```
 
 ```swift
@@ -146,9 +157,7 @@ import CampaignWebKit
 
 @MainActor let host = stack.remoteScreenHost(purchasing: purchases,
                                              record: { event in analytics.track(event.name, event.props) })
-let assignment = await stack.configAssignment()
-@MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host,
-                                               assignment: AppGrowStackAssignment(source: assignment.source.rawValue, id: assignment.id))
+@MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host)
 runtime.facts.provide("habit_name") { .string(habits.current.name) }
 Task { await runtime.refresh() }
 
@@ -173,9 +182,10 @@ Main types.
 |---|---|
 | `AppGrowStack` | The one value every connector reads: public key, environment, install id, app, device hash, segments, price tier and `activity` |
 | `AppGrowStackServer`, `AppGrowStackApp` | Which server to talk to, and the build the connectors describe |
-| `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackSegmentStore` | What is kept between launches. `Memory…` versions are for tests and previews |
+| `AppGrowStackStorage`, `AppGrowStackDeviceStore`, `AppGrowStackMeStore` | What is kept between launches. `Memory…` versions are for tests and previews |
 | `AppGrowStackHTTP` | Sends the connectors' requests (`URLSessionAppGrowStackHTTP` by default); pass a fake in tests |
 | `AppGrowStackAnswer` | How every connector reads a response status |
-| `AppGrowStackAssignment`, `AppGrowStackStorefront` | The id variants are assigned by, and the storefront sent with segment requests |
+| `AppGrowStackAssignment`, `AppGrowStackStorefront` | The id variants are assigned by, and the storefront sent when the person's values are read |
+| `AppGrowStackMe`, `AppGrowStackMeSaved` | Reads the person's segments, price tier, entitlement and offer windows in one request, and the saved values |
 | `AppGrowStackPriceExperiment` | The person's price experiment (`experiment`, `variant`, `layer`, `propensity`) |
 | Connector types | `AppGrowStackCampaignSetFetcher`, `AppGrowStackConfigSetSource`, `AppGrowStackAttributionResolver`, `AppGrowStackNotificationOpenReporter`, `AppGrowStackSessionSink`, `AppGrowStackReplaySink`, `AppGrowStackLiveConnector`, `AppGrowStackSupportTransport` and `AppGrowStackScreenBundleFetcher`, each made by the `stack.…` call in the table above |

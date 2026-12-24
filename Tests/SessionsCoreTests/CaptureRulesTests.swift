@@ -80,10 +80,6 @@ struct CaptureRulesTests {
     }
 
     @Test func deviceValuesAreNormalized() {
-        #expect(SessionRules.appVersion("2.4.1") == "2.4.1")
-        #expect(SessionRules.appVersion("2.4") == "2.4")
-        #expect(SessionRules.appVersion("2.4.1-beta") == "0.0")
-        #expect(SessionRules.appVersion(nil) == "0.0")
         #expect(SessionRules.build(String(repeating: "9", count: 40)).count == 32)
         #expect(SessionRules.build(nil) == "0")
         #expect(SessionRules.lang(code: "zh", script: "Hant") == "zh-Hant")

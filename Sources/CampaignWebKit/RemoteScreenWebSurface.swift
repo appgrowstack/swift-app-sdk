@@ -1,5 +1,6 @@
 import CampaignCore
 import Foundation
+import RulesCore
 import WebKit
 #if canImport(UIKit)
 import UIKit
@@ -36,7 +37,7 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
 
     var webView: WKWebView { parts.webView }
 
-    init(request: RemoteScreenRequest, bundle: Data, context: ScreenJSON, warm: RemoteScreenWebParts?, environment: RemoteScreenEnvironment,
+    init(request: RemoteScreenRequest, bundle: Data, context: JSONValue, warm: RemoteScreenWebParts?, environment: RemoteScreenEnvironment,
          held: Bool = false) {
         sha256 = request.screen.sha256
         isWarm = warm != nil

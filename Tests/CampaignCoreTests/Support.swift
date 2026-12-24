@@ -1,6 +1,7 @@
 import CampaignCore
 import CampaignTesting
 import Foundation
+import RulesCore
 
 typealias TrialOfferPlacement = CampaignTemplate.TrialOffer
 
@@ -145,7 +146,6 @@ final class Harness {
          appVersion: String = "3.3.0",
          firstSeenAt: Date? = nil,
          params: CampaignParams = .none,
-         publicKeys: [CampaignSigningKey] = [],
          actionResult: CampaignActionResult = .completed) {
         self.fetcher = fetcher
         self.storage = storage
@@ -191,8 +191,7 @@ final class Harness {
             texts: { _ in nil },
             isBusy: { busy.value },
             clock: clock,
-            images: FakeImagePrefetcher(),
-            publicKeys: publicKeys
+            images: FakeImagePrefetcher()
         )
     }
 

@@ -1,36 +1,28 @@
+import AppEnvironment
 import AppGrowStackCore
+import ConfigAppGrowStack
 import ConfigCore
 import ConfigTesting
 import Foundation
+import RulesCore
 import Testing
 
-private func stack(http: FakeHTTP, store: MemoryAppGrowStackSegmentStore) -> AppGrowStack {
-    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", installID: "i1", app: app, storage: MemoryAppGrowStackStorage(),
-                 deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: http, segmentStore: store,
-                 now: { Date(timeIntervalSince1970: 1_800_000_000) })
+private func stack(store: MemoryAppGrowStackMeStore) -> AppGrowStack {
+    AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [SigningKey(id: "k1", publicKey: Data(count: 32))], installID: "i1", assignment: { nil }, storefront: { nil },
+                 app: AppGrowStackApp(version: "3.3.0", build: "120", environment: AppEnvironment(reason: .appStore), lang: "ja", region: "JP"),
+                 storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"), http: FakeHTTP([]),
+                 meStore: store, now: { Date(timeIntervalSince1970: 1_800_000_000) })
 }
 
 private let set = Data(#"{"schema_version":1,"project":"gamification-app","version":9,"published_at":0,"flags":{"paywall.cta":{"type":"text","default":{"ja":"続ける"}}}}"#.utf8)
 
 struct AppGrowStackConfigTests {
-    @Test func theSegmentsAnswerKeepsThePriceExperiment() async {
-        let http = FakeHTTP()
-        http.answer = (200, #"{"segments":[],"price_tier":"t4800","price_experiment":{"experiment":"pricing-tier-up","variant":"up","layer":"pricing","propensity":0.5}}"#)
-        let store = MemoryAppGrowStackSegmentStore()
-        let s = stack(http: http, store: store)
-        #expect(await s.refreshSegments())
-        #expect(s.priceExperiment == AppGrowStackPriceExperiment(experiment: "pricing-tier-up", variant: "up", layer: "pricing", propensity: 0.5))
-        http.answer = (200, #"{"segments":[],"price_tier":"t6000","price_experiment":null}"#)
-        #expect(await s.refreshSegments(force: true))
-        #expect(s.priceExperiment == nil)
-    }
-
     @Test func startingConfigInstallsItAndThePricePaywallSendsOneExposure() async {
-        let store = MemoryAppGrowStackSegmentStore(membership: AppGrowStackSegmentMembership(
-            ids: ["power_free"], priceTier: "t4800",
-            priceExperiment: AppGrowStackPriceExperiment(experiment: "pricing-tier-up", variant: "up", layer: "pricing", propensity: 0.5),
-            fetchedAt: Date(timeIntervalSince1970: 1_800_000_000)))
-        let s = stack(http: FakeHTTP(), store: store)
+        let store = MemoryAppGrowStackMeStore(saved: AppGrowStackMeSaved(price: .init(
+            value: AppGrowStackPrice(tier: "t4800", experiment: AppGrowStackPriceExperiment(experiment: "pricing-tier-up", variant: "up",
+                                                                                            layer: "pricing", propensity: 0.5)),
+            readAt: Date(timeIntervalSince1970: 1_800_000_000))))
+        let s = stack(store: store)
         let sink = RecordingConfigSink()
         let before = RemoteConfigValues.current
         defer { RemoteConfigValues.current = before }
@@ -50,8 +42,8 @@ struct AppGrowStackConfigTests {
     }
 
     @Test func withoutAPriceExperimentNothingIsSent() {
-        let s = stack(http: FakeHTTP(), store: MemoryAppGrowStackSegmentStore(membership: AppGrowStackSegmentMembership(
-            ids: [], priceTier: "t6000", fetchedAt: Date(timeIntervalSince1970: 1_800_000_000))))
+        let s = stack(store: MemoryAppGrowStackMeStore(saved: AppGrowStackMeSaved(price: .init(
+            value: AppGrowStackPrice(tier: "t6000"), readAt: Date(timeIntervalSince1970: 1_800_000_000)))))
         let sink = RecordingConfigSink()
         let config = RemoteConfigValues(source: FakeConfigSetSource(), storage: MemoryConfigStorage(set: set), context: s.configContext,
                                assignment: ConfigAssignment(id: "tx_1", source: .appTransaction), record: sink.record)

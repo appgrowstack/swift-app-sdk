@@ -4,11 +4,12 @@ import CampaignCore
 import CryptoKit
 import Foundation
 import PreviewCore
+import RulesCore
 import Security
 
 public enum PreviewSDK {
     public static let name = "swift-app-preview"
-    public static let version = "0.29.1"
+    public static let version = "0.30.0"
 }
 
 public enum PreviewFailure: Error, Sendable, Hashable {
@@ -254,9 +255,9 @@ public enum PreviewScreenMapping {
                                 scriptSHA256: pattern.scriptSHA256)
     }
 
-    public static func fixture(_ json: PreviewJSON?) -> RemoteScreenFixture? {
-        guard let json, let data = try? json.data(), let parsed = ScreenJSON.parse(data) else { return nil }
-        return RemoteScreenFixture(json: parsed)
+    public static func fixture(_ json: JSONValue?) -> RemoteScreenFixture? {
+        guard let json else { return nil }
+        return RemoteScreenFixture(json: json)
     }
 
     public static func setup(_ spec: RemoteScreenSpec, fixture: RemoteScreenFixture, lang: String) -> RemoteScreenHostSetup {

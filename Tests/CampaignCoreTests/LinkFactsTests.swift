@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 import Testing
 @testable import CampaignCore
 

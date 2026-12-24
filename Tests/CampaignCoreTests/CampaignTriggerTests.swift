@@ -1,6 +1,7 @@
 @testable import CampaignCore
 import CampaignTesting
 import Foundation
+import RulesCore
 import Testing
 
 private let modalSHA = String(repeating: "b", count: 64)
@@ -93,7 +94,7 @@ struct CampaignTriggerTests {
         #expect(harness.recorder.events(named: "campaign_skipped").map { $0.stringParameters["reason"] } == ["count_not_ready"])
 
         let counts = try #require(harness.engine.history.counts)
-        let entry = try #require(counts.entry(CampaignCountKey(event: "habit_achieved", whereJSON: .null)))
+        let entry = try #require(counts.entry(RuleCountKey(event: "habit_achieved", whereJSON: .null)))
         #expect(entry.startedAt == counts.firstSeenAt)
         #expect(entry.total == 2)
         #expect(counts.notReadyReported == ["streak-after-achieved"])
@@ -105,7 +106,7 @@ struct CampaignTriggerTests {
         #expect(choice.placement == "on_event")
         #expect(choice.trigger == "second")
         #expect(choice.screen.id == "streak_modal_v1")
-        #expect(harness.engine.history.counts?.entry(CampaignCountKey(event: "habit_achieved", whereJSON: .null))?.total == 3)
+        #expect(harness.engine.history.counts?.entry(RuleCountKey(event: "habit_achieved", whereJSON: .null))?.total == 3)
     }
 
     @Test func theCountStoreKeepsOnlyWhatTheSetCountsAndForgetsOldDays() async throws {
@@ -115,7 +116,7 @@ struct CampaignTriggerTests {
         let set = try #require(harness.engine.set)
         let start = Fixture.start
         let tokyo = TimeZone(identifier: "Asia/Tokyo")!
-        let key = CampaignCountKey(event: "habit_achieved", whereJSON: .object(["prop": .string("habit"), "eq": .string("walk")]))
+        let key = RuleCountKey(event: "habit_achieved", whereJSON: .object(["prop": .string("habit"), "eq": .string("walk")]))
         let update = { (store: CampaignCounts?, event: CampaignObservedEvent, at: Date) in
             CampaignCounts.updated(store, set: set, registry: harness.engine.registry, event: event, now: at, firstSeenAt: start,
                                    timeZone: tokyo, reported: [])

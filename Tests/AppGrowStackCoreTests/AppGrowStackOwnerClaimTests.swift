@@ -21,7 +21,7 @@ struct AppGrowStackOwnerClaimTests {
         #expect(await s.claimOwner(URL(string: "https://gohobishukan.com/app/owner-claim/\(token)")!))
         let sent = try #require(http.requests.first)
         #expect(http.requests.count == 1)
-        #expect(sent.url?.path == "/v1/people/me/segments")
+        #expect(sent.url?.path == "/v1/people/me")
         #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Owner-Claim") == token)
         #expect(sent.value(forHTTPHeaderField: "AppGrowStack-Device") == s.deviceHash)
     }

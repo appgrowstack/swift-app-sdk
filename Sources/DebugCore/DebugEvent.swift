@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public enum DebugEvent: Sendable, Hashable {
     case menuOpened(DebugOpening)
@@ -34,10 +35,10 @@ public enum DebugEvent: Sendable, Hashable {
 public struct DebugLoggedEvent: Sendable, Hashable {
     public let name: String
     public let at: Date
-    public let props: [String: DebugJSON]
+    public let props: [String: JSONValue]
     public let debug: Bool
 
-    public init(name: String, at: Date, props: [String: DebugJSON], debug: Bool) {
+    public init(name: String, at: Date, props: [String: JSONValue], debug: Bool) {
         self.name = name
         self.at = at
         self.props = props
@@ -75,11 +76,11 @@ public final class DebugRecords: Sendable {
     public static let traceCapacity = 20
 
     public let events = DebugLog<DebugLoggedEvent>(capacity: DebugRecords.eventCapacity)
-    public let traces = DebugLog<DebugJSON>(capacity: DebugRecords.traceCapacity)
+    public let traces = DebugLog<JSONValue>(capacity: DebugRecords.traceCapacity)
 
     public init() {}
 
-    public func record(trace: DebugJSON) {
+    public func record(trace: JSONValue) {
         traces.append(trace.maskingFreeText)
     }
 }

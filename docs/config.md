@@ -58,7 +58,6 @@ let config = RemoteConfigValues(
     facts: ["is_premium": .bool(isPremium)],
     assignment: await ConfigAssignment.resolve(installID: installID),   // appTransactionID, else the install id
     segments: savedSegments,                         // the person's segments, saved before this launch
-    publicKeys: [ConfigSigningKey(id: "k1", base64: signingKey)!],   // checks the set's signature
     record: { event in analytics.track(event.name, event.parameters) }
 )
 RemoteConfigValues.current = config
@@ -125,6 +124,7 @@ Main types.
 | `ConfigStorage`, `ConfigAssignmentStore` | What is kept between launches: the last set and its ETag, and the assignment id |
 | `ConfigContext` | The device values rules read; add your own through `RemoteConfigValues(facts:)` |
 | `ConfigEvent`, `ConfigRead`, `ConfigValueSource` | What the SDK hands to your analytics (`experiment_exposed`, `config_rejected`), and where each value came from |
+| `RulesCore` | The JSON value, the signature check, the conditions and the version comparison shared by config and campaigns. A fetched set is checked with the source's `signingKeys` |
 | `ExperimentCore` | The shared hash, layer buckets, variant and holdout used by config and campaigns |
 | `ConfigSwiftUI` | `Text(param:default:)`, `Color(param:default:)` and `.exposesParam(_:)` |
 | `ConfigTesting` | `FakeConfigSetSource`, `MemoryConfigStorage`, `MemoryConfigAssignmentStore` and `RecordingConfigSink` |

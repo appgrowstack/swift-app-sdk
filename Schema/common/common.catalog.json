@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 16,
+  "catalogVersion": 18,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -1083,6 +1083,41 @@
       ]
     },
     {
+      "name": "config_rejected",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "key",
+          "origin": "common",
+          "type": "token",
+          "pattern": "(_set|_experiment:[a-z0-9-]{3,40}|[a-z0-9_]{1,40}(\\.[a-z0-9_]{1,40}){0,3})",
+          "maxLength": 64
+        },
+        {
+          "key": "reason",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "parse_error",
+            "schema_too_new",
+            "invalid",
+            "type_mismatch",
+            "bad_signature"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "set_version",
+          "origin": "common",
+          "type": "count"
+        }
+      ]
+    },
+    {
       "name": "campaign_eligible",
       "kind": "outcome",
       "dedup": "always",
@@ -1212,7 +1247,9 @@
             "unknown_target",
             "missing_value",
             "unknown_value",
-            "type_mismatch"
+            "type_mismatch",
+            "unknown_screen",
+            "bad_signature"
           ],
           "extensible": false,
           "appValues": []
@@ -2208,6 +2245,32 @@
           "key": "ms",
           "origin": "common",
           "type": "count"
+        }
+      ]
+    },
+    {
+      "name": "sdk_misconfigured",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "sdk",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
+        },
+        {
+          "key": "reason",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "signing_keys_missing"
+          ],
+          "extensible": false,
+          "appValues": []
         }
       ]
     },

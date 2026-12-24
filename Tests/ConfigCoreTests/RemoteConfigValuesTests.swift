@@ -96,7 +96,7 @@ struct RemoteConfigValuesTests {
 
     @Test func theBundledSourceAnswersNotModifiedForItsOwnETag() async throws {
         let bundled = BundledConfigSetSource(data: set(version: 1, headline: "a"))
-        #expect(try await bundled.fetch(etag: nil) == .fetched(set(version: 1, headline: "a"), etag: bundled.etag))
+        #expect(try await bundled.fetch(etag: nil) == .bundled(set(version: 1, headline: "a"), etag: bundled.etag))
         #expect(try await bundled.fetch(etag: bundled.etag) == .notModified)
         await #expect(throws: BundledConfigSetSource.Missing.self) { try await BundledConfigSetSource(resource: "nothing").fetch(etag: nil) }
     }

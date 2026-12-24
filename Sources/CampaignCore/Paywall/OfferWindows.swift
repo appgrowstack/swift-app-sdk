@@ -12,6 +12,13 @@ public protocol OfferWindowServer: Sendable {
     func list() async -> [OfferWindow]?
     func use(_ offerID: String, purchase: OfferWindowPurchase, purchasedAt: Date) async -> OfferWindow?
     func clear() async -> Bool
+    var latest: [OfferWindow]? { get }
+    func forget()
+}
+
+extension OfferWindowServer {
+    public var latest: [OfferWindow]? { nil }
+    public func forget() {}
 }
 
 public struct NoOfferWindowServer: OfferWindowServer {
@@ -83,7 +90,8 @@ public final class OfferWindows: @unchecked Sendable {
 
     public var all: [OfferWindow] {
         let at = now()
-        return lock.withLock { store.load().windows }.map { $0.reread(at: at) }.sorted { $0.offerID < $1.offerID }
+        let kept = lock.withLock { store.load().windows }
+        return Self.merged(kept, server.latest ?? [], at: at).map { $0.reread(at: at) }
     }
 
     public var unsent: [String] { lock.withLock { store.load().unsent } }
@@ -117,11 +125,13 @@ public final class OfferWindows: @unchecked Sendable {
         }
         guard let windows = await server.list() else { return }
         let at = now()
-        update { saved in
-            var merged: [String: OfferWindow] = Dictionary(saved.windows.map { ($0.offerID, $0) }, uniquingKeysWith: { _, last in last })
-            for window in windows { merged[window.offerID] = OfferWindowRules.merge(local: merged[window.offerID], server: window, now: at) }
-            saved.windows = merged.values.sorted { $0.offerID < $1.offerID }
-        }
+        update { saved in saved.windows = Self.merged(saved.windows, windows, at: at) }
+    }
+
+    private static func merged(_ local: [OfferWindow], _ server: [OfferWindow], at now: Date) -> [OfferWindow] {
+        var merged: [String: OfferWindow] = Dictionary(local.map { ($0.offerID, $0) }, uniquingKeysWith: { _, last in last })
+        for window in server { merged[window.offerID] = OfferWindowRules.merge(local: merged[window.offerID], server: window, now: now) }
+        return merged.values.sorted { $0.offerID < $1.offerID }
     }
 
     @discardableResult
@@ -141,9 +151,11 @@ public final class OfferWindows: @unchecked Sendable {
         forgetLocal()
         guard includingServer else { return }
         _ = await server.clear()
+        server.forget()
     }
 
     public func forgetLocal() {
+        server.forget()
         update { $0 = OfferWindowSaved() }
     }
 

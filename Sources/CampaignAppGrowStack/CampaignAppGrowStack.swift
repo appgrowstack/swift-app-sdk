@@ -2,10 +2,13 @@ import AppGrowStackCore
 import CampaignCore
 import ConfigCore
 import Foundation
+import RulesCore
 
 public struct AppGrowStackCampaignSetFetcher: CampaignSetFetching {
     let stack: AppGrowStack
     let fallback: (any CampaignSetFetching)?
+
+    public var signingKeys: [SigningKey] { stack.signingKeys }
 
     public func fetch(etag: String?) async throws -> CampaignFetchResult {
         do {

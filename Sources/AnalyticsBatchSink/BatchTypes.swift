@@ -1,6 +1,7 @@
 import AnalyticsCore
 import AppEnvironment
 import Foundation
+import RulesCore
 
 public struct EnvelopeContext: Sendable, Equatable {
 
@@ -137,10 +138,10 @@ public struct EnvelopeDebug: Sendable, Hashable, Codable {
         self.clockOffsetSeconds = clockOffsetSeconds
     }
 
-    var wire: WireValue {
+    var wire: JSONValue {
         .object([
-            "overrides": .array(kinds.map(WireValue.string)),
-            "clock_offset_s": clockOffsetSeconds.map(WireValue.int) ?? .null,
+            "overrides": .array(kinds.map(JSONValue.string)),
+            "clock_offset_s": clockOffsetSeconds.map(JSONValue.int) ?? .null,
         ])
     }
 }

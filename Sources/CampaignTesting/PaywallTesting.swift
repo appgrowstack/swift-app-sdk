@@ -28,8 +28,10 @@ public final class FakePaywallPresenter: PaywallPresenting {
 
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     public var refusesOpen = false
+    public var openTakesMs = 0
     public private(set) var shown: [Shown] = []
     public private(set) var closed: [Int] = []
+    public private(set) var ended: [String] = []
     public private(set) var seeded: [String: Data] = [:]
     public private(set) var minimal: MinimalPaywallModel?
     public var onShow: (@MainActor (Shown) -> Void)?
@@ -68,7 +70,10 @@ public final class FakePaywallPresenter: PaywallPresenting {
         guard !refusesOpen else { return nil }
         let id = add(request)
         note(id, request, how: .open)
-        presented(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none))
+        let presentAt = SystemRemoteScreenClock().nowMs()
+        if openTakesMs > 0 { await SystemRemoteScreenClock().sleep(ms: openTakesMs) }
+        presented(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: presentAt, presentAtMs: presentAt,
+                                        presentedAtMs: SystemRemoteScreenClock().nowMs()))
         return PaywallStepHandle(id)
     }
 
@@ -78,7 +83,10 @@ public final class FakePaywallPresenter: PaywallPresenting {
         step.request = request
         step.pending = []
         note(handle.id, request, how: .replace)
-        presented(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none))
+        if openTakesMs > 0 { await SystemRemoteScreenClock().sleep(ms: openTakesMs) }
+        let presentAt = SystemRemoteScreenClock().nowMs()
+        presented(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: presentAt, presentAtMs: presentAt,
+                                        presentedAtMs: SystemRemoteScreenClock().nowMs()))
         return handle
     }
 
@@ -110,8 +118,10 @@ public final class FakePaywallPresenter: PaywallPresenting {
         self.end(end)
     }
 
-    public func paywallClose(_ handle: PaywallStepHandle) -> CampaignPaywallClose? {
-        steps[handle.id]?.request.flatMap(paywallCloseFor)
+    public func endStep(_ handle: PaywallStepHandle) -> CampaignPaywallClose? {
+        guard let request = steps[handle.id]?.request else { return nil }
+        ended.append(request.screen.id)
+        return paywallCloseFor(request)
     }
 
     public func openMinimal(_ model: MinimalPaywallModel) async -> PaywallStepHandle? {

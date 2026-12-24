@@ -88,7 +88,7 @@ import CampaignCore
 import CampaignWebKit
 
 let runtime = CampaignRuntime(engine: campaigns, screens: host, pricing: CampaignPricing(
-    personTier: { savedTier }, assignmentSource: "app_transaction", storefront: { await Storefront.current?.countryCode }
+    personTier: { savedTier }, assignmentSource: { "app_transaction" }, storefront: { await Storefront.current?.countryCode }
 ))
 runtime.facts.provide("habit_count") { .int(habits.count) }
 runtime.facts.provide("trial_eligible", cached: { .bool(await purchases.isTrialEligible()) })

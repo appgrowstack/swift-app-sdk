@@ -32,5 +32,6 @@ extension AppGrowStack {
         adopted.value = nil
         storage.personID = nil
         storage.firstSeenAt = nil
+        me.forget([.price, .entitlement, .offerWindows])
     }
 }

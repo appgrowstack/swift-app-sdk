@@ -1,8 +1,9 @@
-import CampaignCore
+@testable import CampaignCore
 import CampaignTesting
 import Foundation
 import PurchasesCore
 import PurchasesTesting
+import RulesCore
 import Testing
 
 private let sha = String(repeating: "c", count: 64)
@@ -30,7 +31,7 @@ nonisolated(unsafe) private let offerFlow: [String: Any] = [
     ],
 ]
 
-private func paywallSet(_ campaigns: [[String: Any]], placements: [String: Any] = [:]) -> Data {
+private func paywallSet(_ campaigns: [[String: Any]], placements: [String: Any] = [:], pricing: [String: Any] = ["tiers": [[String: Any]]()]) -> Data {
     Fixture.set([], extra: [
         "screen_campaigns": campaigns,
         "screens": [
@@ -46,6 +47,7 @@ private func paywallSet(_ campaigns: [[String: Any]], placements: [String: Any] 
         "entitlement": "premium",
         "legal": ["terms": "https://example.com/terms", "privacy": "https://example.com/privacy"],
         "placements": placements,
+        "pricing": pricing,
         "offers": [["id": "annual_first_year", "offering": "annual_offer", "window_minutes": 15, "store_offer": ["ios": "first_year"]]],
     ])
 }
@@ -57,6 +59,13 @@ nonisolated(unsafe) private let hardWithFollowUp = [
                    extra: ["signal_where": ["prop": "placement", "in": ["onboarding_end"]]]),
 ]
 
+nonisolated(unsafe) private let plansThenConfirm = [
+    screenCampaign("flow", placements: ["onboarding_end"], flow: ["start": "plans", "steps": [
+        "plans": ["screen": "paywall_main", "next": ["confirm": "confirm", "close": "end"]],
+        "confirm": ["screen": "offer_envelope", "next": ["close": "end"]],
+    ]]),
+]
+
 private final class PaywallClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current = Fixture.start
@@ -66,7 +75,7 @@ private final class PaywallClock: @unchecked Sendable {
 
 @MainActor
 private final class PaywallHarness {
-    let harness = Harness()
+    let harness: Harness
     let presenter = FakePaywallPresenter()
     let purchasing = FakePurchasing(screens: ["default": [RemoteScreenProduct(packageID: "$rc_annual", productID: "app_annual", price: "¥6,000",
                                                                              period: .year)]])
@@ -77,30 +86,38 @@ private final class PaywallHarness {
     let entitlements: EntitlementResolver
     let windows: OfferWindows
     var bundled: Data?
-    var keys: [CampaignSigningKey] = []
 
-    init() {
+    init(signingKeys: [SigningKey] = [], params: CampaignParams = .none) {
+        harness = Harness(fetcher: FakeCampaignSetFetcher(signingKeys: signingKeys), params: params)
         entitlements = EntitlementResolver(purchasing: purchasing, server: server)
         let clock = clock
         windows = OfferWindows(server: windowServer, now: { clock.now })
     }
 
-    func paywall(_ set: Data?) async -> Paywall {
+    func paywall(_ set: Data?, pricing: CampaignPricing = .none) async -> Paywall {
         if let set { await harness.load(set) }
         _ = await entitlements.refresh()
-        let runtime = CampaignRuntime(engine: harness.engine, screens: FakeCampaignScreens())
+        let runtime = CampaignRuntime(engine: harness.engine, screens: FakeCampaignScreens(), pricing: pricing)
         let bundled = bundled
         let clock = clock
         return Paywall(runtime: runtime, presenter: presenter, purchasing: purchasing, entitlements: entitlements, offerWindows: windows,
-                       bundled: { bundled }, publicKeys: keys, appName: "ごほうび習慣", now: { clock.now }, record: sink.record)
+                       bundled: { bundled }, appName: "ごほうび習慣", now: { clock.now }, record: sink.record)
     }
 
     func waitShown(_ count: Int) async {
         for _ in 0..<2000 where presenter.shown.count < count { await Task.yield() }
     }
 
-    func gate() -> ScreenObject? {
+    func gate() -> [String: JSONValue]? {
         sink.events.last { $0.name == "paywall_gate_resolved" }?.props
+    }
+
+    func campaigns(_ name: String) -> [String] {
+        harness.recorder.events(named: name).compactMap { $0.parameters["campaign"]?.json.string }
+    }
+
+    func declinedScreens() -> [String] {
+        harness.recorder.events(named: "paywall_declined").compactMap { $0.parameters["screen"]?.json.string }
     }
 
     func steps() -> [String] {
@@ -172,6 +189,78 @@ struct PaywallTests {
         #expect(box.gate()?["feature_called"] == .bool(true))
     }
 
+    @Test func aFlowIsCountedOnceAtItsFirstStepAndDismissedOnceAtItsEnd() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("flow", placements: ["onboarding_end"], flow: offerFlow)]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("open"))
+        await box.waitShown(2)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(3)
+        box.presenter.end(.next("back"))
+        await box.waitShown(4)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(5)
+        box.presenter.end(.closed(.swipe))
+        #expect(await outcome.value == .closed)
+        #expect(box.harness.engine.history.campaigns["flow"]?.shownCount == 1)
+        #expect(box.harness.count("campaign_shown") == 1)
+        #expect(box.harness.recorder.events(named: "campaign_dismissed").map { $0.parameters["via"] } == [.string("swipe_down")])
+    }
+
+    @Test func eachStepExposesItsOwnParametersAndPriceWhenItIsShown() async {
+        let box = ParamBox(["offer.screen": "annual_offer"])
+        let calls = PricingCalls()
+        let paywalls = PaywallHarness(params: box.params)
+        let flow: [String: Any] = ["start": "envelope", "steps": [
+            "envelope": ["screen": "offer_envelope", "next": ["open": "offer", "close": "end"]],
+            "offer": ["screen": ["param": "offer.screen"], "next": ["close": "end", "purchased": "end", "restored": "end"]],
+        ]]
+        let set = paywallSet([screenCampaign("flow", placements: ["onboarding_end"], flow: flow)], pricing: [
+            "tiers": [["id": "t4800", "offering": "annual_offer"], ["id": "t6000", "offering": "default", "default": true]],
+        ])
+        let paywall = await paywalls.paywall(set, pricing: calls.pricing)
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await paywalls.waitShown(1)
+        #expect(box.exposed.isEmpty)
+        #expect(calls.exposed.isEmpty)
+        paywalls.presenter.end(.next("open"))
+        await paywalls.waitShown(2)
+        paywalls.presenter.end(.closed(.closeButton))
+        _ = await outcome.value
+        #expect(box.exposed == ["offer.screen"])
+        #expect(calls.exposed == ["t4800"])
+    }
+
+    @Test func thePresentedTimesStartAtTheTap() async throws {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["onboarding_end"], screen: "paywall_main")]))
+        box.presenter.openTakesMs = 200
+        let tappedAt = ContinuousClock.now - .seconds(60)
+        let outcome = Task { await paywall.recommend("onboarding_end", tappedAt: tappedAt) }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        _ = await outcome.value
+        let presented = try #require(box.harness.recorder.events(named: "campaign_presented").first).parameters
+        let register = try #require(presented["register_ms"]?.json.int)
+        let decide = try #require(presented["decide_ms"]?.json.int)
+        let shown = try #require(presented["presented_ms"]?.json.int)
+        #expect((60_000..<61_000).contains(register))
+        #expect((register...shown).contains(decide))
+        #expect(shown - register >= 200)
+    }
+
+    @Test func aScreenShownFromTheDebugMenuRecordsNoCampaign() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let shown = Task { await paywall.present(screen: "paywall_main", placement: "locked") }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        await shown.value
+        #expect(box.harness.recorder.names.filter { $0.hasPrefix("campaign_") } == [])
+    }
+
     @Test func theOfferBannerOpensTheOfferStepAgainWhileTheWindowIsOpen() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet(hardWithFollowUp))
@@ -191,6 +280,173 @@ struct PaywallTests {
         #expect(box.presenter.top?.screen == "paywall_main")
         box.presenter.end(.restored)
         #expect(await outcome.value == .restored)
+    }
+
+    @Test func buyingFromTheOfferBannerCompletesTheOffersCampaignOnce() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(2)
+        box.presenter.end(.next("open"))
+        await box.waitShown(3)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(4)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(5)
+        box.presenter.end(.openOffer)
+        await box.waitShown(6)
+        #expect(box.steps().last == "offer - banner")
+        box.presenter.end(.purchased)
+        #expect(await outcome.value == .purchased(productID: nil))
+        #expect(box.campaigns("campaign_action_completed") == ["offer-after-decline"])
+        #expect(box.campaigns("campaign_shown") == ["onboarding-hard", "offer-after-decline"])
+        #expect(box.campaigns("campaign_dismissed") == ["offer-after-decline", "onboarding-hard"])
+    }
+
+    @Test func closingTheOfferOpenedFromTheBannerIsNotCountedAgain() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        await box.windows.start(CampaignTimedOffer(id: "annual_first_year", offering: "annual_offer", windowMinutes: 15))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.openOffer)
+        await box.waitShown(2)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(3)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(4)
+        box.presenter.end(.purchased)
+        _ = await outcome.value
+        #expect(box.campaigns("campaign_dismissed") == [])
+        #expect(box.campaigns("campaign_action_completed") == ["onboarding-hard"])
+    }
+
+    @Test func leavingAFlowOnTheScreenAfterItsPaywallDeclinesThePaywallOnceAndRunsTheFollowUp() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(plansThenConfirm + [
+            screenCampaign("offer-after-decline", placements: ["after_decline"], screen: "annual_offer",
+                           extra: ["signal_where": ["prop": "screen", "in": ["paywall_main"]]]),
+        ]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(2)
+        #expect(box.presenter.ended == ["paywall_main"])
+        #expect(box.harness.count("paywall_declined") == 0)
+        box.presenter.end(.closed(.action))
+        await box.waitShown(3)
+        #expect(box.presenter.top?.screen == "annual_offer")
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+        #expect(box.declinedScreens() == ["paywall_main"])
+        #expect(box.presenter.ended.filter { $0 == "paywall_main" }.count == 1)
+        #expect(box.presenter.openHandles == [])
+        #expect(box.campaigns("campaign_dismissed").last == "offer-after-decline")
+    }
+
+    @Test func closingTheOfferAfterASoftPaywallLeavesNoScreenOpen() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("soft", placements: ["feature_locked"], screen: "paywall_main"),
+            screenCampaign("offer-after-decline", placements: ["after_decline"], screen: "annual_offer",
+                           extra: ["signal_where": ["prop": "screen", "in": ["paywall_main"]]]),
+        ]))
+        let outcome = Task { await paywall.recommend("feature_locked") }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(2)
+        #expect(box.presenter.top?.screen == "annual_offer")
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+        #expect(box.presenter.openHandles == [])
+        #expect(box.campaigns("campaign_dismissed") == ["soft", "offer-after-decline"])
+    }
+
+    @Test func closingTheOfferAfterTheAppsOwnPaywallLeavesNoScreenOpen() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("offer-after-decline", placements: ["after_decline"], screen: "annual_offer"),
+        ]))
+        let reported = Task {
+            await paywall.reportClosed(CampaignPaywallClose(placement: "feature_locked", campaign: "", screen: "own", outcome: .declined,
+                                                            seconds: 5, via: .closeButton))
+        }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        await reported.value
+        #expect(box.presenter.openHandles == [])
+        #expect(box.campaigns("campaign_dismissed") == ["offer-after-decline"])
+    }
+
+    @Test func eachPaywallOfAFlowIsDeclinedOnce() async {
+        let box = PaywallHarness()
+        let flow: [String: Any] = ["start": "plans", "steps": [
+            "plans": ["screen": "paywall_main", "next": ["other": "yearly", "close": "end"]],
+            "yearly": ["screen": "annual_offer", "next": ["confirm": "confirm", "close": "end"]],
+            "confirm": ["screen": "offer_envelope", "next": ["close": "end"]],
+        ]]
+        let paywall = await box.paywall(paywallSet([screenCampaign("flow", placements: ["onboarding_end"], flow: flow)]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("other"))
+        await box.waitShown(2)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(3)
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+        #expect(box.declinedScreens() == ["paywall_main", "annual_offer"])
+    }
+
+    @Test func aPaywallUnderASheetIsDeclinedWhenTheSheetEndsTheFlow() async {
+        let box = PaywallHarness()
+        let flow: [String: Any] = ["start": "plans", "steps": [
+            "plans": ["screen": "paywall_main", "next": ["confirm": "confirm", "close": "end"]],
+            "confirm": ["screen": "offer_confirm", "next": ["back": "plans", "close": "end"]],
+        ]]
+        let paywall = await box.paywall(paywallSet([screenCampaign("flow", placements: ["onboarding_end"], flow: flow)]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(2)
+        box.presenter.end(.next("back"))
+        await box.waitShown(3)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(4)
+        box.presenter.end(.closed(.swipe))
+        #expect(await outcome.value == .closed)
+        #expect(box.declinedScreens() == ["paywall_main"])
+    }
+
+    @Test func buyingLaterInAFlowDeclinesNoPaywall() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(plansThenConfirm))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(2)
+        box.presenter.end(.purchased)
+        #expect(await outcome.value == .purchased(productID: nil))
+        #expect(box.declinedScreens() == [])
+    }
+
+    @Test func aStepThatReplacesAnotherReportsItsOwnTimes() async throws {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(plansThenConfirm))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.openTakesMs = 100
+        box.presenter.end(.next("confirm"))
+        for _ in 0..<200 where box.harness.count("campaign_presented") < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        box.presenter.end(.closed(.closeButton))
+        _ = await outcome.value
+        let presented = try #require(box.harness.recorder.events(named: "campaign_presented").last).parameters
+        let ready = try #require(presented["ready_ms"]?.json.int)
+        let present = try #require(presented["present_ms"]?.json.int)
+        let shown = try #require(presented["presented_ms"]?.json.int)
+        #expect(ready >= 100)
+        #expect((ready...shown).contains(present))
     }
 
     @Test func aSoftPaywallClosedRunsTheFeature() async {
@@ -287,7 +543,7 @@ struct PaywallTests {
             "onboarding_end": ["fallback_gate": "purchase"],
         ])) as? [String: Any])
         set["screens"] = ["paywall_main": ["sha256": pageSHA, "kind": "paywall", "fallback": "skip"]]
-        box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [pageSHA: page.base64EncodedString(), sha: "bad"]])
+        box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [pageSHA: "<html>p</html>", sha: "bad"]])
         let paywall = await box.paywall(nil)
         #expect(await paywall.presentationResult("onboarding_end").shown == .bundled)
         let outcome = Task { await paywall.recommend("onboarding_end") }
@@ -299,9 +555,25 @@ struct PaywallTests {
         #expect(await outcome.value == .purchased(productID: nil))
     }
 
+    @Test func theFileWrittenByTheServerIsReadWithItsScreens() async throws {
+        let signing = try #require(JSONValue.parse(Data(contentsOf: casesDirectory.appending(path: "signing/set.json")))?.object)
+        let key = SigningKey(id: try #require(signing["key_id"]?.string), publicKey: try #require(Data(base64Encoded: signing["public_key"]?.string ?? "")))
+        let box = PaywallHarness(signingKeys: [key])
+        let file = try Data(contentsOf: casesDirectory.appending(path: "paywall/bundle-file/ios.json"))
+        let html = try #require(JSONValue.parse(file)?.object?["bundles"]?.object)
+        box.bundled = file
+        let paywall = await box.paywall(nil)
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        #expect(html.count == 1)
+        #expect(box.presenter.top?.screen == "paywall_end")
+        #expect(box.presenter.seeded == html.mapValues { Data(($0.string ?? "").utf8) })
+        box.presenter.end(.purchased)
+        #expect(await outcome.value == .purchased(productID: nil))
+    }
+
     @Test func aBundledFileWithAWrongSignatureIsNotUsed() async throws {
-        let box = PaywallHarness()
-        box.keys = [CampaignSigningKey(id: "k1", publicKey: Data(repeating: 1, count: 32))]
+        let box = PaywallHarness(signingKeys: [SigningKey(id: "k1", publicKey: Data(repeating: 1, count: 32))])
         let set = try JSONSerialization.jsonObject(with: paywallSet([hardWithFollowUp[0]], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
         box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [String: String]()])
         let paywall = await box.paywall(nil)

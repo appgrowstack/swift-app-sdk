@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public struct CampaignStoredState: Sendable, Equatable, Codable {
     public var fetchedAt: Date?
@@ -107,9 +108,11 @@ extension CampaignStorage where Self == FileCampaignStorage {
 public enum CampaignFetchResult: Sendable, Equatable {
     case notModified
     case fetched(Data, etag: String?)
+    case bundled(Data, etag: String?)
 }
 
 public protocol CampaignSetFetching: Sendable {
+    var signingKeys: [SigningKey] { get }
     func fetch(etag: String?) async throws -> CampaignFetchResult
 }
 
@@ -123,6 +126,7 @@ public struct BundledCampaignSetFetcher: CampaignSetFetching {
         public let resource: String
     }
 
+    public let signingKeys: [SigningKey] = []
     private let data: Data?
     private let resource: String
 
@@ -147,7 +151,7 @@ public struct BundledCampaignSetFetcher: CampaignSetFetching {
 
     public func fetch(etag current: String?) async throws -> CampaignFetchResult {
         guard let data else { throw Missing(resource: resource) }
-        return current == etag ? .notModified : .fetched(data, etag: etag)
+        return current == etag ? .notModified : .bundled(data, etag: etag)
     }
 }
 

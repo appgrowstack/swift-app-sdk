@@ -100,11 +100,6 @@ extension SessionRules {
         return periodEndMs >= previousStartedAt
     }
 
-    package static func appVersion(_ value: String?) -> String {
-        guard let value, value.range(of: #"^\d+\.\d+(\.\d+)?$"#, options: .regularExpression) != nil else { return "0.0" }
-        return value
-    }
-
     package static func build(_ value: String?) -> String {
         String((value ?? "0").prefix(32))
     }

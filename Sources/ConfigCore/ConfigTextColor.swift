@@ -1,9 +1,10 @@
 import Foundation
+import RulesCore
 
 public enum ConfigText {
     private static var lang: Regex<(Substring, Substring?)> { /[a-z]{2,3}(-[A-Za-z0-9]{2,8})*/ }
 
-    public static func isText(_ value: ConfigJSON) -> Bool {
+    public static func isText(_ value: JSONValue) -> Bool {
         guard let object = value.object, !object.isEmpty else { return false }
         return object.allSatisfy { tag, text in
             guard tag.wholeMatch(of: lang) != nil, let text = text.string else { return false }
@@ -11,7 +12,7 @@ public enum ConfigText {
         }
     }
 
-    public static func pick(_ value: ConfigJSON, lang: String?) -> String? {
+    public static func pick(_ value: JSONValue, lang: String?) -> String? {
         guard let object = value.object, let lang else { return nil }
         let parts = lang.split(separator: "-", omittingEmptySubsequences: false)
         for count in stride(from: parts.count, through: 1, by: -1) {
@@ -72,7 +73,7 @@ public struct ConfigColor: Sendable, Hashable {
         self.init(light: light, dark: dark)
     }
 
-    public init?(_ json: ConfigJSON) {
+    public init?(_ json: JSONValue) {
         switch json {
         case .string(let hex):
             self.init(hex: hex)
@@ -84,7 +85,7 @@ public struct ConfigColor: Sendable, Hashable {
         }
     }
 
-    public var json: ConfigJSON {
+    public var json: JSONValue {
         light == dark ? .string(light.hex) : .object(["light": .string(light.hex), "dark": .string(dark.hex)])
     }
 }

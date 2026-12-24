@@ -121,12 +121,16 @@ public struct AppGrowStackLiveConnector: SessionLiveConnecting {
     let stack: AppGrowStack
     let session: URLSession
 
-    public func connect(_ offer: SessionLiveOffer) async throws -> any SessionLiveConnection {
+    func request(for offer: SessionLiveOffer) -> URLRequest {
         var request = stack.request("GET", "/v1/sessions/live", sdk: SessionsSDK.name, version: SessionsSDK.version)
         request.url = offer.url
         request.setValue(stack.installID, forHTTPHeaderField: "X-Session-Install")
         request.setValue(offer.token, forHTTPHeaderField: "Sec-WebSocket-Protocol")
-        let task = session.webSocketTask(with: request)
+        return request
+    }
+
+    public func connect(_ offer: SessionLiveOffer) async throws -> any SessionLiveConnection {
+        let task = session.webSocketTask(with: request(for: offer))
         task.resume()
         return WebSocketLiveConnection(task: task)
     }

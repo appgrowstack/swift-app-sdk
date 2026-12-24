@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PurchasesCore
+import RulesCore
 
 public struct PaywallStepHandle: Sendable, Hashable {
     public let id: Int
@@ -44,7 +45,7 @@ public protocol PaywallPresenting: AnyObject {
     func waitStep(_ handle: PaywallStepHandle) async -> PaywallStepEnd
     func closeStep(_ handle: PaywallStepHandle) async
     func interruptSteps(_ end: PaywallStepEnd)
-    func paywallClose(_ handle: PaywallStepHandle) -> CampaignPaywallClose?
+    func endStep(_ handle: PaywallStepHandle) -> CampaignPaywallClose?
     func openMinimal(_ model: MinimalPaywallModel) async -> PaywallStepHandle?
 }
 
@@ -128,16 +129,16 @@ public struct PaywallBundledFile: Sendable {
     public let set: CampaignSet
     public let bundles: [String: Data]
 
-    public static func load(_ data: Data, registry: CampaignRegistry, keys: [CampaignSigningKey]) -> PaywallBundledFile? {
+    public static func load(_ data: Data, registry: CampaignRegistry, keys: [SigningKey]) -> PaywallBundledFile? {
         guard let root = JSONValue.parse(data)?.object, let setValue = root["set"], setValue.object != nil else { return nil }
-        let setData = CampaignSignature.canonical(setValue)
-        guard CampaignSignature.verify(setData, keys: keys), case .loaded(let set, _) = CampaignSetLoader.load(setData, registry: registry) else {
+        let setData = SetSignature.canonical(setValue)
+        guard SetSignature.verify(setData, keys: keys), case .loaded(let set, _) = CampaignSetLoader.load(setData, registry: registry) else {
             return nil
         }
         var bundles: [String: Data] = [:]
         for (sha256, value) in root["bundles"]?.object ?? [:] {
-            guard let text = value.string, let bundle = Data(base64Encoded: text), RemoteScreenBundles.sha256(bundle) == sha256 else { continue }
-            bundles[sha256] = bundle
+            guard let html = value.string.map({ Data($0.utf8) }), RemoteScreenBundles.sha256(html) == sha256 else { continue }
+            bundles[sha256] = html
         }
         return PaywallBundledFile(set: set, bundles: bundles)
     }

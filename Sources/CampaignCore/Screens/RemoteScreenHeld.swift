@@ -1,4 +1,5 @@
 import Foundation
+import RulesCore
 
 public struct RemoteScreenHeldKey: Sendable, Hashable {
     public let sha256: String
@@ -196,7 +197,7 @@ public enum RemoteScreenHold {
 
     public static let resumeScript = "(function () { var style = document.getElementById('\(styleID)'); if (style) { style.remove(); } })();"
 
-    public static func contextScript(_ context: ScreenJSON) -> String {
+    public static func contextScript(_ context: JSONValue) -> String {
         "Object.defineProperty(window, 'agsScreenContext', { value: Object.freeze(\(context.text)), writable: false, configurable: false });"
     }
 }

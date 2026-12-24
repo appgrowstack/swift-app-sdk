@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RulesCore
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -19,6 +20,7 @@ public final class CampaignEngine: CampaignEventObserving {
     public nonisolated static let sessionStarted = "session_started"
     public nonisolated static let screenViewed = "screen_viewed"
     public nonisolated static let sessionGapSeconds: TimeInterval = 30 * 60
+    nonisolated static let fetchWaitMs = 1000
 
     @ObservationIgnored private let fetcher: any CampaignSetFetching
     @ObservationIgnored private let storage: any CampaignStorage
@@ -29,7 +31,7 @@ public final class CampaignEngine: CampaignEventObserving {
     @ObservationIgnored private let segments: @MainActor () -> Set<String>
     @ObservationIgnored private let deviceFacts: @MainActor () -> [String: CampaignValue]
     @ObservationIgnored private let params: CampaignParams
-    @ObservationIgnored private let publicKeys: [CampaignSigningKey]
+    var signingKeys: [SigningKey] { fetcher.signingKeys }
     @ObservationIgnored private let facts: [String: CampaignFact]
     @ObservationIgnored private let actions: [String: CampaignAction]
     @ObservationIgnored private let decoders: [String: @Sendable (CampaignPresentation) -> Bool]
@@ -85,10 +87,8 @@ public final class CampaignEngine: CampaignEventObserving {
         texts: @escaping @Sendable (String) -> String? = CampaignEngine.bundleTexts,
         isBusy: @escaping @MainActor () -> Bool = { false },
         clock: any CampaignClock = SystemCampaignClock(),
-        images: any CampaignImagePrefetching = URLSessionImagePrefetcher(),
-        publicKeys: [CampaignSigningKey] = []
+        images: any CampaignImagePrefetching = URLSessionImagePrefetcher()
     ) {
-        self.publicKeys = Array(publicKeys.prefix(CampaignSignature.maxKeys))
         self.fetcher = fetcher
         self.storage = storage
         self.context = context
@@ -160,45 +160,59 @@ public final class CampaignEngine: CampaignEventObserving {
             reportLoad(set == nil ? .none : .cached)
             return
         }
-        var read: CampaignSetLoader.Result?
-        if case .fetched(let data, _) = result {
-            let loaded = CampaignSignature.verify(data, keys: publicKeys)
-                ? CampaignSetLoader.load(data, registry: registry)
-                : .unusable(version: JSONValue.parse(data)?.object?["version"]?.int ?? 0, reason: .badSignature)
-            if case .loaded = loaded { await storage.saveSet(data) }
-            read = loaded
-        }
+        let received = received(result)
+        if let received, received.isSigned, case .loaded = received.read { await storage.saveSet(received.data) }
         guard var state = self.state else { return }
         var fresh: CampaignSet?
         let load: CampaignsLoadResult
-        switch (result, read) {
-        case (.notModified, _):
+        switch received?.read {
+        case nil:
             guard set != nil else {
                 reportLoad(.none)
                 return
             }
             state.fetchedAt = clock.now
             load = .notModified
-        case (.fetched(_, let etag), .loaded(let loaded, let rejections)?):
+        case .loaded(let loaded, let rejections)?:
             for rejection in rejections {
                 report(.rejected(rejection.campaign, version: loaded.version, reason: rejection.reason), into: &state)
             }
             set = loaded
             fresh = loaded
-            state.etag = etag
+            state.etag = received?.isSigned == true ? received?.etag : nil
             state.fetchedAt = clock.now
             state.staleReportedVersion = nil
             load = .fetched
-        case (.fetched, .unusable(let version, let reason)?):
+        case .unusable(let version, let reason)?:
             report(.rejected("_set", version: version, reason: reason), into: &state)
             load = set == nil ? .none : .cached
-        case (.fetched, nil):
-            return
         }
         self.state = state
         await storage.saveState(state)
         reportLoad(load)
         if let fresh { await imageCache.prefetch(fresh) }
+    }
+
+    private struct ReceivedSet {
+        let data: Data
+        let etag: String?
+        let isSigned: Bool
+        let read: CampaignSetLoader.Result
+    }
+
+    private func received(_ result: CampaignFetchResult) -> ReceivedSet? {
+        switch result {
+        case .notModified:
+            return nil
+        case .fetched(let data, let etag):
+            let isSigned = SetSignature.verify(data, keys: signingKeys)
+            return ReceivedSet(data: data, etag: etag, isSigned: isSigned, read: isSigned
+                ? CampaignSetLoader.load(data, registry: registry)
+                : .unusable(version: JSONValue.parse(data)?.object?["version"]?.int ?? 0, reason: .badSignature))
+        case .bundled(let data, let etag):
+            return ReceivedSet(data: data, etag: etag, isSigned: SetSignature.verify(data, keys: signingKeys),
+                               read: CampaignSetLoader.load(data, registry: registry))
+        }
     }
 
     private func reportLoad(_ result: CampaignsLoadResult) {
@@ -216,7 +230,7 @@ public final class CampaignEngine: CampaignEventObserving {
         if let preparing { return await preparing.value }
         let task = Task { @MainActor in
             let stored = await storage.loadState()
-            if let data = await storage.loadSet(), CampaignSignature.verify(data, keys: publicKeys),
+            if let data = await storage.loadSet(), SetSignature.verify(data, keys: signingKeys),
                case .loaded(let loaded, _) = CampaignSetLoader.load(data, registry: registry) {
                 set = loaded
             }
@@ -253,8 +267,26 @@ public final class CampaignEngine: CampaignEventObserving {
         let earlier = launchEvents
         if set.map({ CampaignRules.remembersInLaunch($0, event) }) ?? true { launchEvents.append(event) }
         await prepare()
-        if let launchFetch { await launchFetch.value } else { await refresh() }
+        let fetch = firstFetch()
+        if !hasUsableSet { await fetch.value }
         await decide(event, earlier: earlier)
+    }
+
+    private var hasUsableSet: Bool {
+        guard let set, let fetchedAt = state?.fetchedAt else { return false }
+        return clock.now.timeIntervalSince(fetchedAt) <= set.policy.cacheHours * 3600
+    }
+
+    private func firstFetch() -> Task<Void, Never> {
+        if let launchFetch { return launchFetch }
+        let task = Task { @MainActor in await self.refresh() }
+        launchFetch = task
+        return task
+    }
+
+    private func waitForUsableSet(_ fetch: Task<Void, Never>?) async {
+        guard !hasUsableSet, let fetch else { return }
+        await BoundedWait.finished(within: Self.fetchWaitMs, clock: SystemRemoteScreenClock()) { await fetch.value }
     }
 
     nonisolated static func accepts(_ name: String) -> Bool {
@@ -313,7 +345,7 @@ public final class CampaignEngine: CampaignEventObserving {
 
     public func decideScreen(placement: String, facts: [String: CampaignValue] = [:], signal: [String: CampaignValue]) async -> CampaignScreenDecision {
         await prepare()
-        if let launchFetch { await launchFetch.value } else { await refresh() }
+        await waitForUsableSet(firstFetch())
         guard let state, let set, state.fetchedAt != nil else { return .none }
         let now = clock.now
         let internalDevice = isInternalDevice()
@@ -334,7 +366,7 @@ public final class CampaignEngine: CampaignEventObserving {
     public func peekScreen(placement: String, facts: [String: CampaignValue] = [:], signal: [String: CampaignValue] = [:]) async
         -> CampaignScreenDecision {
         await prepare()
-        if let launchFetch { await launchFetch.value }
+        await waitForUsableSet(launchFetch)
         guard let state, let set, state.fetchedAt != nil else { return .none }
         var input = makeInput(set: set, state: state, now: clock.now, event: CampaignObservedEvent(name: placement, props: facts.merging(signal) { $1 }),
                               internalDevice: isInternalDevice(), launchEvents: launchEvents)
@@ -359,7 +391,7 @@ public final class CampaignEngine: CampaignEventObserving {
         if choice.screen.isPopup { notePopup(&state, at: now) }
         record(.init(name: "campaign_shown", parameters: [
             "campaign": .string(choice.campaign), "set_version": .int(choice.setVersion), "trigger": .string(choice.trigger),
-            "placement": .string(choice.placement), "screen": .string(choice.screen.id),
+            "placement": .string(choice.placement),
         ]))
         self.state = state
         await storage.saveState(state)
@@ -404,7 +436,7 @@ public final class CampaignEngine: CampaignEventObserving {
 
     public func forcedScreen(placement: String, campaign id: String? = nil) async -> CampaignScreenChoice? {
         await prepare()
-        if let launchFetch { await launchFetch.value }
+        await waitForUsableSet(launchFetch)
         guard let set else { return nil }
         let candidates = set.campaigns
             .filter { $0.type == .screen && $0.status == "active" && $0.placements.contains(placement) && (id == nil || $0.id == id) }

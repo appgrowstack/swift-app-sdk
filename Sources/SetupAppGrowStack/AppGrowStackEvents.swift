@@ -3,6 +3,7 @@ import AppGrowStackCore
 import AppLinks
 import CampaignCore
 import Foundation
+import RulesCore
 import SessionsCore
 
 public struct CampaignAnalyticsEvent: AnalyticsEvent {
@@ -25,7 +26,7 @@ public struct RemoteScreenAnalyticsEvent: AnalyticsEvent {
     public init(_ event: RemoteScreenEvent) {
         name = event.name
         var parameters: [String: AnalyticsValue] = [:]
-        for (key, value) in event.props.entries {
+        for (key, value) in event.props {
             if let mapped = AnalyticsValue(value) { parameters[key] = mapped }
         }
         self.parameters = parameters
@@ -65,9 +66,12 @@ extension AppLinks {
 }
 
 public enum AppGrowStackEventKinds {
-    static let impressions: Set<String> = ["campaign_shown", "screen_shown", "paywall_shown"]
+    static let impressions: Set<String> = [
+        "campaign_shown", "screen_shown", "paywall_shown", "paywall_step_shown", "paywall_scrolled", "experiment_exposed", "notice_shown",
+    ]
     static let interactions: Set<String> = [
-        "campaign_tapped", "campaign_dismissed", "screen_action", "paywall_purchase_tapped", CampaignEngine.sessionStarted,
+        "campaign_tapped", "campaign_dismissed", "screen_action", "paywall_purchase_tapped", "paywall_plan_selected", "notice_opened",
+        "notice_link_tapped", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", CampaignEngine.sessionStarted,
     ]
 
     public static func kind(of name: String) -> EventKind {
@@ -77,7 +81,7 @@ public enum AppGrowStackEventKinds {
     }
 
     public static func isMadeBySDK(_ name: String) -> Bool {
-        name.hasPrefix("campaign") || name.hasPrefix("survey_") || name.hasPrefix("screen_") || name == "sdk_start"
+        name.hasPrefix("campaign") || name.hasPrefix("survey_") || name.hasPrefix("screen_") || name.hasPrefix("sdk_")
             || name == "app_updated" || name == "link_opened"
     }
 
@@ -149,7 +153,7 @@ extension AnalyticsValue {
         }
     }
 
-    init?(_ json: ScreenJSON) {
+    init?(_ json: JSONValue) {
         switch json {
         case .null, .array, .object: return nil
         case .bool(let flag): self = .flag(flag)
