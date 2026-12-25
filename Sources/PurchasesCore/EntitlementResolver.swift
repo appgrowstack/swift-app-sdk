@@ -124,6 +124,11 @@ public final class EntitlementResolver: @unchecked Sendable {
     private var personHasChanged = false
     private var postponed: [String: String] = [:]
     private var personChanges: AsyncStream<Void>.Continuation?
+    private var dueAt: Date?
+    private var forgotAnswers = false
+    private var alarm: Task<Void, Never>?
+    private var ring: (@Sendable () -> Void)?
+    private var wait: @Sendable (TimeInterval) async throws -> Void = EntitlementResolver.sleep
 
     public init(purchasing: any StorePurchasing, server: any EntitlementServer, store: any EntitlementStore = MemoryEntitlementStore(),
                 catalog: @escaping @Sendable () -> PurchaseCatalog = { .empty }, overriding: (any EntitlementOverriding)? = nil,
@@ -145,6 +150,7 @@ public final class EntitlementResolver: @unchecked Sendable {
         listening.forEach { $0.cancel() }
         streams.values.forEach { $0.finish() }
         personChanges?.finish()
+        alarm?.cancel()
     }
 
     public var current: Entitlement {
@@ -167,11 +173,24 @@ public final class EntitlementResolver: @unchecked Sendable {
         return stream
     }
 
+    package var nextCheck: Date? {
+        lock.withLock { dueAt }
+    }
+
     public func start(foregrounds: AsyncStream<Void> = EntitlementResolver.foregroundNotifications()) {
+        start(foregrounds: foregrounds, wait: Self.sleep)
+    }
+
+    package func start(foregrounds: AsyncStream<Void>, wait: @escaping @Sendable (TimeInterval) async throws -> Void) {
         let updates = purchasing.transactionUpdates()
         let changes = server.changes()
         let (persons, personContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        lock.withLock { personChanges = personContinuation }
+        let (rings, ringContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        lock.withLock {
+            personChanges = personContinuation
+            self.wait = wait
+            ring = { ringContinuation.yield() }
+        }
         let tasks = [
             Task { [weak self] in
                 _ = await self?.foreground()
@@ -200,6 +219,12 @@ public final class EntitlementResolver: @unchecked Sendable {
                     _ = await self.foreground()
                 }
             },
+            Task { [weak self] in
+                for await _ in rings {
+                    guard let self else { return }
+                    await self.check()
+                }
+            },
         ]
         lock.withLock { listening += tasks }
     }
@@ -208,6 +233,9 @@ public final class EntitlementResolver: @unchecked Sendable {
         let tasks = lock.withLock {
             let tasks = listening
             listening = []
+            alarm?.cancel()
+            alarm = nil
+            ring = nil
             return tasks
         }
         tasks.forEach { $0.cancel() }
@@ -237,6 +265,31 @@ public final class EntitlementResolver: @unchecked Sendable {
     public func refresh(force: Bool = false) async -> Entitlement {
         await turn.run { await self.resolve(force: force, delivery: .undelivered) }
     }
+
+    package func check() async {
+        await turn.run {
+            guard let due = self.nextCheck else { return }
+            guard due <= self.now() else { return self.schedule(due) }
+            _ = await self.resolve(force: true, delivery: .undelivered)
+        }
+    }
+
+    private func schedule(_ due: Date?) {
+        lock.withLock {
+            dueAt = due
+            alarm?.cancel()
+            alarm = nil
+            guard let due, let ring else { return }
+            alarm = Task { [now, wait] in
+                while case let left = due.timeIntervalSince(now()), left > 0 {
+                    guard (try? await wait(min(left, EntitlementDeadline.longestWait))) != nil else { return }
+                }
+                if !Task.isCancelled { ring() }
+            }
+        }
+    }
+
+    private static let sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     @discardableResult
     public func record(_ transactions: [StoreTransaction]) async -> Entitlement {
@@ -318,6 +371,7 @@ public final class EntitlementResolver: @unchecked Sendable {
 
     public func forget() async {
         await turn.run {
+            self.lock.withLock { self.forgotAnswers = true }
             self.server.forget()
             self.save {
                 $0.forgetAnswers()
@@ -336,7 +390,10 @@ public final class EntitlementResolver: @unchecked Sendable {
         let before = store.record.ownership.person
         let sendsUnlinked = !server.readsPurchases
         let forgetsAnswers = told || (before != nil && before != person)
-        if forgetsAnswers { server.forget() }
+        if forgetsAnswers {
+            lock.withLock { forgotAnswers = true }
+            server.forget()
+        }
         save { record in
             if forgetsAnswers { record.forgetAnswers() }
             if told || before != person {
@@ -542,7 +599,29 @@ public final class EntitlementResolver: @unchecked Sendable {
         let resolution = decide(at: at, override: override, fetched: fetched, storeOnly: storeOnly, force: force && !answered)
         if resolution.writesCache, let fetched { save { $0.cache = server.latest ?? EntitlementCache(entitlement: fetched, readAt: at) } }
         let answer = override == nil ? await withApp(resolution.answer, force: force, reads: readsServer, now: at) : resolution.answer
+        return settle(answer, storeOnly: storeOnly, now: at)
+    }
+
+    private func settle(_ answer: Entitlement, storeOnly: StoreEntitlement?, now: Date) -> Entitlement {
+        let previous = current
+        let isSamePerson = lock.withLock {
+            defer { forgotAnswers = false }
+            return !forgotAnswers
+        }
+        let awaited = isSamePerson ? EntitlementDeadline.awaitedRenewal(from: previous, to: answer, now: now) : nil
+        if let settled = awaited?.addingTimeInterval(EntitlementDeadline.settle), now < settled {
+            schedule(settled)
+            return previous
+        }
         publish(answer)
+        if answer.isPremium {
+            schedule(EntitlementDeadline.next(after: answer, record: store.record, store: storeOnly, grace: grace, now: now))
+        } else if awaited != nil {
+            schedule(now.addingTimeInterval(EntitlementRules.cacheFreshFor))
+        } else {
+            let keepsCheck = isSamePerson && !previous.isPremium && EntitlementDeadline.mayRenew(answer)
+            schedule(nextCheck.flatMap { keepsCheck && $0 > now ? $0 : nil })
+        }
         return answer
     }
 

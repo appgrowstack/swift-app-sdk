@@ -52,12 +52,14 @@ struct EntitlementGraceTests {
         #expect(await person.resolver.refresh().isPremium == false)
     }
 
-    @Test func withoutAGraceItEndsAtTheExpiry() async {
+    @Test func withoutAGraceItEndsAfterTheWaitForTheRenewal() async {
         let person = Person()
         person.server.answer = server(true, .active)
         await person.resolver.refresh()
         person.server.answer = nil
-        person.moment.now = start.addingTimeInterval(day)
+        person.moment.now = start.addingTimeInterval(day + 29)
+        #expect(await person.resolver.refresh().state == .active)
+        person.moment.now = start.addingTimeInterval(day + 30)
         #expect(await person.resolver.refresh().isPremium == false)
     }
 
