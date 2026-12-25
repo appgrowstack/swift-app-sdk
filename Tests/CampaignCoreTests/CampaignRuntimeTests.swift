@@ -1,6 +1,7 @@
-import CampaignCore
+@testable import CampaignCore
 import CampaignTesting
 import Foundation
+import os
 import Testing
 
 private let sha = String(repeating: "c", count: 64)
@@ -16,7 +17,8 @@ nonisolated(unsafe) private let runtimeSet = Fixture.set([], extra: [
     ]],
     "screens": [
         "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]],
-        "card_a": ["sha256": sha, "kind": "card", "fallback": "skip"],
+        "card_a": ["sha256": sha, "kind": "card", "fallback": "skip", "facts": ["habit_count"],
+                   "surface": ["task": "week_review", "send": ["habit_count"]]],
     ],
     "pricing": ["tiers": [["id": "t4800", "offering": "tier_4800"], ["id": "t6000", "offering": "no_trial", "default": true]]],
 ])
@@ -27,6 +29,16 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    var onPersonChange: (@MainActor () -> Void)?
+    private(set) var personTurn = 0
+    var inlineAgain: (@MainActor (RemoteScreenRequest, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
+    var leftWithThePerson = false
+
+    func changePerson() {
+        personTurn += 1
+        onPersonChange?()
+    }
+
     var result = RemoteScreenResult.purchased
     var lastCloseHow: RemoteScreenCloseHow?
     var closes: [String: CampaignPaywallClose] = [:]
@@ -39,6 +51,13 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     private(set) var steps: [String] = []
 
     var holdMs = 0
+
+    private(set) var prepared: [RemoteScreenRequest] = []
+
+    func prepareSurface(_ request: RemoteScreenRequest) async -> Bool {
+        prepared.append(request)
+        return true
+    }
 
     func hold(_ request: RemoteScreenRequest) async {
         held.append(request)
@@ -75,6 +94,17 @@ final class PricingCalls {
     }
 }
 
+private struct FactReads: Sendable {
+    let stream: AsyncStream<Int>
+
+    init(_ stream: AsyncStream<Int>) { self.stream = stream }
+
+    func next() async -> RemoteScreenFact? {
+        for await value in stream { return .int(value) }
+        return nil
+    }
+}
+
 @MainActor
 struct CampaignRuntimeTests {
     private func runtime(_ harness: Harness, _ screens: FakeCampaignScreens, _ calls: PricingCalls) async -> CampaignRuntime {
@@ -100,6 +130,180 @@ struct CampaignRuntimeTests {
         #expect(registerMs >= 40)
         #expect(harness.count("campaign_action_completed") == 1)
         await waitUntil { harness.count("campaign_shown") == 1 }
+    }
+
+    @Test func aSurfaceIsPreparedForAPlacementWithoutRecordingAnything() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        runtime.facts.provide("habit_count") { .int(3) }
+        #expect(await runtime.prepareSurface("home_card", source: "home"))
+        let prepared = try #require(screens.prepared.first)
+        #expect(prepared.screen.surface == ScreenSurfaceSpec(task: "week_review", send: ["habit_count"]))
+        #expect(prepared.facts["habit_count"] == .int(3))
+        #expect(await !runtime.prepareSurface("settings"))
+        #expect(screens.prepared.count == 1)
+        #expect(screens.steps.isEmpty)
+        #expect(harness.count("campaign_shown") == 0)
+    }
+
+    @Test func aScreenThatLeftWithThePersonIsNotRecordedAsDismissed() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        screens.result = .closed
+        screens.leftWithThePerson = true
+        #expect(await runtime.register("locked_feature", tappedAt: .now) == .closed)
+        #expect(harness.count("campaign_dismissed") == 0)
+        screens.leftWithThePerson = false
+        #expect(await runtime.register("locked_feature", tappedAt: .now) == .closed)
+        #expect(harness.count("campaign_dismissed") == 1)
+    }
+
+    @Test func aCardMadeAgainIsTheSameCampaignWithTheFactsOfNow() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        runtime.facts.provide("habit_count") { .int(screens.personTurn) }
+        let first = try #require(await screens.inlineResolver?("home_card", [:]))
+        screens.changePerson()
+        let again = try #require(await screens.inlineAgain?(first, ["habit_name": .string("Run")]))
+        #expect(again.campaign == first.campaign)
+        #expect(again.personTurn == 1)
+        #expect(again.facts == ["habit_count": .int(1), "habit_name": .string("Run")])
+    }
+
+    @Test func givenFactsAreLaidOverTheFactsOfTheApp() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        runtime.facts.provide("habit_count") { .int(3) }
+        runtime.facts.provide("habit_name") { .string("Run") }
+        let inline = try #require(await screens.inlineResolver?("home_card", ["habit_count": .int(5)]))
+        #expect(inline.facts == ["habit_count": .int(5), "habit_name": .string("Run")])
+        let visible = try #require(await screens.visibleResolver?("locked_feature", nil, ["habit_name": .string("Swim")]))
+        #expect(visible.facts == ["habit_count": .int(3), "habit_name": .string("Swim")])
+        #expect(await runtime.prepareSurface("home_card", facts: ["habit_name": .string("Read")]))
+        #expect(screens.prepared.first?.facts == ["habit_count": .int(3), "habit_name": .string("Read")])
+    }
+
+    @Test(arguments: ["home_card", "locked_feature"])
+    func factsAreReadAgainBeforeTheNextPersonIsAskedFor(_ placement: String) async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        let answers = AsyncStream.makeStream(of: Int.self)
+        let reads = FactReads(answers.stream)
+        runtime.facts.provide("habit_count", cached: { await reads.next() })
+        answers.continuation.yield(3)
+        await runtime.facts.reload()
+        screens.changePerson()
+        let resolving = Task { placement == "home_card" ? await screens.inlineResolver?(placement, [:]) : await screens.visibleResolver?(placement, nil, [:]) }
+        for _ in 0..<50 { await Task.yield() }
+        answers.continuation.yield(8)
+        let request = try #require(await resolving.value)
+        #expect(request.facts["habit_count"] == .int(8))
+        #expect(request.personTurn == 1)
+    }
+
+    @Test func aPaywallWithoutASurfaceIsDecidedWithTheFactsOfTheNextPerson() async {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        await harness.load(Fixture.set([], extra: [
+            "screen_campaigns": [[
+                "id": "busy", "type": "screen", "status": "active", "placements": ["locked_feature"], "screen": "paywall_a", "layer": "busy",
+                "holdout": NSNull(), "audience": ["all": [["fact": "habit_count", "gte": 7]]], "review": ["review_by": "2026-12-26"],
+            ]],
+            "screens": ["paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]]],
+        ]))
+        let runtime = CampaignRuntime(engine: harness.engine, screens: screens, pricing: calls.pricing)
+        let answers = AsyncStream.makeStream(of: Int.self)
+        let reads = FactReads(answers.stream)
+        runtime.facts.provide("habit_count", cached: { await reads.next() })
+        answers.continuation.yield(3)
+        await runtime.facts.reload()
+        #expect(await runtime.register("locked_feature", tappedAt: .now) == .skipped)
+        screens.changePerson()
+        let tapped = Task { await runtime.register("locked_feature", tappedAt: .now) }
+        for _ in 0..<50 { await Task.yield() }
+        answers.continuation.yield(8)
+        #expect(await tapped.value == .purchased)
+        #expect(screens.presented.map(\.facts) == [["habit_count": .int(8)]])
+    }
+
+    @Test func aFactThatCannotBeReadAgainIsNotTheOneOfThePersonBefore() async {
+        let facts = CampaignFacts()
+        let clock = SteppedRemoteScreenClock()
+        let answers = AsyncStream.makeStream(of: Int.self)
+        let reads = FactReads(answers.stream)
+        facts.provide("count", cached: { await reads.next() })
+        answers.continuation.yield(3)
+        await facts.reload()
+        #expect(facts.values == ["count": .int(3)])
+        facts.forgetThePersonBefore()
+        #expect(facts.values.isEmpty)
+        let task = Task { await facts.reloadForTheNextPerson(clock: clock) }
+        let steps = Task { @MainActor in
+            while !Task.isCancelled {
+                clock.advance(ms: 1000)
+                await Task.yield()
+            }
+        }
+        await task.value
+        steps.cancel()
+        #expect(facts.values.isEmpty)
+        answers.continuation.yield(8)
+        await waitUntil { facts.values == ["count": .int(8)] }
+        #expect(facts.values == ["count": .int(8)])
+    }
+
+    @Test func aReadStartedForThePersonBeforeIsThrownAwayWhenItArrivesLate() async {
+        let facts = CampaignFacts()
+        let clock = SteppedRemoteScreenClock()
+        let before = AsyncStream.makeStream(of: Int.self), after = AsyncStream.makeStream(of: Int.self)
+        let reads = [FactReads(before.stream), FactReads(after.stream)]
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        facts.provide("count", cached: {
+            let index = asked.withLock { asked in
+                defer { asked += 1 }
+                return asked
+            }
+            return await reads[index].next()
+        })
+        let late = Task { await facts.reload() }
+        await waitUntil { asked.withLock { $0 } == 1 }
+        let steps = Task { @MainActor in
+            while !Task.isCancelled {
+                clock.advance(ms: 1000)
+                await Task.yield()
+            }
+        }
+        facts.forgetThePersonBefore()
+        await facts.reloadForTheNextPerson(clock: clock)
+        steps.cancel()
+        before.continuation.yield(3)
+        await late.value
+        #expect(facts.values.isEmpty)
+        after.continuation.yield(8)
+        await waitUntil { !facts.values.isEmpty }
+        #expect(facts.values == ["count": .int(8)])
+    }
+
+    @Test func aReadThatStartedEarlierDoesNotReplaceALaterOne() async {
+        let facts = CampaignFacts()
+        let early = AsyncStream.makeStream(of: Int.self), late = AsyncStream.makeStream(of: Int.self)
+        let reads = [FactReads(early.stream), FactReads(late.stream)]
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        facts.provide("count", cached: {
+            let index = asked.withLock { asked in
+                defer { asked += 1 }
+                return asked
+            }
+            return await reads[index].next()
+        })
+        let first = Task { await facts.reload() }
+        await waitUntil { asked.withLock { $0 } == 1 }
+        let second = Task { await facts.reload() }
+        await waitUntil { asked.withLock { $0 } == 2 }
+        late.continuation.yield(2)
+        await second.value
+        early.continuation.yield(1)
+        await first.value
+        #expect(facts.values == ["count": .int(2)])
     }
 
     @Test func aPlacementRegisteredWithoutATapIsHeldBeforeItIsPresented() async {

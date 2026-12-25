@@ -144,6 +144,11 @@ public struct RemoteScreenHeld<Item> {
         return drop(as: .evicted) { !lent.contains($0.key) }
     }
 
+    public mutating func dropAll(where isGone: (Item) -> Bool) -> [Item] {
+        let lent = lent
+        return drop(as: .keyMismatch) { isGone($0.item) && !lent.contains($0.key) }
+    }
+
     public mutating func keepOnly(sha256s: Set<String>) -> [Item] {
         let lent = lent
         return drop(as: .staleSet) { !sha256s.contains($0.key.sha256) && !lent.contains($0.key) }

@@ -103,10 +103,11 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
     public let scriptSHA256: String?
     public let close: String?
     public let dismissAfterSeconds: Int?
+    public let surface: ScreenSurfaceSpec?
 
     public init(id: String, sha256: String, kind: String, minHost: String? = nil, fallback: String = "skip", facts: [String] = [],
                 swipe: Bool = true, presentation: String = "full", bytes: Int? = nil, scriptSHA256: String? = nil, close: String? = nil,
-                dismissAfterSeconds: Int? = nil) {
+                dismissAfterSeconds: Int? = nil, surface: ScreenSurfaceSpec? = nil) {
         self.id = id
         self.sha256 = sha256
         self.kind = kind
@@ -119,6 +120,7 @@ public struct CampaignScreen: Sendable, Equatable, Hashable {
         self.scriptSHA256 = scriptSHA256
         self.close = close
         self.dismissAfterSeconds = dismissAfterSeconds
+        self.surface = surface
     }
 
     public var isPopup: Bool {

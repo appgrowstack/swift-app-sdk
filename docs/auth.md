@@ -176,7 +176,8 @@ if let person = session.person {
 }
 ```
 
-A refreshed session does not carry it; the connector keeps the last one it was given.
+A refreshed session does not carry it; the connector keeps the last one it was given. After signing out, call
+`stack.forgetPerson()`. Adopt the next person only after the new session is in place.
 
 ### Deleted accounts
 

@@ -154,6 +154,13 @@ private let calls: [ConnectorCall] = [
     ConnectorCall("readNotices") { stack, _ in _ = try? await stack.noticeSource().markRead(["n1"]) },
     ConnectorCall("getMediaCatalog") { stack, _ in _ = try? await stack.mediaSource().fetch(etag: nil) },
     ConnectorCall("createMediaPrivateUrls") { stack, _ in _ = try? await stack.mediaPrivateURLs(userToken: { "user" }).urls(for: [digest]) },
+    ConnectorCall("createAiSurface") { stack, _ in
+        let fetcher = AppGrowStackScreenSurfaceFetcher(stack: stack, userToken: { "user" })
+        _ = try? await fetcher.compose(ScreenSurfaceAsk(sha256: digest, task: "week_review", lang: "ja", facts: [:]), userToken: "user")
+    },
+    ConnectorCall("createAiFeedback") { stack, _ in
+        try? await AppGrowStackScreenSurfaceFetcher(stack: stack, userToken: { "user" }).reportBad(call: "aic_A1b2C3d4E5f6G7h8I9j0", userToken: "user")
+    },
     ConnectorCall("pairPreviewDevice") { _, http in
         _ = try? await preview(http).pair(url: URL(string: "https://preview.appgrowstack.com/pair/\(String(repeating: "a", count: 32))")!)
     },
@@ -162,7 +169,7 @@ private let calls: [ConnectorCall] = [
 ]
 
 private let endpointsTheSDKDoesNotCall: Set<String> = [
-    "postEvents", "getNoticeImage", "getMediaPrivateFile", "createAiCall", "createAiFeedback",
+    "postEvents", "getNoticeImage", "getMediaPrivateFile", "createAiCall",
     "getMySegments", "getMyEntitlement", "listOfferWindows",
 ]
 

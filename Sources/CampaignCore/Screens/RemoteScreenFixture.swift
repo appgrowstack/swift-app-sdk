@@ -9,6 +9,7 @@ public struct RemoteScreenFixture: Sendable, Hashable {
     public var products: [RemoteScreenProduct]
     public var offer: Offer?
     public var closable: Bool?
+    public var surface: ScreenSurface?
 
     public struct Offer: Sendable, Hashable {
         public var id: String
@@ -23,7 +24,8 @@ public struct RemoteScreenFixture: Sendable, Hashable {
     }
 
     public init(langs: [String], region: String, facts: [String: RemoteScreenFact] = [:], products: [RemoteScreenProduct] = [],
-                offer: Offer? = nil, closable: Bool? = nil) {
+                offer: Offer? = nil, closable: Bool? = nil, surface: ScreenSurface? = nil) {
+        self.surface = surface
         self.offer = offer
         self.closable = closable
         self.langs = langs
@@ -45,7 +47,7 @@ public struct RemoteScreenFixture: Sendable, Hashable {
                             let left = offer["left_seconds"]?.int else { return nil }
                       return Offer(id: id, state: state, leftSeconds: left)
                   },
-                  closable: object["closable"]?.bool)
+                  closable: object["closable"]?.bool, surface: object["surface"].flatMap(ScreenSurface.init(json:)))
     }
 
     static func fact(_ json: JSONValue) -> RemoteScreenFact? {
@@ -74,7 +76,7 @@ public enum RemoteScreenFixtureSetup {
                                    setVersion: 0, inlineHeight: isInline(kind) ? inlineHeight : nil),
             lang: lang, region: fixture.region, products: fixture.products, screenFacts: fixture.facts.keys.sorted(), facts: fixture.facts,
             offer: fixture.offer.map { RemoteScreenOffer(id: $0.id, state: $0.state, endsAt: now.addingTimeInterval(TimeInterval($0.leftSeconds))) },
-            closable: fixture.closable)
+            closable: fixture.closable, surface: fixture.surface)
     }
 }
 

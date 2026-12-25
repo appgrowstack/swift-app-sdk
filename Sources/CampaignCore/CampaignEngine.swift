@@ -512,6 +512,11 @@ public final class CampaignEngine: CampaignEventObserving {
             let key = ["campaign", "set_version", "reason"].map { event.parameters[$0]?.description ?? "" }.joined(separator: "|")
             guard state.reportedRejections.insert(key).inserted else { return }
         }
+        if event.name == "campaign_skipped", let reason = event.parameters["reason"]?.description,
+           CampaignSkipReason(rawValue: reason)?.isProductLimit == true {
+            let key = "limited|\(event.parameters["campaign"]?.description ?? "")"
+            guard state.reportedRejections.insert(key).inserted else { return }
+        }
         record(event)
     }
 

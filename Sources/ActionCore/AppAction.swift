@@ -10,6 +10,7 @@ public final class AppAction: Identifiable {
     public let timeLimit: Duration?
     public private(set) var isRunning = false
     public private(set) var lastResult: ActionResult?
+    public private(set) var stoppedByReadiness = false
 
     @ObservationIgnored private let check: @MainActor () -> ActionReadiness
     @ObservationIgnored private let work: @MainActor () async throws -> ActionResult
@@ -36,20 +37,25 @@ public final class AppAction: Identifiable {
             return result
         }
         let result: ActionResult
+        let stopped: Bool
         if case .blocked(let reason) = check() {
             result = .blocked(reason)
+            stopped = true
         } else {
+            stopped = false
             isRunning = true
             let work = self.work
             result = await firstOf(limit: timeLimit, onTimeout: .failed(.timeout)) { await Self.result(of: work) }
             isRunning = false
         }
+        stoppedByReadiness = stopped
         lastResult = result
         report(result, since: started)
         return result
     }
 
     public func clearResult() {
+        stoppedByReadiness = false
         lastResult = nil
     }
 

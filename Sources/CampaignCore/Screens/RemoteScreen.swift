@@ -74,11 +74,13 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public let scriptSHA256: String?
     public let close: RemoteScreenClose?
     public let dismissAfterSeconds: Int?
+    public let surface: ScreenSurfaceSpec?
 
     public init(id: String, sha256: String, kind: RemoteScreenKind, minHost: [String: String] = [:],
                 fallback: RemoteScreenFallback = .skip, facts: [String] = [], swipeToClose: Bool = true,
                 presentation: RemoteScreenPresentation = .full, bytes: Int? = nil, scriptSHA256: String? = nil,
-                close: RemoteScreenClose? = nil, dismissAfterSeconds: Int? = nil) {
+                close: RemoteScreenClose? = nil, dismissAfterSeconds: Int? = nil,
+                surface: ScreenSurfaceSpec? = nil) {
         self.id = id
         self.sha256 = sha256.lowercased()
         self.kind = kind
@@ -91,6 +93,7 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
         self.scriptSHA256 = scriptSHA256
         self.close = close
         self.dismissAfterSeconds = dismissAfterSeconds
+        self.surface = surface
     }
 
     public init?(id: String, json: JSONValue) {
@@ -109,7 +112,8 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
                   presentation: object["presentation"]?.string.flatMap(RemoteScreenPresentation.init(rawValue:)) ?? .full,
                   bytes: object["bytes"]?.int, scriptSHA256: script,
                   close: object["close"]?.string.flatMap(RemoteScreenClose.init(rawValue:)),
-                  dismissAfterSeconds: object["dismiss"]?.object?["after_seconds"]?.int)
+                  dismissAfterSeconds: object["dismiss"]?.object?["after_seconds"]?.int,
+                  surface: object["surface"].flatMap(ScreenSurfaceSpec.init(json:)))
     }
 
     public var isOverlay: Bool { kind == .banner && presentation == .overlay }
@@ -172,12 +176,15 @@ public struct RemoteScreenRequest: Sendable {
     public var facts: [String: RemoteScreenFact]
     public var inlineHeight: ClosedRange<Double>?
     public var paywall: RemoteScreenPaywallContext?
+    public var surface: ScreenSurface?
+    package var personTurn: Int?
 
     public init(screen: RemoteScreenSpec, screens: [String: RemoteScreenSpec] = [:], placement: String, source: String? = nil, campaign: String? = nil,
                 priceTier: String? = nil, offering: String? = nil, setVersion: Int = 0,
                 assignmentSource: String? = nil, facts: [String: RemoteScreenFact] = [:], inlineHeight: ClosedRange<Double>? = nil,
-                paywall: RemoteScreenPaywallContext? = nil) {
+                paywall: RemoteScreenPaywallContext? = nil, surface: ScreenSurface? = nil) {
         self.paywall = paywall
+        self.surface = surface
         self.screen = screen
         self.screens = screens
         self.placement = placement

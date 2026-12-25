@@ -29,9 +29,8 @@ public final class AppGrowStackClock: @unchecked Sendable {
 
 extension AppGrowStack {
     public func forgetIdentity() {
-        adopted.value = nil
-        storage.personID = nil
         storage.firstSeenAt = nil
         me.forget([.price, .entitlement, .offerWindows])
+        forgetPerson()
     }
 }

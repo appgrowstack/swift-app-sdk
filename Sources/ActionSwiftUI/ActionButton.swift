@@ -14,7 +14,9 @@ public struct ActionButtonState: Hashable, Sendable {
 
     @MainActor
     public init(_ action: AppAction) {
-        self.init(readiness: action.readiness, isRunning: action.isRunning, lastResult: action.lastResult)
+        let readiness = action.readiness
+        let isSolved = action.stoppedByReadiness && readiness.isReady
+        self.init(readiness: readiness, isRunning: action.isRunning, lastResult: isSolved ? nil : action.lastResult)
     }
 
     public var isBlocked: Bool { !readiness.isReady }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import PurchasesCore
 import RulesCore
 
@@ -117,6 +118,8 @@ public final class RemoteScreenRun {
     public var onEnd: ((RemoteScreenCloseHow) -> Void)?
     public var onStepEnd: ((RemoteScreenStepEnd) -> Void)?
     public var onGone: (() -> Void)?
+    package var onLeave: (() -> Void)?
+    package private(set) var leftWithThePerson = false
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     public private(set) var paywallClose: CampaignPaywallClose?
     public var surface: (any RemoteScreenSurface)?
@@ -137,6 +140,8 @@ public final class RemoteScreenRun {
     private let startedAtMs: Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
     private let paywallCount: @MainActor () -> Int
+    private let surfaceFeed: ScreenSurfaceFeed?
+    private var pushesBeforeTheFirstMessage: [String]?
     private var outcome: LoadOutcome?
     private var waiting: CheckedContinuation<LoadOutcome, Never>?
     private var readyWaiters: [Int: CheckedContinuation<Bool, Never>] = [:]
@@ -145,12 +150,22 @@ public final class RemoteScreenRun {
     private var restored = false
     private var waitingForPurchase: [Int]?
 
-    public init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
+    public convenience init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
                 entitlements: EntitlementResolver? = nil, packages: [PurchasePackage] = [],
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
                 timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 }, held: [RemoteScreenEvent]? = nil,
                 record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+        self.init(request: request, setup: setup, purchasing: purchasing, entitlements: entitlements, packages: packages, actions: actions,
+                  platform: platform, clock: clock, timings: timings, paywallCount: paywallCount, held: held, surfaceFeed: nil, record: record)
+    }
+
+    init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
+         entitlements: EntitlementResolver?, packages: [PurchasePackage], actions: [String: RemoteScreenAppAction],
+         platform: RemoteScreenPlatform, clock: any RemoteScreenClock, timings: RemoteScreenTimings,
+         paywallCount: @escaping @MainActor () -> Int, held: [RemoteScreenEvent]?, surfaceFeed: ScreenSurfaceFeed?,
+         record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.request = request
+        self.surfaceFeed = surfaceFeed
         self.held = held
         self.paywallCount = paywallCount
         self.purchases = purchasing.map { ScreenPurchases(purchasing: $0, entitlements: entitlements) }
@@ -163,6 +178,52 @@ public final class RemoteScreenRun {
         startedAtMs = clock.nowMs()
         machine = RemoteScreenHostMachine(setup: setup)
         paywall = RemoteScreenPaywallRecorder(plan: setup.plan)
+        guard let surfaceFeed else { return }
+        pushesBeforeTheFirstMessage = []
+        surfaceFeed.onArrival = { [weak self] arrived in self?.surfaceArrived(arrived) }
+    }
+
+    package var isReusable: Bool { surfaceFeed == nil || machine.setup.surface?.state == .done }
+
+    package func composes(_ request: RemoteScreenRequest, _ surfaces: ScreenSurfaces?) -> Bool {
+        guard let surfaceFeed else { return true }
+        return surfaceFeed.ask == ScreenSurfaceAsk(request.with(screen: self.request.screen), lang: machine.setup.lang)
+            && surfaces?.belongsToCurrentPerson(surfaceFeed) != false
+    }
+
+    private var surfaceFailed: Bool { surfaceFeed != nil && machine.setup.surface?.state == .failed }
+
+    package func shouldAskAgain(_ surfaces: ScreenSurfaces?) -> Bool {
+        surfaceFailed && surfaces?.hasPerson == true
+    }
+
+    package func failedButIsKept(_ surfaces: ScreenSurfaces?) -> Bool {
+        guard surfaceFailed, let surfaceFeed else { return false }
+        return surfaces?.keeps(surfaceFeed.ask) == true
+    }
+
+    private func surfaceArrived(_ arrived: ScreenSurface) {
+        handle(machine.step(.surface(atMs: now, arrived)))
+    }
+
+    private func stopSurface() {
+        guard let surfaceFeed, surfaceFeed.isOpen else { return }
+        surfaceFeed.stop()
+        surfaceArrived(ScreenSurface(state: .failed))
+    }
+
+    private func push(_ text: String) {
+        if pushesBeforeTheFirstMessage != nil {
+            pushesBeforeTheFirstMessage?.append(text)
+        } else {
+            surface?.deliver(text)
+        }
+    }
+
+    private func deliverWaitingPushes() {
+        let waiting = pushesBeforeTheFirstMessage ?? []
+        pushesBeforeTheFirstMessage = nil
+        waiting.forEach { surface?.deliver($0) }
     }
 
     public var phase: RemoteScreenHostPhase { machine.state.phase }
@@ -271,6 +332,7 @@ public final class RemoteScreenRun {
     public func receive(_ text: String, from origin: RemoteScreenOrigin) {
         guard origin.accepts(sha256: request.screen.sha256) else { return }
         if timings.bridgeAtMs == nil { timings.bridgeAtMs = clock.nowMs() }
+        deliverWaitingPushes()
         handle(machine.step(.message(atMs: now, text)))
     }
 
@@ -289,6 +351,13 @@ public final class RemoteScreenRun {
 
     public func nativeClose(_ how: RemoteScreenCloseHow) {
         handle(machine.step(.nativeClose(atMs: now, how: how)))
+    }
+
+    package func leaveWithThePerson() {
+        guard !leftWithThePerson, !phase.isDone else { return }
+        leftWithThePerson = true
+        onLeave?()
+        tearDown()
     }
 
     public func endStep() -> CampaignPaywallClose? {
@@ -332,6 +401,7 @@ public final class RemoteScreenRun {
 
     public func tearDown() {
         timeout?.cancel()
+        surfaceFeed?.stop()
         surface?.tearDown()
         surface = nil
         resolve(.failed)
@@ -352,7 +422,8 @@ public final class RemoteScreenRun {
     }
 
     private func handle(_ step: RemoteScreenHostStep) {
-        if let push = step.push { surface?.deliver(push.json.text) }
+        guard !leftWithThePerson else { return }
+        if let push = step.push { self.push(push.json.text) }
         if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
             timings.readyAtMs = clock.nowMs()
         }
@@ -415,6 +486,7 @@ public final class RemoteScreenRun {
         case .fallback:
             resolve(.failed)
         case .close(let how):
+            stopSurface()
             let now = Date()
             paywall.closed(how, restored: restored, at: now).forEach(record)
             paywallClose = paywall.close(how, at: now)
@@ -424,6 +496,8 @@ public final class RemoteScreenRun {
             onStepEnd?(.next(name))
         case .openOffer:
             onStepEnd?(.openOffer)
+        case .report:
+            surfaceFeed?.report()
         case .purchase, .restore:
             break
         case .action(let name, let args):
@@ -434,6 +508,12 @@ public final class RemoteScreenRun {
             platform.haptic(kind)
         }
     }
+}
+
+@MainActor
+@Observable
+package final class RemoteScreenPersonTurn {
+    package fileprivate(set) var current = 0
 }
 
 @MainActor
@@ -450,13 +530,19 @@ public final class RemoteScreenOpener {
     public let clock: any RemoteScreenClock
     private let paywallCount: @MainActor () -> Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
+    package let surfaces: ScreenSurfaces?
+    package let personTurn = RemoteScreenPersonTurn()
+    private var personID: String?
+    private var foundOutAlone = false
     private var lastRead: [OfferingID: [PurchasePackage]] = [:]
 
     public init(bundles: RemoteScreenBundles, purchasing: (any StorePurchasing)?, entitlements: EntitlementResolver? = nil,
                 actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String, region: String, platform: RemoteScreenPlatform = .init(),
                 clock: any RemoteScreenClock = SystemRemoteScreenClock(), paywallCount: (@MainActor () -> Int)? = nil,
-                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                surfaces: ScreenSurfaces? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+        self.surfaces = surfaces
+        personID = surfaces?.person()
         let shownPaywalls = RemoteScreenShownPaywalls()
         self.paywallCount = paywallCount ?? { shownPaywalls.next() }
         self.bundles = bundles
@@ -471,12 +557,54 @@ public final class RemoteScreenOpener {
         self.record = record
     }
 
+    package func personChanged() {
+        personTurn.current += 1
+        personID = surfaces?.person()
+        surfaces?.personChanged()
+    }
+
+    package var personHasLeft: Bool { surfaces.map { $0.person() != personID } ?? false }
+
+    package func findOutThePersonLeft() {
+        personChanged()
+        foundOutAlone = true
+    }
+
+    package func alreadyKnowsThePersonChanged() -> Bool {
+        defer { foundOutAlone = false }
+        return foundOutAlone && !personHasLeft
+    }
+
+    package func stamped(_ request: RemoteScreenRequest) -> RemoteScreenRequest {
+        var request = request
+        request.personTurn = request.personTurn ?? personTurn.current
+        return request
+    }
+
+    package func isOutdated(_ request: RemoteScreenRequest) -> Bool {
+        guard request.screen.surface != nil, let turn = request.personTurn else { return false }
+        return turn != personTurn.current || personHasLeft
+    }
+
     public func packages(for request: RemoteScreenRequest) async -> [PurchasePackage] {
         guard !request.screen.kind.isInline, let purchasing else { return [] }
         let id = OfferingID(rawValue: request.offering ?? "default")
         guard let read = try? await purchasing.offering(id).packages, !read.isEmpty else { return lastRead[id] ?? [] }
         lastRead[id] = read
         return read
+    }
+
+    public func prepareSurface(_ request: RemoteScreenRequest) async -> Bool {
+        guard !isOutdated(request), RemoteScreenSelection.failure(request.screen, stored: .matches) == nil, let surfaces,
+              let ask = ScreenSurfaceAsk(request, lang: lang) else { return false }
+        return await surfaces.prepare(ask, for: request.personTurn == nil ? surfaces.person() : personID)
+    }
+
+    private func surfaceFeed(for request: RemoteScreenRequest) async -> ScreenSurfaceFeed? {
+        guard request.surface == nil, !isOutdated(request), let surfaces, let ask = ScreenSurfaceAsk(request, lang: lang) else { return nil }
+        let feed = surfaces.open(ask, for: request.personTurn == nil ? surfaces.person() : personID)
+        await surfaces.lookedUp(feed)
+        return feed
     }
 
     public func open(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil, holding: Bool = false, waits: Bool = true,
@@ -515,13 +643,15 @@ public final class RemoteScreenOpener {
             var timings = RemoteScreenTimings(registeredAtMs: registered)
             timings.preparedAtMs = clock.nowMs()
             let shown = request.with(screen: spec)
+            let surfaceFeed = await surfaceFeed(for: shown)
+            let composed = shown.surface ?? surfaceFeed?.surface ?? spec.surface.map { _ in ScreenSurface(state: .failed) }
             let setup = RemoteScreenHostSetup(
                 plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
                 products: products, screenFacts: spec.facts, facts: request.facts, step: request.paywall?.step, offer: request.paywall?.offer,
-                closable: request.paywall?.closable)
+                closable: request.paywall?.closable, surface: composed)
             let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, entitlements: entitlements, packages: packages,
                                       actions: actions, platform: platform, clock: clock, timings: timings, paywallCount: paywallCount,
-                                      held: held, record: record)
+                                      held: held, surfaceFeed: surfaceFeed, record: record)
             run.onPurchased = { [weak self] transaction in self?.onPurchased?(transaction) }
             let surface = makeSurface(shown, data, setup.context)
             guard waits else {

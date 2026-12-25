@@ -211,6 +211,25 @@ public enum CampaignSkipReason: String, Sendable, Error, CaseIterable {
     case countNotReady = "count_not_ready"
     case movedOn = "moved_on"
     case screenMissing = "screen_missing"
+    case limitedMaxPerSession = "limited_max_per_session"
+    case limitedMaxPerDay = "limited_max_per_day"
+    case limitedMinMinutesBetween = "limited_min_minutes_between"
+
+    init?(productLimit limit: CampaignOutcome.Limit) {
+        switch limit {
+        case .maxPerSession: self = .limitedMaxPerSession
+        case .maxPerDay: self = .limitedMaxPerDay
+        case .minMinutesBetween: self = .limitedMinMinutesBetween
+        case .maxShown, .maxPerAppVersion, .minHoursBetween, .afterDismiss, .afterAction, .notAfterInLaunch: return nil
+        }
+    }
+
+    var isProductLimit: Bool {
+        switch self {
+        case .limitedMaxPerSession, .limitedMaxPerDay, .limitedMinMinutesBetween: true
+        default: false
+        }
+    }
 }
 
 public enum CampaignDismissal: String, Sendable {

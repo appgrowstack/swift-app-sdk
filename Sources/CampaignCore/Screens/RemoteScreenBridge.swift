@@ -373,13 +373,15 @@ public struct RemoteScreenHostSetup: Sendable {
     public var facts: [String: RemoteScreenFact]
     public var offer: RemoteScreenOffer?
     public var closable: Bool?
+    public var surface: ScreenSurface?
 
     public init(plan: RemoteScreenPlan, lang: String, region: String, actions: [String: [String: RemoteScreenActionArg]] = [:],
                 urlHosts: Set<String> = [], products: [RemoteScreenProduct] = [], screenFacts: [String] = [],
                 facts: [String: RemoteScreenFact] = [:], step: RemoteScreenFlowStep? = nil, offer: RemoteScreenOffer? = nil,
-                closable: Bool? = nil) {
+                closable: Bool? = nil, surface: ScreenSurface? = nil) {
         self.offer = offer
         self.closable = closable
+        self.surface = surface
         self.plan = plan
         self.step = step
         self.lang = lang
@@ -400,6 +402,7 @@ public struct RemoteScreenHostSetup: Sendable {
         ]
         context["offer"] = offer?.json
         context["closable"] = closable.map(JSONValue.bool)
+        context["surface"] = surface?.json
         return .object(context)
     }
 }
@@ -427,16 +430,20 @@ public enum RemoteScreenHostInput: Sendable, Hashable {
     case tick(atMs: Int)
     case nativeClose(atMs: Int, how: RemoteScreenCloseHow)
     case update(atMs: Int, facts: [String: RemoteScreenFact], products: [RemoteScreenProduct])
+    case surface(atMs: Int, ScreenSurface)
     case reset(atMs: Int)
 }
 
 public enum RemoteScreenHostPush: Sendable, Hashable {
     case update(JSONValue)
+    case surface(ScreenSurface)
     case reset
 
     public var json: JSONValue {
         switch self {
         case .update(let context): .object(["push": .string("update"), "context": context])
+        case .surface(let arrived):
+            .object(["push": .string("surface"), "state": .string(arrived.state.rawValue), "operations": .array(arrived.operations)])
         case .reset: .object(["push": .string("reset")])
         }
     }
@@ -453,10 +460,11 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
     case fallback(RemoteScreenFailure)
     case next(String)
     case openOffer
+    case report
 
     public var waitsForSight: Bool {
         switch self {
-        case .action, .openURL, .haptic: true
+        case .action, .openURL, .haptic, .report: true
         case .show, .purchase, .restore, .close, .fallback, .next, .openOffer: false
         }
     }
@@ -473,6 +481,7 @@ public enum RemoteScreenHostEffect: Sendable, Hashable {
         case .fallback(let reason): .object(["do": .string("fallback"), "reason": .string(reason.rawValue)])
         case .next(let name): .object(["do": .string("next"), "name": .string(name)])
         case .openOffer: .object(["do": .string("open_offer")])
+        case .report: .object(["do": .string("report")])
         }
     }
 }
@@ -513,7 +522,8 @@ package enum RemoteScreenHostRules {
     public static let trackMaxProps = 5
     public static let trackMaxPropBytes = 64
     public static let trackReservedProps: Set<String> = ["screen", "action"]
-    public static let methods: Set<String> = ["ready", "purchase", "restore", "close", "action", "openURL", "haptic", "track", "next", "openOffer"]
+    public static let methods: Set<String> = ["ready", "purchase", "restore", "close", "action", "openURL", "haptic", "track", "next", "openOffer",
+                                              "report"]
 
     public static func step(_ setup: RemoteScreenHostSetup, _ state: RemoteScreenHostState, _ input: RemoteScreenHostInput) -> RemoteScreenHostStep {
         switch input {
@@ -526,6 +536,11 @@ package enum RemoteScreenHostRules {
             next.products = products
             guard state.phase == .loading || state.phase == .shown else { return .init(state: state, setup: next) }
             return .init(state: state, setup: next, push: .update(next.context))
+        case .surface(_, let arrived):
+            guard let held = setup.surface else { return .init(state: state) }
+            var next = setup
+            next.surface = held.adding(arrived)
+            return .init(state: state, setup: next, push: state.phase.isDone ? nil : .surface(arrived))
         case .reset(let at):
             guard state.phase == .closed else { return .init(state: state) }
             return .init(state: .init(phase: .loading, startedAtMs: at), push: .reset)
@@ -673,6 +688,12 @@ package enum RemoteScreenHostRules {
         case "openOffer":
             guard setup.step?.offerBanner == true else { return .refused(.unknownStep) }
             return .ok(.init(state: state, effects: [.openOffer]), result: .null)
+        case "report":
+            guard setup.surface != nil else { return .refused(.unknownAction) }
+            let event = RemoteScreenEvent(name: "screen_action", props: [
+                "screen": .string(setup.plan.screen), "action": .string("report_surface"),
+            ])
+            return .ok(.init(state: state, effects: [.report], events: [event]), result: .null)
         case "track":
             guard let name = args["name"]?.string, isName(name),
                   let props = (present(args["props"]) ?? .object([:])).object, props.count <= trackMaxProps else { return .refused(.badTrack) }

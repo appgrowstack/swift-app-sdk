@@ -13,6 +13,7 @@ final class RemoteScreenPaywallStep {
     #if canImport(UIKit)
     var controller: UIViewController
     #endif
+    var presentation: RemoteScreenPresentation?
     var run: RemoteScreenRun?
     var key: RemoteScreenHeldKey?
     var pending: PaywallStepEnd?
@@ -60,6 +61,16 @@ extension RemoteScreenHost: PaywallPresenting {
         return await step.wait()
     }
 
+    public func leaveStep(_ handle: PaywallStepHandle) async {
+        guard let index = paywallOrder.firstIndex(of: handle.id) else { return }
+        for id in paywallOrder[index...] { paywallSteps[id]?.run?.leaveWithThePerson() }
+        await closeStep(handle)
+    }
+
+    public func leftWithThePerson(_ handle: PaywallStepHandle) -> Bool {
+        paywallSteps[handle.id]?.run?.leftWithThePerson ?? false
+    }
+
     public func interruptSteps(_ end: PaywallStepEnd) {
         guard let top = paywallOrder.last.flatMap({ paywallSteps[$0] }) else { return }
         top.end(end)
@@ -74,7 +85,7 @@ extension RemoteScreenHost: PaywallPresenting {
         #if canImport(UIKit)
         let registered = registeredAtMs ?? clock.nowMs()
         guard let (run, surface, key, render, miss) = await readyRun(request, registeredAtMs: registered, presented: presented) else { return nil }
-        guard let presenter = await Self.settledPresenter() else {
+        guard let presenter = await Self.settledPresenter(), !isOutdated(run.request) else {
             giveBack(run, key: key)
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: miss, fallbackReason: .noPresenter))
             return nil
@@ -82,11 +93,14 @@ extension RemoteScreenHost: PaywallPresenting {
         let controller = RemoteScreenViewController(run: run, webView: surface.webView, contentReady: true, closeButton: request.showsCloseButton)
         let step = addStep(controller: controller, run: run, key: key)
         let showing = RemoteScreenShowing(screen: run.request.screen.id, render: render, miss: miss, report: presented)
-        await showing.present(clock: clock) {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                presenter.present(controller, animated: true) { continuation.resume() }
-            }
+        let isShown = await showing.present(clock: clock) {
+            guard await present(step, from: presenter) else { return false }
             reveal(run, registeredAtMs: registered)
+            return true
+        }
+        guard isShown else {
+            if drop(step) { giveBack(run, key: key) }
+            return nil
         }
         return PaywallStepHandle(step.id)
         #else
@@ -102,7 +116,7 @@ extension RemoteScreenHost: PaywallPresenting {
         let registered = clock.nowMs()
         guard let (run, surface, key, render, miss) = await readyRun(request, registeredAtMs: registered, presented: presented) else { return nil }
         let showing = RemoteScreenShowing(screen: run.request.screen.id, render: render, miss: miss, report: presented)
-        await showing.present(clock: clock) {
+        let isShown = await showing.present(clock: clock) {
             if let old = step.run, let oldKey = step.key {
                 old.onStepEnd = nil
                 old.onGone = nil
@@ -113,14 +127,13 @@ extension RemoteScreenHost: PaywallPresenting {
             step.pending = nil
             wire(run, to: step)
             controller.swap(run: run, webView: surface.webView, closeButton: request.showsCloseButton)
-            if controller.presentingViewController == nil, let presenter = await Self.settledPresenter() {
-                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                    presenter.present(controller, animated: true) { continuation.resume() }
-                }
+            if controller.presentingViewController == nil {
+                guard let presenter = await Self.settledPresenter(), await present(step, from: presenter) else { return false }
             }
             reveal(run, registeredAtMs: registered)
+            return true
         }
-        return handle
+        return isShown ? handle : nil
         #else
         return nil
         #endif
@@ -128,7 +141,8 @@ extension RemoteScreenHost: PaywallPresenting {
 
     public func reopenStep(_ handle: PaywallStepHandle, with request: RemoteScreenRequest) async -> Bool {
         #if canImport(UIKit)
-        guard let step = paywallSteps[handle.id], let run = step.run, let controller = step.controller as? RemoteScreenViewController else { return false }
+        guard let step = paywallSteps[handle.id], let run = step.run, !isOutdated(run.request),
+              let controller = step.controller as? RemoteScreenViewController else { return false }
         step.pending = nil
         run.retarget(request)
         if run.phase == .closed {
@@ -140,9 +154,7 @@ extension RemoteScreenHost: PaywallPresenting {
         controller.setCloseButton(request.showsCloseButton)
         if controller.presentingViewController == nil {
             guard let presenter = await Self.settledPresenter() else { return false }
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                presenter.present(controller, animated: true) { continuation.resume() }
-            }
+            return await present(step, from: presenter)
         }
         return true
         #else
@@ -159,9 +171,9 @@ extension RemoteScreenHost: PaywallPresenting {
             paywallSteps[step.id] = nil
             _ = step.run?.endStep()
         }
-        if let bottom = removed.first?.controller, let presenting = bottom.presentingViewController, !bottom.isBeingDismissed {
-            await Self.dismissed(from: presenting, animated: true, clock: clock)
-        }
+        let presentations = removed.compactMap(\.presentation)
+        for presentation in presentations { _ = await presentation.appeared(clock: clock) }
+        await presentations.first { $0.isUp }?.close(animated: true, clock: clock)
         for step in removed {
             step.end(.closed(.action))
             if let run = step.run, let key = step.key {
@@ -181,8 +193,9 @@ extension RemoteScreenHost: PaywallPresenting {
         controller.isModalInPresentation = true
         let step = addStep(controller: controller, run: nil, key: nil)
         model.onEnd = { [weak step] end in step?.end(end) }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            presenter.present(controller, animated: true) { continuation.resume() }
+        guard await present(step, from: presenter) else {
+            _ = drop(step)
+            return nil
         }
         Task { await model.load() }
         return PaywallStepHandle(step.id)
@@ -201,12 +214,26 @@ extension RemoteScreenHost: PaywallPresenting {
             return nil
         }
         let ready = run.isReady ? true : await run.waitReady(untilMs: clock.nowMs() + RemoteScreenHostRules.readyTimeoutMs)
-        guard ready else {
+        guard ready, !isOutdated(run.request) else {
             giveBack(run, key: key)
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss, fallbackReason: .notReady))
             return nil
         }
         return (run, surface, key, lent.render, lent.miss)
+    }
+
+    private func present(_ step: RemoteScreenPaywallStep, from presenter: UIViewController) async -> Bool {
+        let presentation = RemoteScreenPresentation.present(step.controller, from: presenter)
+        step.presentation = presentation
+        return await presentation.appeared(clock: clock)
+    }
+
+    private func drop(_ step: RemoteScreenPaywallStep) -> Bool {
+        guard paywallSteps.removeValue(forKey: step.id) != nil else { return false }
+        paywallOrder.removeAll { $0 == step.id }
+        step.run?.onStepEnd = nil
+        step.run?.onGone = nil
+        return true
     }
 
     private func addStep(controller: UIViewController, run: RemoteScreenRun?, key: RemoteScreenHeldKey?) -> RemoteScreenPaywallStep {

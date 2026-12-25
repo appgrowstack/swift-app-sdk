@@ -16,6 +16,8 @@
 ## 形
 
 - `readiness` は「今できるか」を `.ready` か `.blocked(理由)` で返す。ボタンに何を出すかと、タップで動くかを同じ関数で決めるので、2つがずれない
+- `readiness` のクロージャは `@Observable` のクラスから値を読む。画面の `@State` を直接読むと、クロージャを作った時の値のままになり、入力が変わってもボタンが変わらない
+- `readiness` が止めた時の理由は、`.ready` になったら `ActionButton` から消える。操作が返した理由は、次のタップか `clearResult()` まで残る
 - `run()` は `ActionResult` を1つ返す。`.done`・`.blocked(理由)`（何も実行しなかった）・`.failed(理由)`（実行したが失敗した）のどれか。投げた `ActionFailure` はその理由に、`URLError` は `offline`・`timeout`・`server` に、ほかは `unknown` になる
 - `run()` は必ず `ActionRecord`（`action`・`result`・`reason`・`ms`）を1件送る。実行中にもう一度押すと、実行せず `.blocked(.busy)` を返す
 - 操作ごとに時間の上限を持つ（既定は30秒）。過ぎたら処理を止めて `.failed(.timeout)` にする

@@ -74,6 +74,13 @@ private final class PaywallClock: @unchecked Sendable {
 }
 
 @MainActor
+private final class Leaving {
+    weak var screens: FakeCampaignScreens?
+
+    func leave() { screens?.changePerson() }
+}
+
+@MainActor
 private final class PaywallHarness {
     let harness: Harness
     let presenter = FakePaywallPresenter()
@@ -102,6 +109,15 @@ private final class PaywallHarness {
         let clock = clock
         return Paywall(runtime: runtime, presenter: presenter, purchasing: purchasing, entitlements: entitlements, offerWindows: windows,
                        bundled: { bundled }, appName: "ごほうび習慣", now: { clock.now }, record: sink.record)
+    }
+
+    func expectNoMinimal() async {
+        for _ in 0..<500 where presenter.minimal == nil { await Task.yield() }
+        #expect(presenter.minimal == nil)
+        while let minimal = presenter.minimal, presenter.top?.how == .minimal {
+            minimal.onEnd?(.entitled)
+            await Task.yield()
+        }
     }
 
     func waitShown(_ count: Int) async {
@@ -417,6 +433,71 @@ struct PaywallTests {
         box.presenter.end(.closed(.swipe))
         #expect(await outcome.value == .closed)
         #expect(box.declinedScreens() == ["paywall_main"])
+    }
+
+    @Test func aHardPaywallMadeForAPersonClosesWithThemWithoutCallingTheFeature() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp, placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.personLeaves(box.presenter.openHandles)
+        await box.expectNoMinimal()
+        #expect(await outcome.value == .closed)
+        #expect(box.presenter.shown.count == 1)
+        #expect(box.presenter.openHandles.isEmpty)
+        #expect(box.presenter.minimal == nil)
+        #expect(box.campaigns("campaign_shown") == ["onboarding-hard"])
+        #expect(box.campaigns("campaign_dismissed") == [])
+        #expect(box.declinedScreens() == [])
+        #expect(box.gate()?["feature_called"] == .bool(false))
+    }
+
+    @Test func aStepMadeForThePersonWhoLeftIsNotReplacedByTheMinimalPaywall() async {
+        let box = PaywallHarness()
+        let flow: [String: Any] = ["start": "plans", "steps": [
+            "plans": ["screen": "paywall_main", "next": ["confirm": "confirm", "close": "end"]],
+            "confirm": ["screen": "offer_confirm", "next": ["back": "plans", "close": "end"]],
+        ]]
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("flow", placements: ["onboarding_end"], flow: flow, paywall: ["gate": "purchase", "close_button": "never"]),
+        ], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(2)
+        let handles = box.presenter.openHandles
+        #expect(handles.count == 2)
+        box.presenter.personLeaves([handles[0]])
+        #expect(box.presenter.openHandles == handles)
+        box.presenter.end(.next("back"))
+        #expect(await outcome.value == .closed)
+        #expect(box.presenter.openHandles.isEmpty)
+        #expect(box.presenter.minimal == nil)
+        #expect(box.campaigns("campaign_dismissed") == [])
+        #expect(box.gate()?["feature_called"] == .bool(false))
+    }
+
+    @Test func aPaywallWhosePersonLeftBeforeItOpenedIsNotReplacedByTheMinimalPaywall() async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        let set = Fixture.set([], extra: [
+            "screen_campaigns": [screenCampaign("hard", placements: ["onboarding_end"], screen: "composed", paywall: ["gate": "purchase"])],
+            "screens": ["composed": ["sha256": sha, "kind": "paywall", "fallback": "skip", "facts": ["count"],
+                                     "surface": ["task": "plan", "send": ["count"]]]],
+            "placements": ["onboarding_end": ["fallback_gate": "purchase"]],
+        ])
+        let leaving = Leaving()
+        let paywall = await box.paywall(set, pricing: CampaignPricing(personTier: { nil }, assignmentSource: { nil }, storefront: {
+            await leaving.leave()
+            return "JPN"
+        }, refresh: { _ in }, exposed: { _ in }))
+        leaving.screens = paywall.runtime.screens as? FakeCampaignScreens
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.expectNoMinimal()
+        #expect(await outcome.value == .closed)
+        #expect(leaving.screens?.personTurn == 1)
+        #expect(box.presenter.minimal == nil)
+        #expect(box.gate()?["feature_called"] == .bool(false))
     }
 
     @Test func buyingLaterInAFlowDeclinesNoPaywall() async {

@@ -69,7 +69,8 @@ private func setup(_ json: [String: JSONValue]) throws -> RemoteScreenHostSetup 
         screenFacts: json["screen_facts"]?.array?.compactMap(\.string) ?? [], facts: facts,
         step: json["step"]?.object.map { step in
             RemoteScreenFlowStep(next: Set(step["next"]?.array?.compactMap(\.string) ?? []), offerBanner: step["offer_banner"]?.bool ?? false)
-        }, offer: RemoteScreenOffer(json: json["offer"]), closable: json["closable"]?.bool)
+        }, offer: RemoteScreenOffer(json: json["offer"]), closable: json["closable"]?.bool,
+        surface: json["surface"].flatMap(ScreenSurface.init(json:)))
 }
 
 private func input(_ json: [String: JSONValue]) throws -> RemoteScreenHostInput {
@@ -78,6 +79,7 @@ private func input(_ json: [String: JSONValue]) throws -> RemoteScreenHostInput 
     case "message": return .message(atMs: at, try #require(json["message"]?.string))
     case "tick": return .tick(atMs: at)
     case "reset": return .reset(atMs: at)
+    case "surface": return .surface(atMs: at, try #require(ScreenSurface(json: .object(json))))
     case "update":
         var facts: [String: RemoteScreenFact] = [:]
         for (name, value) in json["facts"]?.object ?? [:] { facts[name] = fact(value) }

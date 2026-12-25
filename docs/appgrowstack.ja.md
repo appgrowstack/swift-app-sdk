@@ -118,7 +118,7 @@ Task { await stack.me.refresh() }
 import CampaignAppGrowStack
 import CampaignWebKit
 
-@MainActor let host = stack.remoteScreenHost(purchasing: purchases,
+@MainActor let host = stack.remoteScreenHost(purchases: purchases,
                                              record: { event in analytics.track(event.name, event.props) })
 @MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host)
 runtime.facts.provide("habit_name") { .string(habits.current.name) }
@@ -135,6 +135,24 @@ Task {
 ```swift
 await runtime.visible("locked_feature", source: "limit")
 ```
+
+1人ずつに合わせて中身を組む画面には、アプリのサーバーが出す利用者のトークンが要る。ホストはトークンを `AppGrowStack-User` に入れて `POST /v1/ai/surfaces` に送り、その人が中身を報告した時は `POST /v1/ai/calls/:call/feedback` にも送る。中身は `stack.adopt(_:)` で決まった人ごとに取っておく。`userToken:` を渡さないか、人が決まっていなければ、その画面は決まった中身を出す。
+
+```swift
+@MainActor let host = stack.remoteScreenHost(purchases: purchases,
+                                             userToken: { await session.userToken() },
+                                             record: { event in analytics.track(event.name, event.props) })
+await runtime.prepareSurface("week_review", source: "home")
+```
+
+サインアウトの時は、先にアプリのセッションとアプリの値を切り替え、その後でつなぐ型に伝える。`forgetPerson()` が忘れるのは人だけで、価格・初回起動の時刻・割り当ては残る。
+
+```swift
+try await store.signOut()
+stack.forgetPerson()
+```
+
+別の人がサインインした時は、新しいセッションに替わった後で `stack.adopt(_:)` を呼ぶ。`adopt` を先に呼ぶと、前の人のトークンで次の人の中身を頼むおそれがある。どちらを呼んでも、前の人の中身を消し、`surface` を持つ画面を開いていたら閉じ、出ているカードの中身を組み直す。同じ人をもう一度 `adopt` しても何も変わらない。
 
 ## API
 

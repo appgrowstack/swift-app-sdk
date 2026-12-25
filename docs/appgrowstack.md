@@ -155,7 +155,7 @@ Task { await stack.me.refresh() }
 import CampaignAppGrowStack
 import CampaignWebKit
 
-@MainActor let host = stack.remoteScreenHost(purchasing: purchases,
+@MainActor let host = stack.remoteScreenHost(purchases: purchases,
                                              record: { event in analytics.track(event.name, event.props) })
 @MainActor let runtime = stack.campaignRuntime(campaigns: campaigns, host: host)
 runtime.facts.provide("habit_name") { .string(habits.current.name) }
@@ -173,6 +173,31 @@ counted until `register` shows it. The page stays held after it is closed, so th
 ```swift
 await runtime.visible("locked_feature", source: "limit")
 ```
+
+Screens whose contents are composed for each person need the user token your server issues. The host sends it in
+`AppGrowStack-User` to `POST /v1/ai/surfaces`, and to `POST /v1/ai/calls/:call/feedback` when the person reports the
+contents. The contents are kept for the person adopted with `stack.adopt(_:)`. Without `userToken:` or an adopted person
+those screens show their fixed contents.
+
+```swift
+@MainActor let host = stack.remoteScreenHost(purchases: purchases,
+                                             userToken: { await session.userToken() },
+                                             record: { event in analytics.track(event.name, event.props) })
+await runtime.prepareSurface("week_review", source: "home")
+```
+
+When the person signs out, switch the app's session and its own values first, then tell the connector. `forgetPerson()`
+forgets only the person: the price, the first launch and the assignments stay.
+
+```swift
+try await store.signOut()
+stack.forgetPerson()
+```
+
+When another person signs in, call `stack.adopt(_:)` after the new session is in place. Calling `adopt` first can ask for
+the next person's contents with the user token of the person before. Both calls remove the contents kept for the person
+before, close the open screens that have a `surface`, and compose the cards on screen again. Adopting the same person
+again changes nothing.
 
 ## API
 

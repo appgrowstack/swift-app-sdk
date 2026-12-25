@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 18,
+  "catalogVersion": 19,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -1205,7 +1205,10 @@
             "withdrawn",
             "count_not_ready",
             "moved_on",
-            "screen_missing"
+            "screen_missing",
+            "limited_max_per_session",
+            "limited_max_per_day",
+            "limited_min_minutes_between"
           ],
           "extensible": false,
           "appValues": []

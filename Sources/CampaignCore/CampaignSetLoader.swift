@@ -130,7 +130,7 @@ package enum CampaignSetLoader {
             let close = entry["close"]?.string.flatMap { ["start", "end"].contains($0) ? $0 : nil }
             screens[id] = CampaignScreen(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback, facts: facts, swipe: swipe,
                                          presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script, close: close,
-                                         dismissAfterSeconds: dismissAfter)
+                                         dismissAfterSeconds: dismissAfter, surface: entry["surface"].flatMap(ScreenSurfaceSpec.init(json:)))
         }
         return screens
     }

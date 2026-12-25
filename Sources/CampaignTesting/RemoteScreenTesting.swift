@@ -1,5 +1,6 @@
 import CampaignCore
 import Foundation
+import os
 import RulesCore
 
 public final class MemoryRemoteScreenBundleStore: RemoteScreenBundleStore, @unchecked Sendable {
@@ -59,6 +60,57 @@ public final class ManualRemoteScreenClock: RemoteScreenClock, @unchecked Sendab
         await Task.yield()
         advance(ms: max(0, ms))
     }
+}
+
+public actor MemoryScreenSurfaceStore: ScreenSurfaceStore {
+    public private(set) var stored: Data?
+
+    public init(_ stored: Data? = nil) { self.stored = stored }
+
+    public func load() -> Data? { stored }
+    public func save(_ data: Data) { stored = data }
+    public func remove() { stored = nil }
+}
+
+public actor FakeScreenSurfaceFetcher: ScreenSurfaceFetching {
+    public private(set) var asks: [ScreenSurfaceAsk] = []
+    public private(set) var composeTokens: [String] = []
+    public private(set) var reports: [String] = []
+    public private(set) var ended = 0
+    private let signedIn: OSAllocatedUnfairLock<String?>
+    private var token: String?
+    private var open: [AsyncThrowingStream<Data, any Error>.Continuation] = []
+
+    public init(person: String? = "person", token: String? = "token") {
+        signedIn = OSAllocatedUnfairLock(initialState: person)
+        self.token = token
+    }
+
+    public func signIn(_ person: String?, token: String?) {
+        signedIn.withLock { $0 = person }
+        self.token = token
+    }
+
+    public nonisolated func person() -> String? { signedIn.withLock { $0 } }
+
+    public func userToken() -> String? { token }
+
+    public func compose(_ ask: ScreenSurfaceAsk, userToken: String) -> AsyncThrowingStream<Data, any Error> {
+        asks.append(ask)
+        composeTokens.append(userToken)
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: Data.self)
+        continuation.onTermination = { [weak self] _ in Task { await self?.end() } }
+        open.append(continuation)
+        return stream
+    }
+
+    public func send(_ text: String, to index: Int = 0) { open[index].yield(Data(text.utf8)) }
+
+    public func finish(_ index: Int = 0, throwing error: (any Error)? = nil) { open[index].finish(throwing: error) }
+
+    public func reportBad(call: String, userToken: String) { reports.append(call) }
+
+    private func end() { ended += 1 }
 }
 
 @MainActor

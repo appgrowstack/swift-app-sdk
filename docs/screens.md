@@ -57,6 +57,10 @@ view that feels native: the close button, the presentation, the purchase sheet a
 - **Banners over the app.** A banner with `presentation: "overlay"` slides in at the top of the window without
   blocking the screen under it and closes itself after `dismiss.after_seconds` (3 to 10, 6 by default). A tap runs
   the banner's own `action`. `RemoteScreenSpec.isOverlay` tells it apart from an inline banner (`isInline`)
+- **Contents composed for each person.** A screen with a `surface` starts with its own fixed contents while the server
+  composes the contents for this person, and gets them as they arrive. The device sends only the facts named in
+  `surface.send`, and only the names, never the values, of the facts in `surface.private`. See
+  [Composed Contents](#composed-contents)
 - **No dependencies.** Foundation, CryptoKit, WebKit, UIKit and SwiftUI
 
 ## Quick Start
@@ -156,6 +160,51 @@ TrialPanel(onTap: { tappedAt in
 .onDisappear { runtime.hidden("home_trial") }
 ```
 
+## Composed Contents
+
+Pass `surfaces:` to the host to let screens with a `surface` ask for their contents. `ScreenSurfaceFetching` is the port
+to your server: the person, the user token, the stream of the contents, and the report that they were bad.
+`CampaignAppGrowStack` implements it ([appgrowstack](appgrowstack.md)). Screens without a `surface` work as before.
+
+```swift
+let host = RemoteScreenHost(
+    bundles: RemoteScreenBundles(fetcher: MyBundleFetcher()),
+    purchasing: MyPurchases(),
+    surfaces: ScreenSurfaces(fetcher: MySurfaceFetcher()),
+    record: { event in analytics.track(event.name, event.props) }
+)
+
+await runtime.prepareSurface("week_review", source: "home")
+```
+
+- **When it asks.** When a screen is made, once. Closing the screen stops reading. Two screens that need the same
+  contents at the same time share one request
+- **What is kept.** Only finished contents, in the app's caches directory. The same screen, task, language, sent values
+  and private names show the kept contents without asking again. The latest 20 are kept. They belong
+  to the person: a new token for the same person changes nothing, and when the person changes, what was kept for the
+  one before is removed. Contents of screens that are not in the current set are removed too
+- **When the person changes.** Call `host.personChanged()` after the app's session has changed (`CampaignAppGrowStack` calls
+  it for you). What was kept is removed, reading stops, prepared pages and open screens with a `surface` go away, and
+  the cards on screen are composed again. The runtime forgets the facts from `provide(_:cached:)` at once and reads
+  them again before it decides on any screen, for at most 3 seconds; a fact it could not read is left out. A screen
+  closed this way answers `closed`, but is not recorded as closed by the person, and a paywall does not call the
+  feature. Screens without a `surface` stay as they are
+- **When it fails.** No `surfaces:`, no person, no user token, a refusal, no network,
+  more than 20 seconds, a line over 256 KB, or more than 1 MB in all: the screen is told `failed` and keeps its fixed
+  contents. The app gets no error
+- **Larger text.** For a card or banner with a `surface`, the highest height grows with the text size of the device:
+  it is multiplied twice by the same scale the page gets, because both the height of a line and the number of lines grow.
+  A scale below 1 counts as 1, and the height is worked out again when the setting changes.
+  The lowest height stays. Put `RemoteScreenSlot` where it can grow taller, such as in a scroll view, not in a frame of a
+  fixed height
+- **Prepare ahead.** `runtime.prepareSurface(_:source:facts:)` composes the contents of the placement's screen before it
+  opens and answers `true` when they are ready. It records nothing. Use it a little before the person reaches the
+  screen, with the same facts. The facts given here, to `.remoteScreenVisible(_:facts:)` and to `RemoteScreenSlot` are laid
+  over the ones from `facts.provide`. `register` uses only the ones from `facts.provide`, so provide there the facts that
+  a screen opened by a tap sends
+- **Reports.** When the person reports the contents from the page, the host sends the report and records `screen_action`
+  with `action: "report_surface"`
+
 ## API
 
 Main types.
@@ -168,5 +217,7 @@ Main types.
 | `RemoteScreenRequest`, `RemoteScreenResult`, `RemoteScreenSpec` | What to show, how it ended, and a screen as the set describes it |
 | `RemoteScreenBundles`, `RemoteScreenBundleFetching`, `RemoteScreenBundleStore` | Bundles fetched by sha256 and kept on the device (`FileRemoteScreenBundleStore`) |
 | `RemoteScreenPurchasing` | The port the host buys and restores through; your purchase code implements it |
+| `ScreenSurfaces`, `ScreenSurfaceFetching`, `ScreenSurfaceStore` | Contents composed for each person: one request at a time, the port to the server, and where finished contents are kept (`FileScreenSurfaceStore`) |
+| `ScreenSurfaceStreamReader` | Reads the AG-UI stream of a surface from bytes |
 | `RemoteScreenEvent` | The measurements the host hands to your analytics |
-| `CampaignTesting` | `MemoryRemoteScreenBundleStore`, `FakeRemoteScreenBundleFetcher`, `FakeRemoteScreenPurchasing` and `RecordingRemoteScreenSink` |
+| `CampaignTesting` | `MemoryRemoteScreenBundleStore`, `FakeRemoteScreenBundleFetcher`, `FakeRemoteScreenPurchasing`, `RecordingRemoteScreenSink`, `FakeScreenSurfaceFetcher` and `MemoryScreenSurfaceStore` |

@@ -16,6 +16,8 @@ Every tap gives exactly one result: done, blocked with a reason, or failed with 
 ## The shape
 
 - `readiness` answers "can this run now": `.ready` or `.blocked(reason)`. The same closure decides what the button shows and whether the tap runs, so the two cannot drift apart
+- Read values in the `readiness` closure from an `@Observable` class. A closure that reads a view's `@State` keeps the value from when the closure was made, so the button does not change with the input
+- The reason of a tap that `readiness` stopped goes away from `ActionButton` once `readiness` is `.ready`. A reason that the work returned stays until the next tap or `clearResult()`
 - `run()` returns one `ActionResult`: `.done`, `.blocked(reason)` (nothing ran) or `.failed(reason)` (it ran and did not work). A thrown `ActionFailure` becomes its reason, a `URLError` becomes `offline`, `timeout` or `server`, anything else `unknown`
 - `run()` always reports one `ActionRecord` (`action`, `result`, `reason`, `ms`). A second tap while it runs returns `.blocked(.busy)` without running again
 - Each action has a time limit (30 seconds by default). Past it, the work is cancelled and the result is `.failed(.timeout)`

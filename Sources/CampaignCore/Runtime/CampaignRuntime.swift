@@ -9,6 +9,8 @@ public final class CampaignRuntime {
     private var choices: [String: CampaignScreenChoice] = [:]
     private var visiblePlacements: [String: String?] = [:]
     private var country: String??
+    private var rereading: Task<Void, Never>?
+    private var rereads = 0
 
     public init(engine: CampaignEngine, screens: any CampaignScreenPresenting, facts: CampaignFacts = CampaignFacts(),
                 pricing: CampaignPricing = .none) {
@@ -19,14 +21,19 @@ public final class CampaignRuntime {
         screens.onShown = { [weak self] request in self?.shown(request) }
         engine.presentScreen = { [weak self] choice in _ = await self?.present(choice) }
         screens.inlineResolver = { [weak self] placement, facts in
-            guard let resolved = await self?.resolve(placement, source: nil, facts), resolved.request.screen.isInline else { return nil }
+            guard let resolved = await self?.resolve(placement, source: nil, given: facts), resolved.request.screen.isInline else { return nil }
             return resolved.request
         }
+        screens.inlineAgain = { [weak self] request, facts in
+            guard let self, let choice = self.choices[Self.key(request.placement, request.campaign)] else { return nil }
+            return await self.request(choice, source: request.source, self.settledReading(facts))
+        }
         screens.visibleResolver = { [weak self] placement, source, facts in
-            guard let request = await self?.peek(placement, source: source, facts), !request.screen.kind.isInline else { return nil }
+            guard let request = await self?.peek(placement, source: source, given: facts), !request.screen.kind.isInline else { return nil }
             return request
         }
         facts.onChange = { [weak self] in await self?.refreshVisible() }
+        screens.onPersonChange = { [weak self] in self?.personChanged() }
     }
 
     static let holdWaitMs = 3000
@@ -44,9 +51,7 @@ public final class CampaignRuntime {
         let clock = screens.clock
         let registeredAtMs = clock.nowMs()
         let sinceTapMs = Self.milliseconds(tappedAt.map { ContinuousClock.now - $0 } ?? .zero)
-        let values = facts.values
-        let factsMs = clock.nowMs() - registeredAtMs
-        guard let (choice, request) = await resolve(placement, source: source, values, signal: signal), !request.screen.isInline else {
+        guard let (choice, request, factsMs) = await resolve(placement, source: source, signal: signal), !request.screen.isInline else {
             return .skipped
         }
         let decidedAtMs = clock.nowMs()
@@ -60,7 +65,7 @@ public final class CampaignRuntime {
     @discardableResult
     public func present(_ choice: CampaignScreenChoice) async -> CampaignPlacementResult {
         let registeredAtMs = screens.clock.nowMs()
-        guard let request = await request(choice, source: nil, facts.values), !request.screen.isInline else { return .skipped }
+        guard let request = await request(choice, source: nil), !request.screen.isInline else { return .skipped }
         choices[Self.key(choice.placement, choice.campaign)] = choice
         return await present(choice, request, source: nil, registeredAtMs: registeredAtMs, sinceTapMs: 0, factsMs: nil,
                              decidedAtMs: registeredAtMs)
@@ -79,6 +84,7 @@ public final class CampaignRuntime {
             await engine.screenFinished(choice, closedBy: .purchased)
             return .purchased
         case .closed:
+            guard !screens.leftWithThePerson else { return .closed }
             await engine.screenFinished(choice, closedBy: screens.lastCloseHow ?? .closeButton)
             guard let close = screens.lastPaywallClose else { return .closed }
             return await paywallClosed(close, source: source) == .purchased ? .purchased : .closed
@@ -95,12 +101,18 @@ public final class CampaignRuntime {
 
     public func visible(_ placement: String, source: String? = nil) async {
         visiblePlacements[placement] = .some(source)
-        guard let request = await peek(placement, source: source, facts.values), !request.screen.kind.isInline else { return }
+        guard let request = await peek(placement, source: source), !request.screen.kind.isInline else { return }
         await screens.hold(request)
     }
 
     public func hidden(_ placement: String) {
         visiblePlacements[placement] = nil
+    }
+
+    @discardableResult
+    public func prepareSurface(_ placement: String, source: String? = nil, facts given: [String: RemoteScreenFact] = [:]) async -> Bool {
+        guard let request = await peek(placement, source: source, given: given) else { return false }
+        return await screens.prepareSurface(request)
     }
 
     public func refresh() async {
@@ -125,22 +137,72 @@ public final class CampaignRuntime {
         engine.preview = preview
     }
 
-    func resolve(_ placement: String, source: String?, _ values: [String: RemoteScreenFact], signal: [String: CampaignValue] = [:]) async
-        -> (choice: CampaignScreenChoice, request: RemoteScreenRequest)? {
-        let decision = await engine.decideScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue), signal: signal)
-        guard case .show(let choice) = decision, let request = await request(choice, source: source, values) else { return nil }
+    private struct Reading {
+        let given: [String: RemoteScreenFact]
+        let facts: [String: RemoteScreenFact]
+        let turn: Int
+
+        var campaignValues: [String: CampaignValue] { facts.mapValues(CampaignScreenMapping.campaignValue) }
+    }
+
+    private func read(_ given: [String: RemoteScreenFact], turn: Int? = nil) -> Reading {
+        Reading(given: given, facts: facts.values.merging(given) { _, given in given }, turn: turn ?? screens.personTurn)
+    }
+
+    private func settledReading(_ given: [String: RemoteScreenFact]) async -> Reading {
+        let givenTurn = given.isEmpty ? nil : screens.personTurn
+        while let rereading { await rereading.value }
+        return read(given, turn: givenTurn)
+    }
+
+    private func readingOfNow(_ reading: Reading) async -> Reading {
+        guard reading.turn != screens.personTurn else { return reading }
+        while let rereading { await rereading.value }
+        return read(reading.given, turn: reading.given.isEmpty ? nil : reading.turn)
+    }
+
+    private func personChanged() {
+        rereads += 1
+        let mine = rereads
+        facts.forgetThePersonBefore()
+        guard facts.hasReads else {
+            rereading = nil
+            Task { @MainActor [weak self] in await self?.refreshVisible() }
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.facts.reloadForTheNextPerson(clock: self.screens.clock)
+            guard self.rereads == mine else { return }
+            self.rereading = nil
+        }
+        rereading = task
+        Task { @MainActor [weak self] in
+            await task.value
+            await self?.refreshVisible()
+        }
+    }
+
+    func resolve(_ placement: String, source: String?, given: [String: RemoteScreenFact] = [:], signal: [String: CampaignValue] = [:]) async
+        -> (choice: CampaignScreenChoice, request: RemoteScreenRequest, factsMs: Int)? {
+        let startedAtMs = screens.clock.nowMs()
+        let reading = await settledReading(given)
+        let factsMs = screens.clock.nowMs() - startedAtMs
+        let decision = await engine.decideScreen(placement: placement, facts: reading.campaignValues, signal: signal)
+        guard case .show(let choice) = decision, let request = await request(choice, source: source, reading) else { return nil }
         choices[Self.key(placement, choice.campaign)] = choice
-        return (choice, request)
+        return (choice, request, factsMs)
     }
 
-    func peek(_ placement: String, source: String?, _ values: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
-        await peekChoice(placement, source: source, values)?.request
+    func peek(_ placement: String, source: String?, given: [String: RemoteScreenFact] = [:]) async -> RemoteScreenRequest? {
+        await peekChoice(placement, source: source, given: given)?.request
     }
 
-    func peekChoice(_ placement: String, source: String?, _ values: [String: RemoteScreenFact], signal: [String: CampaignValue] = [:]) async
+    func peekChoice(_ placement: String, source: String?, given: [String: RemoteScreenFact] = [:], signal: [String: CampaignValue] = [:]) async
         -> (choice: CampaignScreenChoice, request: RemoteScreenRequest)? {
-        let decision = await engine.peekScreen(placement: placement, facts: values.mapValues(CampaignScreenMapping.campaignValue), signal: signal)
-        guard case .show(let choice) = decision, let request = await request(choice, source: source, values) else { return nil }
+        let reading = await settledReading(given)
+        let decision = await engine.peekScreen(placement: placement, facts: reading.campaignValues, signal: signal)
+        guard case .show(let choice) = decision, let request = await request(choice, source: source, reading) else { return nil }
         return (choice, request)
     }
 
@@ -148,20 +210,29 @@ public final class CampaignRuntime {
         choices[Self.key(choice.placement, choice.campaign)] = nil
     }
 
-    func request(_ choice: CampaignScreenChoice, source: String?, _ values: [String: RemoteScreenFact], set given: CampaignSet? = nil,
-                 offering: String? = nil) async -> RemoteScreenRequest? {
+    func request(_ choice: CampaignScreenChoice, source: String?, set given: CampaignSet? = nil, offering: String? = nil) async
+        -> RemoteScreenRequest? {
+        await request(choice, source: source, settledReading([:]), set: given, offering: offering)
+    }
+
+    private func request(_ choice: CampaignScreenChoice, source: String?, _ reading: Reading, set given: CampaignSet? = nil,
+                         offering: String? = nil) async -> RemoteScreenRequest? {
         guard let set = given ?? engine.set else { return nil }
-        var values = values
+        let reading = await readingOfNow(reading)
+        var values = reading.facts
         if choice.screen.facts.contains(Self.paywallDeclinesFact), values[Self.paywallDeclinesFact] == nil {
             values[Self.paywallDeclinesFact] = .int(engine.paywallDeclines)
         }
-        return CampaignScreenMapping.request(choice, set: set, source: source, facts: values, personTier: pricing.personTier(),
-                                             assignmentSource: await pricing.assignmentSource(), storefront: await storefront(), offering: offering)
+        var request = CampaignScreenMapping.request(choice, set: set, source: source, facts: values, personTier: pricing.personTier(),
+                                                    assignmentSource: await pricing.assignmentSource(), storefront: await storefront(),
+                                                    offering: offering)
+        request?.personTurn = reading.turn
+        return request
     }
 
     private func refreshVisible() async {
         for (placement, source) in visiblePlacements {
-            guard let request = await peek(placement, source: source, facts.values), !request.screen.kind.isInline else { continue }
+            guard let request = await peek(placement, source: source), !request.screen.kind.isInline else { continue }
             await screens.hold(request)
         }
     }
@@ -197,7 +268,7 @@ public enum CampaignScreenMapping {
                                 fallback: fallback, facts: screen.facts, swipeToClose: screen.swipe,
                                 presentation: RemoteScreenPresentation(rawValue: screen.presentation) ?? .full, bytes: screen.bytes,
                                 scriptSHA256: screen.scriptSHA256, close: screen.close.flatMap(RemoteScreenClose.init(rawValue:)),
-                                dismissAfterSeconds: screen.dismissAfterSeconds)
+                                dismissAfterSeconds: screen.dismissAfterSeconds, surface: screen.surface)
     }
 
     public static func specs(_ set: CampaignSet) -> [String: RemoteScreenSpec] {

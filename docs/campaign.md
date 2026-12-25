@@ -64,7 +64,10 @@ that triggers it, who it is for, how often, and who is held out for comparison.
   measured from `CampaignHistory.lastPopupAt`). They hold back what the SDK opens: campaigns decided from events and
   the placements after a declined paywall. Placements the person opens are not held back, but a full screen, sheet,
   modal or paywall they show sets the time `min_minutes_between` counts from; the offer after a declined paywall
-  counts from the popup before that paywall
+  counts from the popup before that paywall. When one of the three stops a campaign
+  this device has not shown yet, and the conditions the device can answer match, `campaign_skipped`
+  (`limited_max_per_session`, `limited_max_per_day` or `limited_min_minutes_between`) is recorded once per campaign.
+  A campaign that needs a server fact is not reported
 - **Signed sets.** The set is checked with the `signingKeys` of the `CampaignSetFetching` (Ed25519, two at
   most; the connector returns the ones given to `AppGrowStack`). A set whose `signature` does not match is
   not used and `campaign_rejected(_set, bad_signature)` is recorded

@@ -20,6 +20,7 @@ public enum PaywallStepEnd: Sendable, Hashable {
     case openOffer
     case expired
     case entitled
+    case personChanged
 
     public init(_ end: RemoteScreenStepEnd) {
         self = switch end {
@@ -44,6 +45,8 @@ public protocol PaywallPresenting: AnyObject {
     func reopenStep(_ handle: PaywallStepHandle, with request: RemoteScreenRequest) async -> Bool
     func waitStep(_ handle: PaywallStepHandle) async -> PaywallStepEnd
     func closeStep(_ handle: PaywallStepHandle) async
+    func leaveStep(_ handle: PaywallStepHandle) async
+    func leftWithThePerson(_ handle: PaywallStepHandle) -> Bool
     func interruptSteps(_ end: PaywallStepEnd)
     func endStep(_ handle: PaywallStepHandle) -> CampaignPaywallClose?
     func openMinimal(_ model: MinimalPaywallModel) async -> PaywallStepHandle?

@@ -145,15 +145,17 @@ public struct PreviewBundle: Sendable, Hashable, Codable {
     public var dismiss: Dismiss?
     public var presentation: String?
     public var close: String?
+    public var surface: JSONValue?
 
     enum CodingKeys: String, CodingKey {
-        case kind, fallback, facts, sha256, bytes, dismiss, presentation, close
+        case kind, fallback, facts, sha256, bytes, dismiss, presentation, close, surface
         case minHost = "min_host"
         case scriptSHA256 = "script_sha256"
     }
 
     public init(kind: String, minHost: [String: String] = [:], fallback: String = "skip", facts: [String] = [], sha256: String, bytes: Int,
-                scriptSHA256: String, dismiss: Dismiss? = nil, presentation: String? = nil, close: String? = nil) {
+                scriptSHA256: String, dismiss: Dismiss? = nil, presentation: String? = nil, close: String? = nil,
+                surface: JSONValue? = nil) {
         self.kind = kind
         self.minHost = minHost
         self.fallback = fallback
@@ -164,6 +166,7 @@ public struct PreviewBundle: Sendable, Hashable, Codable {
         self.dismiss = dismiss
         self.presentation = presentation
         self.close = close
+        self.surface = surface
     }
 }
 

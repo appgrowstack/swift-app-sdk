@@ -98,11 +98,15 @@ enum RemoteScreenWebViewFactory {
 
     static let deliverScript = "var h = window.\(RemoteScreenScheme.hostName); if (h && typeof h.onmessage === 'function') { h.onmessage({ data: data }); }"
 
+    static func textScaleScript(_ scale: Double) -> String {
+        "document.documentElement.style.setProperty('--ags-text-scale', '\(scale)');"
+    }
+
     static func environmentScript(textScale: Double, dark: Bool, reduceMotion: Bool) -> String {
         """
         (function () {
           var root = document.documentElement;
-          root.style.setProperty('--ags-text-scale', '\(textScale)');
+          \(textScaleScript(textScale))
           root.style.setProperty('color-scheme', '\(dark ? "dark" : "light")');
           root.setAttribute('data-ags-theme', '\(dark ? "dark" : "light")');
           \(reduceMotion ? "root.setAttribute('data-ags-reduce-motion', '');" : "")

@@ -2,6 +2,7 @@ import AppEnvironment
 @testable import AppGrowStackCore
 import Foundation
 import RulesCore
+import os
 import Testing
 
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
@@ -71,6 +72,36 @@ struct AppGrowStackTests {
         #expect(person() == "a1b2c3d4-0000-4000-8000-000000000001")
         #expect(storage.personID == "a1b2c3d4-0000-4000-8000-000000000001")
         #expect(stack(storage: storage).person() == "a1b2c3d4-0000-4000-8000-000000000001")
+    }
+
+    @Test func aChangeOfPersonIsToldOnceAndTheSamePersonIsNot() {
+        let s = stack(storage: MemoryAppGrowStackStorage(personID: "uid:a"))
+        let told = OSAllocatedUnfairLock(initialState: [String?]())
+        s.onPersonChange { told.withLock { $0.append(s.adoptedPerson) } }
+        s.adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
+        s.adopt(AppGrowStackIdentity(personID: "not valid", merged: false))
+        #expect(told.withLock { $0 }.isEmpty)
+        s.adopt(AppGrowStackIdentity(personID: "uid:b", merged: false))
+        s.adopt(AppGrowStackIdentity(personID: "uid:b", merged: false))
+        s.forgetPerson()
+        s.forgetPerson()
+        s.forgetIdentity()
+        #expect(told.withLock { $0 } == ["uid:b", nil])
+        s.adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
+        s.forgetIdentity()
+        #expect(told.withLock { $0 } == ["uid:b", nil, "uid:a", nil])
+    }
+
+    @Test func forgettingThePersonKeepsWhatBelongsToTheInstall() {
+        let storage = MemoryAppGrowStackStorage(personID: "uid:a")
+        let firstSeen = Date(timeIntervalSince1970: 1_700_000_000)
+        storage.firstSeenAt = firstSeen
+        let s = stack(storage: storage)
+        s.forgetPerson()
+        #expect(s.adoptedPerson == nil)
+        #expect(storage.personID == nil)
+        #expect(storage.firstSeenAt == firstSeen)
+        #expect(s.person() == "a1b2c3d4-0000-4000-8000-00000000000f")
     }
 
     @Test func malformedPersonIDsAreIgnored() {

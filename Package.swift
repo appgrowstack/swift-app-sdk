@@ -178,7 +178,7 @@ let package = Package(
         .testTarget(name: "RemoteNotificationsTests", dependencies: ["RemoteNotifications"]),
         .testTarget(name: "ReviewCoreTests", dependencies: ["ReviewCore"]),
         .testTarget(name: "ReviewSwiftUITests", dependencies: ["ReviewSwiftUI"]),
-        .testTarget(name: "CampaignWebKitTests", dependencies: ["RulesCore", "CampaignWebKit", "CampaignCore", "CampaignTesting"]),
+        .testTarget(name: "CampaignWebKitTests", dependencies: ["RulesCore", "PurchasesCore", "CampaignWebKit", "CampaignCore", "CampaignTesting"]),
         .testTarget(name: "PreviewCoreTests", dependencies: ["PreviewCore"]),
         .testTarget(name: "SessionsCoreTests", dependencies: ["SessionsCore", "SessionsTesting"]),
         .testTarget(name: "SessionsCaptureTests", dependencies: ["SessionsCapture", "SessionsCore", "SessionsTesting"]),

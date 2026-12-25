@@ -9,7 +9,7 @@ import Security
 
 public enum PreviewSDK {
     public static let name = "swift-app-preview"
-    public static let version = "0.30.0"
+    public static let version = "0.32.0"
 }
 
 public enum PreviewFailure: Error, Sendable, Hashable {
@@ -246,7 +246,8 @@ public enum PreviewScreenMapping {
         return RemoteScreenSpec(id: id, sha256: bundle.sha256, kind: kind, minHost: bundle.minHost, fallback: fallback, facts: bundle.facts,
                                 swipeToClose: bundle.dismiss?.swipe ?? true,
                                 presentation: bundle.presentation.flatMap(RemoteScreenPresentation.init(rawValue:)) ?? .full, bytes: bundle.bytes,
-                                scriptSHA256: bundle.scriptSHA256, close: bundle.close.flatMap(RemoteScreenClose.init(rawValue:)))
+                                scriptSHA256: bundle.scriptSHA256, close: bundle.close.flatMap(RemoteScreenClose.init(rawValue:)),
+                                surface: bundle.surface.flatMap(ScreenSurfaceSpec.init(json:)))
     }
 
     public static func spec(_ pattern: PreviewPattern) -> RemoteScreenSpec? {

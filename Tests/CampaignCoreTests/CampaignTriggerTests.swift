@@ -80,6 +80,44 @@ private final class DelayRig {
 
 @MainActor
 struct CampaignTriggerTests {
+    @Test func aProductLimitIsReportedOncePerCampaignThatWasNeverShown() async throws {
+        let harness = Harness()
+        let shown = Box<[CampaignScreenChoice]>([])
+        harness.engine.presentScreen = { choice in shown.value.append(choice) }
+        let trigger: [String: Any] = ["id": "done", "event": "habit_achieved", "where": NSNull(), "wait_seconds": 0]
+        let first = eventScreen(trigger, id: "first").merging(["priority": 90]) { $1 }
+        var missed = eventScreen(trigger, id: "missed")
+        missed["audience"] = ["fact": "platform", "eq": "android"]
+        await harness.load(triggerSet([first, eventScreen(["id": "left", "event": "habit_left", "where": NSNull(), "wait_seconds": 0], id: "second"), missed]))
+        await harness.engine.receive(achieved)
+        await harness.engine.screenShown(try #require(shown.value.first))
+
+        await harness.engine.receive(achieved)
+        await harness.engine.receive(CampaignObservedEvent(name: "habit_left", props: [:]))
+        await harness.engine.receive(CampaignObservedEvent(name: "habit_left", props: [:]))
+
+        #expect(shown.value.map(\.campaign) == ["first"])
+        #expect(harness.recorder.events(named: "campaign_skipped").map { [$0.stringParameters["campaign"], $0.stringParameters["trigger"], $0.stringParameters["reason"]] }
+            == [["second", "left", "limited_max_per_session"]])
+    }
+
+    @Test func aScreenAfterADeclineReportsTheProductLimitToo() async throws {
+        let harness = Harness()
+        let shown = Box<[CampaignScreenChoice]>([])
+        harness.engine.presentScreen = { choice in shown.value.append(choice) }
+        await harness.load(triggerSet([
+            eventScreen(["id": "done", "event": "habit_achieved", "where": NSNull(), "wait_seconds": 0]),
+            placedScreen("trial-after-decline", placement: "after_decline"),
+        ]))
+        await harness.engine.receive(achieved)
+        await harness.engine.screenShown(try #require(shown.value.first))
+
+        for _ in 0 ..< 2 { #expect(await harness.engine.decideScreen(placement: "after_decline") == .none) }
+
+        #expect(harness.recorder.events(named: "campaign_skipped").map { [$0.stringParameters["campaign"], $0.stringParameters["trigger"], $0.stringParameters["reason"]] }
+            == [["trial-after-decline", "after_decline", "limited_max_per_session"]])
+    }
+
     @Test func aTriggerCountIsNotReadyOnceThenCountsTheEventsAfterIt() async throws {
         let harness = Harness()
         let shown = Box<[CampaignScreenChoice]>([])

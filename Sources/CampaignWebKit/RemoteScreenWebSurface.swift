@@ -12,8 +12,10 @@ final class RemoteScreenWebParts {
     let scheme = RemoteScreenSchemeHandler()
     let proxy = WeakMessageHandler()
     let guardDelegate = RemoteScreenWebGuard()
+    fileprivate(set) var textScale: Double
 
     init(environment: RemoteScreenEnvironment) {
+        textScale = environment.textScale
         webView = RemoteScreenWebViewFactory.make(scheme: scheme, handler: proxy, textScale: environment.textScale, dark: environment.dark,
                                                   reduceMotion: environment.reduceMotion)
         webView.navigationDelegate = guardDelegate
@@ -65,6 +67,12 @@ final class RemoteScreenWebSurface: NSObject, RemoteScreenSurface {
         webView.load(URLRequest(url: RemoteScreenScheme.url(sha256)))
     }
 
+    func scaleText(to scale: Double) {
+        guard parts.textScale != scale else { return }
+        parts.textScale = scale
+        webView.evaluateJavaScript(RemoteScreenWebViewFactory.textScaleScript(scale), completionHandler: nil)
+    }
+
     func pause() {
         webView.evaluateJavaScript(RemoteScreenHold.pauseScript, completionHandler: nil)
     }
@@ -113,11 +121,24 @@ struct RemoteScreenEnvironment {
     var dark: Bool
     var reduceMotion: Bool
 
+    func height(_ range: ClosedRange<Double>, for screen: RemoteScreenSpec) -> ClosedRange<Double> {
+        guard screen.surface != nil else { return range }
+        let scale = max(1, textScale)
+        return range.lowerBound...(range.upperBound * scale * scale)
+    }
+
+    #if canImport(UIKit)
+    static func textScale(_ size: UIContentSizeCategory) -> Double {
+        let traits = UITraitCollection(preferredContentSizeCategory: size)
+        return (UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits) / 17 * 100).rounded() / 100
+    }
+    #endif
+
     @MainActor static var current: RemoteScreenEnvironment {
         #if canImport(UIKit)
         let traits = UITraitCollection.current
         return RemoteScreenEnvironment(
-            textScale: (UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits) / 17 * 100).rounded() / 100,
+            textScale: textScale(UIApplication.shared.preferredContentSizeCategory),
             dark: traits.userInterfaceStyle == .dark,
             reduceMotion: UIAccessibility.isReduceMotionEnabled
         )

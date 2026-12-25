@@ -21,7 +21,10 @@ public struct PreviewScreenOpening: Sendable {
     public var purchasing: RemoteScreenFixturePurchasing { RemoteScreenFixturePurchasing(fixture: fixture) }
 
     public var setup: RemoteScreenHostSetup {
-        RemoteScreenFixtureSetup.setup(screen: request.screen.id, sha256: request.screen.sha256, kind: request.screen.kind, fixture: fixture, lang: lang)
+        var setup = RemoteScreenFixtureSetup.setup(screen: request.screen.id, sha256: request.screen.sha256, kind: request.screen.kind,
+                                                   fixture: fixture, lang: lang)
+        setup.surface = request.surface
+        return setup
     }
 
     public static func lang(_ preferred: String, fixture: RemoteScreenFixture) -> String {
@@ -34,7 +37,8 @@ public struct PreviewScreenOpening: Sendable {
                                      bytes: spec.bytes, scriptSHA256: spec.scriptSHA256, close: spec.close)
         return RemoteScreenRequest(screen: shown, screens: [shown.id: shown], placement: RemoteScreenFixtureSetup.placement,
                                    campaign: RemoteScreenFixtureSetup.placement, setVersion: 0, facts: fixture.facts,
-                                   inlineHeight: RemoteScreenFixtureSetup.isInline(shown.kind) ? RemoteScreenFixtureSetup.inlineHeight : nil)
+                                   inlineHeight: RemoteScreenFixtureSetup.isInline(shown.kind) ? RemoteScreenFixtureSetup.inlineHeight : nil,
+                                   surface: fixture.surface ?? spec.surface.map { _ in ScreenSurface(state: .failed) })
     }
 
     #if canImport(WebKit)

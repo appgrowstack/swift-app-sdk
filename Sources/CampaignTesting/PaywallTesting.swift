@@ -38,6 +38,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
     private var steps: [Int: Step] = [:]
     private var order: [Int] = []
     private var nextID = 0
+    private var leaving: Set<Int> = []
 
     public init() {}
 
@@ -91,7 +92,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
     }
 
     public func reopenStep(_ handle: PaywallStepHandle, with request: RemoteScreenRequest) async -> Bool {
-        guard let step = steps[handle.id] else { return false }
+        guard let step = steps[handle.id], !leaving.contains(handle.id) else { return false }
         step.request = request
         step.pending = []
         note(handle.id, request, how: .reopen)
@@ -112,6 +113,20 @@ public final class FakePaywallPresenter: PaywallPresenting {
             steps[id] = nil
         }
         order.removeSubrange(index...)
+    }
+
+    public private(set) var left: [Int] = []
+
+    public func leaveStep(_ handle: PaywallStepHandle) async {
+        left.append(handle.id)
+        await closeStep(handle)
+    }
+
+    public func leftWithThePerson(_ handle: PaywallStepHandle) -> Bool { leaving.contains(handle.id) }
+
+    public func personLeaves(_ handles: [Int]) {
+        leaving.formUnion(handles)
+        if let top = order.last, leaving.contains(top) { end(.personChanged) }
     }
 
     public func interruptSteps(_ end: PaywallStepEnd) {

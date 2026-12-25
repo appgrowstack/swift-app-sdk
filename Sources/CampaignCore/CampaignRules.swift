@@ -70,6 +70,9 @@ public enum CampaignOutcome: Sendable, Equatable, CustomStringConvertible {
         case .factUnavailable: self = .factUnavailable
         case .withdrawn: self = .withdrawn
         case .countNotReady: self = .countNotReady
+        case .limitedMaxPerSession: self = .limited(.maxPerSession)
+        case .limitedMaxPerDay: self = .limited(.maxPerDay)
+        case .limitedMinMinutesBetween: self = .limited(.minMinutesBetween)
         case .movedOn: self = .movedOn
         case .screenMissing: self = .screenMissing
         }
@@ -242,6 +245,9 @@ package enum CampaignRules {
             }
             if let limit = limit(campaign, input) {
                 decision.outcomes[campaign.id] = .limited(limit)
+                if !inGlobalHoldout, let reason = await skipByProductLimit(campaign, limit, input, reader: reader, counts: counts) {
+                    decision.records.append(.skipped(campaign.id, version: version, trigger: trigger.id, reason: reason))
+                }
                 continue
             }
             if let audience = campaign.audience {
@@ -396,6 +402,15 @@ package enum CampaignRules {
         return nil
     }
 
+    private static func skipByProductLimit(_ campaign: Campaign, _ limit: CampaignOutcome.Limit, _ input: CampaignDecisionInput,
+                                           reader: FactReader, counts: CampaignCountReader) async -> CampaignSkipReason? {
+        guard let reason = CampaignSkipReason(productLimit: limit), input.sides[campaign.id] == nil,
+              (input.history.campaigns[campaign.id]?.shownCount ?? 0) == 0 else { return nil }
+        guard let audience = campaign.audience else { return reason }
+        var evaluator = Evaluator(props: [:], reader: reader, segments: input.segments, counts: counts)
+        return await evaluator.evaluate(audience, phase: .device) == Evaluator.Match.yes ? reason : nil
+    }
+
     static let productLimits: Set<CampaignOutcome.Limit> = [.maxPerSession, .maxPerDay, .minMinutesBetween]
 
     public static func opensBySDK(_ placement: String) -> Bool {
@@ -547,6 +562,10 @@ extension CampaignRules {
             }
             if let limit = limit(campaign, input), opensBySDK(placement) || !productLimits.contains(limit) {
                 ruling.outcomes[campaign.id] = .limited(limit)
+                if !inGlobalHoldout, campaign.signalWhere.map({ propsMatch($0, input.event.props) }) ?? true,
+                   let reason = await skipByProductLimit(campaign, limit, input, reader: reader, counts: counts) {
+                    ruling.records.append(.skipped(campaign.id, version: version, trigger: placement, reason: reason))
+                }
                 continue
             }
             if let audience = campaign.audience {

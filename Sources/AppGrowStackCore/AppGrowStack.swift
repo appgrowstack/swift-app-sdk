@@ -1,6 +1,7 @@
 import AppEnvironment
 import CryptoKit
 import Foundation
+import os
 import RulesCore
 import Security
 
@@ -97,10 +98,21 @@ public final class AppGrowStack: Sendable {
         return { adopted.value ?? id }
     }
 
+    public var adoptedPerson: String? { adopted.value }
+
     public func adopt(_ identity: AppGrowStackIdentity) {
         guard let id = AppGrowStackIdentity.validPersonID(identity.personID) else { return }
-        adopted.value = id
         storage.personID = id
+        adopted.become(id)
+    }
+
+    public func forgetPerson() {
+        storage.personID = nil
+        adopted.become(nil)
+    }
+
+    package func onPersonChange(_ listener: @escaping @Sendable () -> Void) {
+        adopted.listen(listener)
     }
 
     public static func deviceHash(publicKey: String, deviceID: String) -> String {
@@ -126,6 +138,10 @@ public final class AppGrowStack: Sendable {
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await http.send(request)
+    }
+
+    public func stream(_ request: URLRequest) async throws -> (AsyncThrowingStream<Data, any Error>, HTTPURLResponse) {
+        try await http.stream(request)
     }
 }
 
@@ -202,15 +218,29 @@ public struct AppGrowStackIdentity: Sendable, Hashable, Codable {
     }
 }
 
-final class AppGrowStackAdoptedPerson: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: String?
+final class AppGrowStackAdoptedPerson: Sendable {
+    private struct State {
+        var person: String?
+        var listeners: [@Sendable () -> Void] = []
+    }
 
-    init(_ value: String?) { stored = value }
+    private let state: OSAllocatedUnfairLock<State>
 
-    var value: String? {
-        get { lock.withLock { stored } }
-        set { lock.withLock { stored = newValue } }
+    init(_ person: String?) { state = OSAllocatedUnfairLock(initialState: State(person: person)) }
+
+    var value: String? { state.withLock { $0.person } }
+
+    func become(_ person: String?) {
+        let told = state.withLock { state in
+            guard state.person != person else { return [@Sendable () -> Void]() }
+            state.person = person
+            return state.listeners
+        }
+        told.forEach { $0() }
+    }
+
+    func listen(_ listener: @escaping @Sendable () -> Void) {
+        state.withLock { $0.listeners.append(listener) }
     }
 }
 
@@ -320,6 +350,18 @@ public final class MemoryAppGrowStackDeviceStore: AppGrowStackDeviceStore, @unch
 
 public protocol AppGrowStackHTTP: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    func stream(_ request: URLRequest) async throws -> (AsyncThrowingStream<Data, any Error>, HTTPURLResponse)
+}
+
+extension AppGrowStackHTTP {
+    public func stream(_ request: URLRequest) async throws -> (AsyncThrowingStream<Data, any Error>, HTTPURLResponse) {
+        let (data, response) = try await send(request)
+        let chunks = AsyncThrowingStream<Data, any Error> { continuation in
+            continuation.yield(data)
+            continuation.finish()
+        }
+        return (chunks, response)
+    }
 }
 
 public struct URLSessionAppGrowStackHTTP: AppGrowStackHTTP {
@@ -331,5 +373,35 @@ public struct URLSessionAppGrowStackHTTP: AppGrowStackHTTP {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
+    }
+
+    public func stream(_ request: URLRequest) async throws -> (AsyncThrowingStream<Data, any Error>, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (Self.lines(of: bytes), http)
+    }
+
+    private static func lines(of bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<Data, any Error> {
+        AsyncThrowingStream { continuation in
+            let reading = Task {
+                do {
+                    var line = Data()
+                    for try await byte in bytes {
+                        line.append(byte)
+                        guard byte == UInt8(ascii: "\n") else { continue }
+                        continuation.yield(line)
+                        line = Data()
+                    }
+                    if !line.isEmpty { continuation.yield(line) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in
+                reading.cancel()
+                bytes.task.cancel()
+            }
+        }
     }
 }

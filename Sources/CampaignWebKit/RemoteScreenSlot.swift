@@ -11,7 +11,7 @@ public struct RemoteScreenSlot: View {
     private let facts: [String: RemoteScreenFact]
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
-    @State private var shown: RemoteScreenInline?
+    @State private var card = RemoteScreenCard()
     @State private var width: Double?
 
     public init(_ placement: String, facts: [String: RemoteScreenFact] = [:], height: ClosedRange<Double> = 64...160) {
@@ -22,7 +22,7 @@ public struct RemoteScreenSlot: View {
 
     public var body: some View {
         ZStack {
-            if let shown {
+            if let shown = card.inline {
                 RemoteScreenWebViewRepresentable(webView: shown.webView)
                     .frame(height: shown.height)
                     .transition(.opacity)
@@ -30,12 +30,11 @@ public struct RemoteScreenSlot: View {
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 > 0 ? $0 : nil }
-        .task(id: SlotLoad(placement: placement, ready: width != nil)) {
-            guard shown == nil, let host, let width,
-                  let inline = await host.inline(placement, facts: facts, height: height, width: width) else { return }
-            inline.onClose = { withAnimation { shown = nil } }
-            withAnimation { shown = inline }
+        .task(id: SlotLoad(placement: placement, ready: width != nil, personTurn: host?.personTurn)) {
+            guard let host, let width else { return }
+            card.show(RemoteScreenCard.Ask(host: host, placement: placement, facts: facts, height: height, width: width))
         }
+        .onDisappear { card.hide() }
     }
 }
 
@@ -51,13 +50,20 @@ private struct VisibleAsk: Hashable {
     let facts: [String: RemoteScreenFact]
 }
 
+private struct VisibleLoad: Hashable {
+    let asked: VisibleAsk
+    let personTurn: Int?
+}
+
 private struct RemoteScreenVisible: ViewModifier {
     let asked: VisibleAsk
     @Environment(\.remoteScreenHost) private var host
 
     func body(content: Content) -> some View {
         content
-            .task(id: asked) { await host?.visible(asked.placement, source: asked.source, facts: asked.facts) }
+            .task(id: VisibleLoad(asked: asked, personTurn: host?.personTurn)) {
+                await host?.visible(asked.placement, source: asked.source, facts: asked.facts)
+            }
             .onAppear { Task { await host?.visible(asked.placement, source: asked.source, facts: asked.facts) } }
     }
 }
@@ -65,6 +71,92 @@ private struct RemoteScreenVisible: ViewModifier {
 private struct SlotLoad: Hashable {
     let placement: String
     let ready: Bool
+    let personTurn: Int?
+}
+
+@MainActor
+@Observable
+final class RemoteScreenCard {
+    struct Ask {
+        let host: RemoteScreenHost
+        let placement: String
+        let facts: [String: RemoteScreenFact]
+        let height: ClosedRange<Double>
+        let width: Double
+        let personTurn: Int
+
+        @MainActor
+        init(host: RemoteScreenHost, placement: String, facts: [String: RemoteScreenFact], height: ClosedRange<Double>, width: Double) {
+            self.host = host
+            self.placement = placement
+            self.facts = facts
+            self.height = height
+            self.width = width
+            personTurn = host.personTurn
+        }
+    }
+
+    private(set) var inline: RemoteScreenInline?
+    @ObservationIgnored private var ask: Ask?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var waitsForPerson = false
+    @ObservationIgnored private var wasHidden = false
+    @ObservationIgnored private var again: RemoteScreenRequest?
+
+    var isLoading: Bool { loading != nil }
+
+    deinit {
+        loading?.cancel()
+    }
+
+    func hide() {
+        wasHidden = true
+    }
+
+    func show(_ next: Ask) {
+        let before = ask
+        let isBack = wasHidden
+        ask = next
+        wasHidden = false
+        if let before, before.placement != next.placement {
+            loading?.cancel()
+            loading = nil
+            again = nil
+        } else if let before, before.personTurn != next.personTurn, !waitsForPerson, !isBack {
+            return
+        }
+        load()
+    }
+
+    private func load() {
+        guard inline == nil, loading == nil, let ask else { return }
+        waitsForPerson = false
+        let last = again
+        again = nil
+        loading = Task { [weak self] in
+            let loaded = await ask.host.inline(ask.placement, again: last, facts: ask.facts, height: ask.height, width: ask.width)
+            guard !Task.isCancelled else { return }
+            self?.finish(loaded, for: ask)
+        }
+    }
+
+    private func finish(_ loaded: RemoteScreenInline?, for asked: Ask) {
+        loading = nil
+        guard let loaded else {
+            guard asked.personTurn != asked.host.personTurn else { return }
+            waitsForPerson = true
+            if ask?.personTurn == asked.host.personTurn { load() }
+            return
+        }
+        loaded.onClose = { [weak self] in withAnimation { self?.inline = nil } }
+        let request = loaded.run.request
+        loaded.onDiscard = { [weak self] in
+            self?.again = request
+            self?.waitsForPerson = true
+            self?.inline = nil
+        }
+        withAnimation { inline = loaded }
+    }
 }
 
 @MainActor
@@ -72,35 +164,86 @@ private struct SlotLoad: Hashable {
 final class RemoteScreenInline {
     let run: RemoteScreenRun
     let webView: WKWebView
-    var height: Double
+    private(set) var height: Double
+    @ObservationIgnored let fit: RemoteScreenFit
     @ObservationIgnored var onClose: (() -> Void)?
+    @ObservationIgnored var onDiscard: (() -> Void)?
 
-    init(run: RemoteScreenRun, webView: WKWebView, height: Double) {
+    init(run: RemoteScreenRun, webView: WKWebView, fit: RemoteScreenFit) {
         self.run = run
         self.webView = webView
-        self.height = height
+        self.fit = fit
+        height = fit.height
+        fit.onChange = { [weak self] height in self?.height = height }
+    }
+
+    deinit {
+        Task { @MainActor [run] in run.tearDown() }
+    }
+
+    func discard() {
+        onDiscard?()
+        run.tearDown()
+    }
+}
+
+@MainActor
+final class RemoteScreenFit {
+    private let surface: RemoteScreenWebSurface
+    private let screen: RemoteScreenSpec
+    private let given: ClosedRange<Double>
+    private var range: ClosedRange<Double>
+    private var content: Double?
+    private(set) var height: Double
+    var onChange: ((Double) -> Void)?
+
+    init(surface: RemoteScreenWebSurface, screen: RemoteScreenSpec, given: ClosedRange<Double>, height: Double?) {
+        self.surface = surface
+        self.screen = screen
+        self.given = given
+        range = given
+        content = surface.contentHeight ?? height
+        self.height = given.lowerBound
+        surface.onContentHeight = { [weak self] in self?.measured($0) }
+    }
+
+    func apply(_ environment: RemoteScreenEnvironment) {
+        if screen.surface != nil { surface.scaleText(to: environment.textScale) }
+        range = environment.height(given, for: screen)
+        fit()
+    }
+
+    private func measured(_ content: Double) {
+        self.content = content
+        fit()
+    }
+
+    private func fit() {
+        let fitted = min(max(content ?? range.lowerBound, range.lowerBound), range.upperBound)
+        guard fitted != height else { return }
+        height = fitted
+        onChange?(fitted)
     }
 }
 
 extension RemoteScreenHost {
-    func inline(_ placement: String, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
+    func inline(_ placement: String, again last: RemoteScreenRequest? = nil, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
                 width: Double) async -> RemoteScreenInline? {
-        guard let resolver = inlineResolver, var request = await resolver(placement, facts), request.screen.isInline else { return nil }
-        request.inlineHeight = range
-        guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: range.upperBound), fetchesMissing: true),
+        let turn = personTurn
+        guard var request = await inlineRequest(placement, again: last, facts: facts), request.screen.isInline else { return nil }
+        request.personTurn = turn
+        let scaled = environment().height(range, for: request.screen)
+        request.inlineHeight = scaled
+        guard let run = await open(request, registeredAtMs: nil, size: CGSize(width: width, height: scaled.upperBound), fetchesMissing: true),
               let surface = run.surface as? RemoteScreenWebSurface else { return nil }
         guard !Task.isCancelled else {
             run.tearDown()
             return nil
         }
-        let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
         surface.webView.fitsContent()
-        let inline = RemoteScreenInline(run: run, webView: surface.webView, height: clamp(surface.contentHeight ?? run.readyHeight))
-        surface.onContentHeight = { [weak inline] height in
-            let fitted = clamp(height)
-            guard let inline, inline.height != fitted else { return }
-            inline.height = fitted
-        }
+        let fit = RemoteScreenFit(surface: surface, screen: run.request.screen, given: range, height: run.readyHeight)
+        fit.apply(environment())
+        let inline = RemoteScreenInline(run: run, webView: surface.webView, fit: fit)
         run.onEnd = { [weak inline, weak run] _ in
             inline?.onClose?()
             run?.tearDown()
@@ -109,9 +252,15 @@ extension RemoteScreenHost {
             inline?.onClose?()
             run?.tearDown()
         }
+        track(inline)
         run.markShown()
         onShown?(run.request)
         return inline
+    }
+
+    private func inlineRequest(_ placement: String, again last: RemoteScreenRequest?, facts: [String: RemoteScreenFact]) async -> RemoteScreenRequest? {
+        if let last, let inlineAgain { return await inlineAgain(last, facts) }
+        return await inlineResolver?(placement, facts)
     }
 }
 

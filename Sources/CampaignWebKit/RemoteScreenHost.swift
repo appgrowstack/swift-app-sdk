@@ -11,26 +11,34 @@ import UIKit
 @MainActor
 public final class RemoteScreenHost: CampaignScreenPresenting {
     public static let notReadyWaitMs = 300
-    static let dismissWaitMs = 1500
     public static let overlayHeight: ClosedRange<Double> = 56...160
     public static let overlayDismissSeconds = 6
     static let overlayMargin: CGFloat = 12
 
     public let opener: RemoteScreenOpener
     private var spares = RemoteScreenSpares<RemoteScreenWebParts>()
-    private var presenting: RemoteScreenRun?
-    private var overlay: RemoteScreenRun?
+    var presenting: RemoteScreenRun?
+    var overlay: RemoteScreenRun?
     private var held = RemoteScreenHeld<RemoteScreenRun>()
     private var building: [RemoteScreenHeldKey: Task<Void, Never>] = [:]
+    private var wanted: [RemoteScreenHeldKey: RemoteScreenRequest] = [:]
+    private var cards: [WeakRemoteScreenInline] = []
+    private var overlayFit: RemoteScreenFit?
     private var memoryWarnings: (any NSObjectProtocol)?
+    private var textSizes: (any NSObjectProtocol)?
+    var environment: @MainActor () -> RemoteScreenEnvironment = { .current }
 
     public var bundles: RemoteScreenBundles { opener.bundles }
     public var clock: any RemoteScreenClock { opener.clock }
+    public var personTurn: Int { opener.personTurn.current }
     public var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    public var onPersonChange: (@MainActor () -> Void)?
     public private(set) var lastCloseHow: RemoteScreenCloseHow?
     public private(set) var lastPaywallClose: CampaignPaywallClose?
+    public private(set) var leftWithThePerson = false
+    public var inlineAgain: (@MainActor (RemoteScreenRequest, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var paywallSteps: [Int: RemoteScreenPaywallStep] = [:]
     var paywallOrder: [Int] = []
     var nextPaywallStep = 0
@@ -44,7 +52,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
                 region: String = Locale.current.region?.identifier ?? "US", clock: any RemoteScreenClock = SystemRemoteScreenClock(),
-                paywallCount: (@MainActor () -> Int)? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                paywallCount: (@MainActor () -> Int)? = nil, surfaces: ScreenSurfaces? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         let platform = RemoteScreenPlatform(
             openURL: { url in
                 #if canImport(UIKit)
@@ -53,12 +61,18 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             },
             haptic: { RemoteScreenHaptics.play($0) })
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, entitlements: entitlements, actions: actions, urlHosts: urlHosts,
-                                    lang: lang, region: region, platform: platform, clock: clock, paywallCount: paywallCount, record: record)
+                                    lang: lang, region: region, platform: platform, clock: clock, paywallCount: paywallCount,
+                                    surfaces: surfaces, record: record)
         #if canImport(UIKit)
         memoryWarnings = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.dropHeld() }
+        }
+        textSizes = NotificationCenter.default.addObserver(
+            forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.textSizeChanged() }
         }
         #endif
     }
@@ -75,33 +89,97 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
 
     public func dropStale(keeping sha256s: Set<String>) {
         held.keepOnly(sha256s: sha256s).forEach { $0.tearDown() }
+        guard let surfaces = opener.surfaces else { return }
+        Task { await surfaces.keepOnly(sha256s: sha256s) }
+    }
+
+    public func personChanged() {
+        guard !opener.alreadyKnowsThePersonChanged() else { return }
+        opener.personChanged()
+        dropThePersonBefore()
+    }
+
+    func isOutdated(_ request: RemoteScreenRequest) -> Bool {
+        if opener.personHasLeft {
+            opener.findOutThePersonLeft()
+            dropThePersonBefore()
+        }
+        return opener.isOutdated(request)
+    }
+
+    private func dropThePersonBefore() {
+        onPersonChange?()
+        held.dropAll { opener.isOutdated($0.request) }.forEach { $0.tearDown() }
+        for card in cards.compactMap(\.inline) where opener.isOutdated(card.run.request) { card.discard() }
+        for run in [presenting, overlay].compactMap({ $0 }) where opener.isOutdated(run.request) && !run.phase.isDone {
+            run.leaveWithThePerson()
+        }
+        for (id, step) in paywallSteps {
+            guard let run = step.run, opener.isOutdated(run.request) else { continue }
+            let page = (run.surface as? RemoteScreenWebSurface)?.webView
+            run.leaveWithThePerson()
+            if id == paywallOrder.last { interruptSteps(.personChanged) } else { page?.isHidden = true }
+        }
+    }
+
+    func textSizeChanged() {
+        let environment = environment()
+        let shown = cards.compactMap { $0.inline?.fit } + [overlayFit].compactMap { $0 }
+        for fit in shown { fit.apply(environment) }
+    }
+
+    func track(_ inline: RemoteScreenInline) {
+        cards.removeAll { $0.inline == nil }
+        cards.append(WeakRemoteScreenInline(inline: inline))
     }
 
     public func visible(_ placement: String, source: String? = nil, facts: [String: RemoteScreenFact] = [:]) async {
-        guard let resolver = visibleResolver, let request = await resolver(placement, source, facts) else { return }
+        let turn = personTurn
+        guard let resolver = visibleResolver, var request = await resolver(placement, source, facts) else { return }
+        request.personTurn = turn
         await hold(request)
+    }
+
+    public func prepareSurface(_ request: RemoteScreenRequest) async -> Bool {
+        await opener.prepareSurface(request)
     }
 
     public func hold(_ request: RemoteScreenRequest) async {
         guard !request.screen.kind.isInline else { return }
+        let request = opener.stamped(request)
         let key = key(request)
         held.seen(key)
+        if building[key] == nil, let run = held.item(key), reuse(run, for: request, key: key) { return await refreshPrices(run, request) }
+        wanted[key] = request
         if let running = building[key] { return await running.value }
-        if let run = held.item(key) {
-            if held.isLent(key) { return }
-            if run.isUsable {
-                run.update(facts: request.facts, packages: await opener.packages(for: request))
-                return
-            }
-            held.remove(key, as: .failed)?.tearDown()
-        }
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.build(request, key: key)
+            while let self, let next = self.wanted.removeValue(forKey: key) { await self.prepare(next, key: key) }
+            self?.building[key] = nil
         }
         building[key] = task
         await task.value
-        building[key] = nil
+    }
+
+    private func reuse(_ run: RemoteScreenRun, for request: RemoteScreenRequest, key: RemoteScreenHeldKey) -> Bool {
+        guard !isOutdated(request), !held.isLent(key), run.isUsable, !run.shouldAskAgain(opener.surfaces),
+              run.composes(request, opener.surfaces) else { return false }
+        run.update(facts: request.facts, packages: run.packages)
+        return true
+    }
+
+    private func refreshPrices(_ run: RemoteScreenRun, _ request: RemoteScreenRequest) async {
+        let packages = await opener.packages(for: request)
+        guard run.isUsable, !isOutdated(run.request) else { return }
+        run.update(facts: run.setup.facts, packages: packages)
+    }
+
+    private func prepare(_ request: RemoteScreenRequest, key: RemoteScreenHeldKey) async {
+        guard !isOutdated(request), !held.isLent(key) else { return }
+        if let run = held.item(key) {
+            guard !reuse(run, for: request, key: key) else { return }
+            held.remove(key, as: run.isUsable && !run.shouldAskAgain(opener.surfaces) ? .keyMismatch : .failed)?.tearDown()
+        }
+        await build(request, key: key)
     }
 
     private func build(_ request: RemoteScreenRequest, key: RemoteScreenHeldKey) async {
@@ -121,10 +199,16 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
 
     func lend(_ request: RemoteScreenRequest, registeredAtMs: Int, size: CGSize)
         async -> (run: RemoteScreenRun?, render: RemoteScreenRender, miss: RemoteScreenHeldMiss) {
+        let request = opener.stamped(request)
         let key = key(request)
         if let running = building[key] {
             let built = await BoundedWait.finished(within: RemoteScreenHostRules.readyTimeoutMs, clock: clock) { await running.value }
             guard built else { return (nil, .fallback, .failed) }
+        }
+        guard !isOutdated(request) else { return (nil, .fallback, .keyMismatch) }
+        if let run = held.item(key), isOutdated(run.request) || !held.isLent(key) && run.isUsable
+            && (!run.composes(request, opener.surfaces) || run.failedButIsKept(opener.surfaces)) {
+            held.remove(key, as: .keyMismatch)?.tearDown()
         }
         let lent = held.lend(key)
         if lent.item?.phase == .closed { lent.item?.reset() }
@@ -147,6 +231,11 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     func giveBack(_ run: RemoteScreenRun, key: RemoteScreenHeldKey) {
+        guard !isOutdated(run.request), run.phase != .closed || run.isReusable else {
+            held.giveBack(key).forEach { $0.tearDown() }
+            if held.item(key) === run { _ = held.remove(key) }
+            return run.tearDown()
+        }
         if run.phase == .closed { run.reset() }
         let failed = !run.isUsable
         held.giveBack(key).forEach { $0.tearDown() }
@@ -159,7 +248,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
 
     private func warm(_ slot: RemoteScreenSpareSlot) {
         spares.warm(slot) {
-            let parts = RemoteScreenWebParts(environment: .current)
+            let parts = RemoteScreenWebParts(environment: environment())
             parts.startWebContentProcess()
             return parts
         }
@@ -172,18 +261,22 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     func open(_ request: RemoteScreenRequest, registeredAtMs: Int?, size: CGSize, holding: Bool = false,
               waits: Bool = true, recordsFailures: Bool = false, fetchesMissing: Bool = false) async -> RemoteScreenRun? {
         let slot = RemoteScreenSpareSlot(request.screen.kind)
-        return await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits,
-                                 recordsFailures: recordsFailures, fetchesMissing: fetchesMissing) { [weak self] shown, data, context in
+        let run = await opener.open(request, registeredAtMs: registeredAtMs, holding: holding, waits: waits,
+                                    recordsFailures: recordsFailures, fetchesMissing: fetchesMissing) { [weak self] shown, data, context in
             let surface = RemoteScreenWebSurface(request: shown, bundle: data, context: context, warm: self?.spares.take(slot),
-                                                 environment: .current, held: holding)
+                                                 environment: self?.environment() ?? .current, held: holding)
             surface.webView.frame = CGRect(origin: .zero, size: size)
             Task { @MainActor [weak self] in self?.warm(slot) }
             return surface
         }
+        guard let run, isOutdated(run.request) else { return run }
+        run.tearDown()
+        return nil
     }
 
     public func present(_ request: RemoteScreenRequest, registeredAtMs: Int? = nil,
                         presented: @escaping @MainActor (RemoteScreenPresented) -> Void = { _ in }) async -> RemoteScreenResult {
+        let request = opener.stamped(request)
         if request.screen.isOverlay { return await presentOverlay(request, registeredAtMs: registeredAtMs, presented: presented) }
         guard presenting == nil, !request.screen.kind.isInline else { return .skipped }
         #if canImport(UIKit)
@@ -197,7 +290,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             return .skipped
         }
         let screen = run.request.screen.id
-        guard presenting == nil, let presenter = await Self.settledPresenter() else {
+        guard presenting == nil, let presenter = await Self.settledPresenter(), !isOutdated(run.request) else {
             giveBack(run, key: key)
             presented(RemoteScreenPresented(screen: screen, render: .fallback, miss: lent.miss, fallbackReason: .noPresenter))
             return .skipped
@@ -215,24 +308,21 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         defer { NotificationCenter.default.removeObserver(background) }
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<RemoteScreenResult, Never>) in
             showing.continuation = continuation
-            run.onEnd = { [weak controller] how in
+            var presentation: RemoteScreenPresentation?
+            run.onEnd = { how in
                 self.lastCloseHow = how
                 self.lastPaywallClose = run.paywallClose
                 let result: RemoteScreenResult = how == .purchased ? .purchased : .closed
-                self.close(controller, animated: true) { showing.finish(result) }
+                self.close(presentation, animated: true) { showing.finish(result) }
             }
-            run.onGone = { [weak controller] in
+            run.onGone = {
                 run.onEnd = nil
-                self.close(controller, animated: false) { showing.finish(.skipped) }
+                self.close(presentation, animated: false) { showing.finish(.skipped) }
             }
+            run.onLeave = { self.close(presentation, animated: true) { showing.finish(.closed) } }
             showing.presentAtMs = clock.nowMs()
-            presenter.present(controller, animated: true) {
-                showing.presented(atMs: clock.nowMs())
-            }
-            guard controller.presentingViewController != nil else {
-                showing.fallBack(.noPresenter)
-                return showing.finish(.skipped)
-            }
+            let asked = RemoteScreenPresentation.present(controller, from: presenter) { showing.presented(atMs: clock.nowMs()) }
+            presentation = asked
             let reveal = { (readyAtMs: Int) in
                 run.reveal(registeredAtMs: registered)
                 controller.showContent()
@@ -240,20 +330,30 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 self.onShown?(run.request)
                 showing.ready(atMs: readyAtMs)
             }
-            if let readyAtStart { return reveal(readyAtStart) }
+            if let readyAtStart, !asked.isAwaited { return reveal(readyAtStart) }
             Task { @MainActor in
+                let isAttached = await asked.attached(clock: clock)
+                guard !showing.finished, !asked.isClosing else { return }
+                guard isAttached else {
+                    showing.fallBack(.noPresenter)
+                    return showing.finish(.skipped)
+                }
+                if let readyAtStart { return reveal(readyAtStart) }
                 let ready = await run.waitReady(untilMs: showing.presentAtMs + Self.notReadyWaitMs)
                 guard !showing.finished else { return }
                 guard ready else {
                     showing.fallBack(.notReady)
+                    guard !run.leftWithThePerson else { return }
                     run.onEnd = nil
-                    return self.close(controller, animated: false) { showing.finish(.skipped) }
+                    return self.close(asked, animated: false) { showing.finish(.skipped) }
                 }
                 reveal(clock.nowMs())
             }
         }
         run.onEnd = nil
         run.onGone = nil
+        run.onLeave = nil
+        leftWithThePerson = run.leftWithThePerson
         giveBack(run, key: key)
         return result
         #else
@@ -271,7 +371,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: .notPrepared, fallbackReason: .noPresenter))
             return .skipped
         }
-        let range = Self.overlayHeight
+        let range = environment().height(Self.overlayHeight, for: request.screen)
         var request = request
         request.inlineHeight = range
         let width = window.bounds.width - 2 * Self.overlayMargin
@@ -284,7 +384,9 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         overlay = run
         lastCloseHow = nil
         lastPaywallClose = nil
-        let clamp = { (value: Double?) in min(max(value ?? range.lowerBound, range.lowerBound), range.upperBound) }
+        let fit = RemoteScreenFit(surface: surface, screen: run.request.screen, given: Self.overlayHeight, height: run.readyHeight)
+        fit.apply(environment())
+        overlayFit = fit
         let webView = surface.webView
         webView.fitsContent()
         let banner = UIView()
@@ -294,7 +396,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         webView.translatesAutoresizingMaskIntoConstraints = false
         banner.addSubview(webView)
         window.addSubview(banner)
-        let height = banner.heightAnchor.constraint(equalToConstant: clamp(surface.contentHeight ?? run.readyHeight))
+        let height = banner.heightAnchor.constraint(equalToConstant: fit.height)
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: banner.topAnchor),
             webView.bottomAnchor.constraint(equalTo: banner.bottomAnchor),
@@ -305,7 +407,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             banner.trailingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.trailingAnchor, constant: -Self.overlayMargin),
             height,
         ])
-        surface.onContentHeight = { height.constant = clamp($0) }
+        fit.onChange = { height.constant = $0 }
         window.layoutIfNeeded()
         let hidden = CGAffineTransform(translationX: 0, y: -(banner.frame.maxY + 24))
         banner.transform = hidden
@@ -332,6 +434,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 hide(how == .purchased ? .purchased : .closed)
             }
             run.onGone = { hide(.skipped) }
+            run.onLeave = { hide(.closed) }
             Task { @MainActor in
                 await clock.sleep(ms: seconds * 1000)
                 hide(.skipped)
@@ -339,7 +442,9 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         }
         run.onEnd = nil
         run.onGone = nil
-        surface.onContentHeight = nil
+        run.onLeave = nil
+        leftWithThePerson = run.leftWithThePerson
+        overlayFit = nil
         run.tearDown()
         overlay = nil
         return result
@@ -349,19 +454,12 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     #if canImport(UIKit)
-    private func close(_ controller: UIViewController?, animated: Bool, then finish: @escaping @MainActor () -> Void) {
-        guard let controller, let presenting = controller.presentingViewController, !controller.isBeingDismissed else { return finish() }
+    private func close(_ presentation: RemoteScreenPresentation?, animated: Bool, then finish: @escaping @MainActor () -> Void) {
+        guard let presentation, presentation.isAwaited || presentation.isUp else { return finish() }
+        presentation.isClosing = true
         Task { @MainActor [clock] in
-            await Self.dismissed(from: presenting, animated: animated, clock: clock)
+            await presentation.close(animated: animated, clock: clock)
             finish()
-        }
-    }
-
-    static func dismissed(from presenting: UIViewController, animated: Bool, clock: any RemoteScreenClock) async {
-        await BoundedWait.finished(within: dismissWaitMs, clock: clock) {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                presenting.dismiss(animated: animated) { continuation.resume() }
-            }
         }
     }
 
@@ -393,6 +491,10 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     #endif
 }
 
+struct WeakRemoteScreenInline {
+    weak var inline: RemoteScreenInline?
+}
+
 @MainActor
 final class RemoteScreenShowing {
     let screen: String
@@ -413,11 +515,15 @@ final class RemoteScreenShowing {
         self.report = report
     }
 
-    func present(clock: any RemoteScreenClock, _ show: () async -> Void) async {
+    func present(clock: any RemoteScreenClock, _ show: () async -> Bool) async -> Bool {
         presentAtMs = clock.nowMs()
         ready(atMs: presentAtMs)
-        await show()
+        guard await show() else {
+            fallBack(.noPresenter)
+            return false
+        }
         presented(atMs: clock.nowMs())
+        return true
     }
 
     func ready(atMs: Int) {

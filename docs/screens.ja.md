@@ -18,6 +18,7 @@ HTMLのバンドルで組んだマーケティングの画面（ペイウォー�
 - **タップの後に待たない。** `present` はすぐにシートを出す。シートが動き始めてから300msで `ready` にならないページは閉じて、アプリのペイウォールを出す（`skipped`）。そのページは次のタップのために持ち続ける。`present(_:registeredAtMs:presented:)` は `presented` を1回だけ `RemoteScreenPresented` で呼ぶ。中身は画面・`render`（`prepared`・`opened`・`fallback`）・持っている画面を使えなかった理由（`RemoteScreenHeldMiss`。`none`・`key_mismatch`・`evicted`・`stale_set`・`failed`・`not_prepared`）・fallbackの理由（`RemoteScreenFallbackReason`。`not_ready`・`failed`・`no_presenter`）と、画面ができた時・シートが動き始めた時・出しきった時。`CampaignRuntime` ではこれが `campaign_presented` になる
 - **その場に置く差し込み口。** `RemoteScreenSlot` はカードや帯が `ready` になるまで高さを取らない
 - **アプリの上に重ねる帯。** `presentation: "overlay"` の帯は、ウィンドウの上に滑り込み、下の画面の操作を止めず、`dismiss.after_seconds`（3〜10。既定6）で自分で閉じる。タップは帯の中の `action` を呼ぶ。その場に置く帯（`isInline`）とは `RemoteScreenSpec.isOverlay` で見分ける
+- **1人ずつに合わせて組む中身。** `surface` を持つ画面は、決まった中身で始まり、サーバーがその人に合わせて組んだ中身を届いた順に受け取る。端末が送るのは `surface.send` に書いたfactsだけ。`surface.private` のfactsは名前だけを送り、値は送らない。[組んだ中身](#組んだ中身)を参照
 - **依存なし。** Foundation・CryptoKit・WebKit・UIKit・SwiftUIだけ
 
 ## Quick Start
@@ -103,6 +104,29 @@ TrialPanel(onTap: { tappedAt in
 .onDisappear { runtime.hidden("home_trial") }
 ```
 
+## 組んだ中身
+
+ホストに `surfaces:` を渡すと、`surface` を持つ画面が中身を取りに行く。`ScreenSurfaceFetching` はサーバーとの間のprotocolで、人のid・利用者のトークン・中身の流れ・中身が悪かったという報告を受け持つ。`CampaignAppGrowStack` が実装を持つ（[appgrowstack](appgrowstack.ja.md)）。`surface` の無い画面の動きは変わらない。
+
+```swift
+let host = RemoteScreenHost(
+    bundles: RemoteScreenBundles(fetcher: MyBundleFetcher()),
+    purchasing: MyPurchases(),
+    surfaces: ScreenSurfaces(fetcher: MySurfaceFetcher()),
+    record: { event in analytics.track(event.name, event.props) }
+)
+
+await runtime.prepareSurface("week_review", source: "home")
+```
+
+- **取りに行く時。** 画面を作った時に1回。画面を閉じると読むのをやめる。同じ中身が要る画面が同時に2つあっても、頼むのは1回
+- **取っておく物。** 完成した中身だけを、アプリのcachesのフォルダーに置く。画面・タスク・言語・送る値・privateの名前が同じなら、頼み直さずに取っておいた中身を出す。新しい順に20個まで持つ。中身は人ごとの物で、同じ人のトークンが新しくなってもそのまま使い、人が変わったら前の人の分を消す。今の組に無い画面の分も消す
+- **人が替わった時。** アプリのセッションが替わった後で `host.personChanged()` を呼ぶ（`CampaignAppGrowStack` を使う時は自動で呼ばれる）。取っておいた中身を消し、読むのをやめ、`surface` を持つ画面は、用意したページを捨てて、開いていれば閉じる。出ているカードは中身を組み直す。`provide(_:cached:)` のfactsはすぐに忘れ、読み直してから、どの画面を出すかを決める（`surface` の無い画面も同じ）。待つのは3秒までで、読めなかった値は入れない。こうして閉じた画面は `closed` を返すが、その人が閉じた物としては記録せず、ペイウォールは機能を呼ばない。`surface` の無い画面はそのまま
+- **失敗した時。** `surfaces:` が無い・人のidが無い・利用者のトークンが無い・断られた・圏外・20秒を超えた・1行が256KBを超えた・全体が1MBを超えた時は、画面に `failed` を渡し、決まった中身のまま出す。アプリに誤りは出さない
+- **文字を大きくしている時。** `surface` を持つカードと帯は、高さの上限が端末の文字の大きさに合わせて伸びる。行の高さと行の数の両方が増えるので、ページに渡すのと同じ倍率（1倍より小さい時は1倍）を上限に2回掛ける。設定が変わったら計算し直す。下限は変わらない。`RemoteScreenSlot` は、スクロールする画面の中など、縦に伸びられる所に置く。高さを固定した枠には入れない
+- **前もって用意する。** `runtime.prepareSurface(_:source:facts:)` は、プレースメントの画面が開く前に中身を組み、用意できたら `true` を返す。何も記録しない。その人が画面に着く少し前に、同じfactsで呼ぶ。ここと `.remoteScreenVisible(_:facts:)` と `RemoteScreenSlot` に渡したfactsは、`facts.provide` の値に重ねる。`register` が使うのは `facts.provide` の値だけなので、タップで開く画面が送る値は `facts.provide` で渡す
+- **報告。** その人が画面から中身を報告すると、ホストが報告を送り、`screen_action` を `action: "report_surface"` で記録する
+
 ## API
 
 主な型。
@@ -115,5 +139,7 @@ TrialPanel(onTap: { tappedAt in
 | `RemoteScreenRequest`・`RemoteScreenResult`・`RemoteScreenSpec` | 何を出すか・どう終わったか・組が書く画面 |
 | `RemoteScreenBundles`・`RemoteScreenBundleFetching`・`RemoteScreenBundleStore` | sha256で取って端末に持つバンドル（`FileRemoteScreenBundleStore`） |
 | `RemoteScreenPurchasing` | ホストが買う・戻すのに使うprotocol。アプリの課金のコードが実装する |
+| `ScreenSurfaces`・`ScreenSurfaceFetching`・`ScreenSurfaceStore` | 1人ずつに合わせて組む中身。同時に1回だけ頼む・サーバーとの間のprotocol・完成した中身の保存先（`FileScreenSurfaceStore`） |
+| `ScreenSurfaceStreamReader` | 中身のAG-UIの流れをバイトから読む |
 | `RemoteScreenEvent` | ホストがアプリの計測に渡す記録 |
-| `CampaignTesting` | `MemoryRemoteScreenBundleStore`・`FakeRemoteScreenBundleFetcher`・`FakeRemoteScreenPurchasing`・`RecordingRemoteScreenSink` |
+| `CampaignTesting` | `MemoryRemoteScreenBundleStore`・`FakeRemoteScreenBundleFetcher`・`FakeRemoteScreenPurchasing`・`RecordingRemoteScreenSink`・`FakeScreenSurfaceFetcher`・`MemoryScreenSurfaceStore` |

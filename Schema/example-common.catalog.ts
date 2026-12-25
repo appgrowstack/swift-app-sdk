@@ -1,5 +1,5 @@
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 18 }] as const;
+export const INCLUDES = [{ name: "common", version: 19 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -55,7 +55,7 @@ export const ConfigRejectedReason = ["parse_error", "schema_too_new", "invalid",
 export type ConfigRejectedReason = (typeof ConfigRejectedReason)[number];
 export const CampaignSide = ["treatment", "holdout"] as const;
 export type CampaignSide = (typeof CampaignSide)[number];
-export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn", "count_not_ready", "moved_on", "screen_missing"] as const;
+export const CampaignSkipReason = ["busy", "lower_priority", "missing_locale", "image_not_ready", "fact_unavailable", "withdrawn", "count_not_ready", "moved_on", "screen_missing", "limited_max_per_session", "limited_max_per_day", "limited_min_minutes_between"] as const;
 export type CampaignSkipReason = (typeof CampaignSkipReason)[number];
 export const CampaignRejectReason = ["parse_error", "schema_too_new", "invalid", "unknown_placement", "unknown_action", "unknown_asset", "unknown_fact", "unknown_operator", "unknown_target", "missing_value", "unknown_value", "type_mismatch", "unknown_screen", "bad_signature"] as const;
 export type CampaignRejectReason = (typeof CampaignRejectReason)[number];

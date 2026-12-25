@@ -1,4 +1,4 @@
-version: 18
+version: 19
 name: common
 dialect: envelope
 
@@ -578,7 +578,7 @@ events:
       reason:
         type: enum
         type_name: CampaignSkipReason
-        values: [busy, lower_priority, missing_locale, image_not_ready, fact_unavailable, withdrawn, count_not_ready, moved_on, screen_missing]
+        values: [busy, lower_priority, missing_locale, image_not_ready, fact_unavailable, withdrawn, count_not_ready, moved_on, screen_missing, limited_max_per_session, limited_max_per_day, limited_min_minutes_between]
 
   - name: campaign_rejected
     kind: outcome
