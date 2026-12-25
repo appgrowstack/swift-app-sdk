@@ -77,6 +77,11 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         return out
     }
 
+    func latest(productID: String) async -> StoreKitVerified? {
+        guard let verification = await Transaction.latest(for: productID), case .verified(let transaction) = verification else { return nil }
+        return .verified(Self.storeTransaction(transaction, graceUntil: nil, signed: verification.jwsRepresentation))
+    }
+
     func accountID() async -> String? {
         guard case .verified(let transaction)? = try? await AppTransaction.shared else { return nil }
         return transaction.appTransactionID

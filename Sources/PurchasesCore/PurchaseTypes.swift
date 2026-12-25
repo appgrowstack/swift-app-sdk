@@ -323,6 +323,7 @@ public protocol StorePurchasing: Sendable {
     func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome
     func restore() async -> RestoreOutcome
     func currentTransactions() async -> [StoreTransaction]
+    func latestTransaction(productID: String) async -> StoreTransaction?
     func transactionUpdates() -> AsyncStream<StoreTransaction>
     func finish(_ transaction: StoreTransaction) async
     func storeEntitlement() async -> StoreEntitlement?
@@ -330,6 +331,7 @@ public protocol StorePurchasing: Sendable {
 }
 
 extension StorePurchasing {
+    public func latestTransaction(productID: String) async -> StoreTransaction? { nil }
     public func accountID() async -> String? { nil }
 }
 

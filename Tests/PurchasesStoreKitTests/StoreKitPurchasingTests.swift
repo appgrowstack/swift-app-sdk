@@ -27,6 +27,19 @@ private func transaction(_ id: String, product: String, expires: Date? = now.add
                      environment: .sandbox, signed: "jws.\(id)")
 }
 
+struct StoreKitLatestTransactionTests {
+    @Test func theLatestTransactionTellsARefundAndOnlyAVerifiedOneIsBelieved() async {
+        let client = FakeClient()
+        let refunded = transaction("t1", product: "app_premium_annual", revoked: now)
+        let purchasing = StoreKitPurchasing(catalog: { catalog }, client: client)
+        #expect(await purchasing.latestTransaction(productID: "app_premium_annual") == nil)
+        client.latest = ["app_premium_annual": .verified(refunded)]
+        #expect(await purchasing.latestTransaction(productID: "app_premium_annual") == refunded)
+        client.latest = ["app_premium_annual": .unverified(refunded)]
+        #expect(await purchasing.latestTransaction(productID: "app_premium_annual") == nil)
+    }
+}
+
 struct StoreKitAccountTests {
     @Test(arguments: [("account", "account"), ("", nil), (nil, nil)] as [(String?, String?)]) func theAccountIsReadFromTheStore(_ read: String?, _ expected: String?) async {
         let client = FakeClient()
@@ -58,6 +71,7 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
     var record = StoreRecord()
     var finished: [StoreTransaction] = []
     var account: String?
+    var latest: [String: StoreKitVerified] = [:]
 
     func products(_ ids: Set<String>) async throws(PurchaseFailure) -> [StoreKitProduct] {
         lock.withLock { asked.append(ids) }
@@ -90,6 +104,8 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
     }
 
     func accountID() async -> String? { account }
+
+    func latest(productID: String) async -> StoreKitVerified? { latest[productID] }
 
     func finish(_ transaction: StoreTransaction) async {
         lock.withLock { finished.append(transaction) }

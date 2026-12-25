@@ -111,7 +111,7 @@ struct FamilyEntitlement: AppEntitlementReading {
 
 App Storeが支払いの失敗の後に請求をやり直す猶予の間は、`gracePeriodExpirationDate` までPremiumのままにし、`state` を `grace` にする。サーバーの答えの期限（`grace_until`）も同じように使う。年額の月払いに、この猶予は無い。
 
-`grace` は、新しい答えを読めない時に、購読を `grace_until`（無ければ `expiresAt`）の後もその長さだけPremiumにする。`state` は `grace` になる。渡さなければ3日。更新の日に圏外の人も、Premiumのままになる。終わった・取り消されたという答えはすぐに信じる。更新しない購読とパスに猶予は無い。
+`grace` は、新しい答えを読めない時に、購読を `grace_until`（無ければ `expiresAt`）の後もその長さだけPremiumにする。`state` は `grace` になる。渡さなければ3日。更新の日に圏外の人も、Premiumのままになる。終わった・取り消されたという答えはすぐに信じる。購入が返金されたとApp Storeが端末に知らせた時は、圏外でも猶予をすぐに終える。購入がストアの一覧から消えただけなら、更新が遅れている時と見分けられないので、猶予を続ける。同じ商品を自分と家族の共有の両方で持っていた人は、どちらの返金か決められないので、猶予を続ける。返金で終えた後も、猶予の長さの間は30秒後と15分ごとに読み直し、遅れて届いた更新を見つける。自分で作った `StorePurchasing` は、`latestTransaction(productID:)` で返金を伝える。別の `StorePurchasing` を包む時は、`latestTransaction(productID:)` と `accountID()` を中の物に渡す。更新しない購読とパスに猶予は無い。
 
 `app` は、家族から来る権利のように、アプリのサーバーだけが知る権利を足す。サーバーとストアのどちらもPremiumでない時だけ読み、答えを15分のあいだ保存する。`unavailable` の時は、前の答えをその `until` まで使う。結果は `source` が `grant`、`grant.kind` が `app` になる。
 

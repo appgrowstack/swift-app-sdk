@@ -30,6 +30,7 @@ public struct EntitlementRecord: Sendable, Hashable, Codable {
     public var lastStore: StoreEntitlement?
     public var app: AppEntitlementCache?
     public var ownership: PurchaseOwnership
+    var held: HeldPurchase?
 
     public init(cache: EntitlementCache? = nil, unsent: [StoreTransaction] = [], sentKey: String? = nil, lastStore: StoreEntitlement? = nil,
                 app: AppEntitlementCache? = nil, ownership: PurchaseOwnership = PurchaseOwnership()) {
@@ -49,12 +50,14 @@ public struct EntitlementRecord: Sendable, Hashable, Codable {
                   lastStore: try? values.decode(StoreEntitlement.self, forKey: .lastStore),
                   app: try? values.decode(AppEntitlementCache.self, forKey: .app),
                   ownership: (try? values.decode(PurchaseOwnership.self, forKey: .ownership)) ?? PurchaseOwnership())
+        held = try? values.decode(HeldPurchase.self, forKey: .held)
     }
 
     mutating func forgetAnswers() {
         cache = nil
         sentKey = nil
         lastStore = nil
+        held = nil
         app = nil
     }
 }
@@ -126,6 +129,7 @@ public final class EntitlementResolver: @unchecked Sendable {
     private var personChanges: AsyncStream<Void>.Continuation?
     private var dueAt: Date?
     private var forgotAnswers = false
+    private var refunds: [String: StoreTransaction] = [:]
     private var alarm: Task<Void, Never>?
     private var ring: (@Sendable () -> Void)?
     private var wait: @Sendable (TimeInterval) async throws -> Void = EntitlementResolver.sleep
@@ -305,7 +309,10 @@ public final class EntitlementResolver: @unchecked Sendable {
                 record.unsent = Self.merged(record.unsent + transactions.filter { isAsked || !record.ownership.isBlocked($0) })
                 if let account { record.ownership.bought(account.passes, accountID: account.id) }
             }
-            self.lock.withLock { transactions.forEach { self.postponed[$0.key] = nil } }
+            self.lock.withLock {
+                transactions.forEach { self.postponed[$0.key] = nil }
+                transactions.forEach { self.refunds[$0.originalID] = $0.revokedAt == nil ? nil : $0 }
+            }
             for transaction in transactions { await self.purchasing.finish(transaction) }
             return await self.resolve(force: false, delivery: .undelivered)
         }
@@ -546,16 +553,24 @@ public final class EntitlementResolver: @unchecked Sendable {
 
     private func answerEarly(_ storeOnly: StoreEntitlement?, override: EntitlementOverride?) {
         guard !lock.withLock({ answered }), override != nil || (storeOnly != nil && store.record.cache?.entitlement.state != .revoked) else { return }
-        let answer = decide(at: now(), override: override, fetched: nil, storeOnly: storeOnly, force: false).answer
+        let answer = decide(at: now(), override: override, fetched: nil, storeOnly: storeOnly, force: false, refunded: nil).answer
         if override != nil || answer.isPremium { publish(answer) }
     }
 
-    private func decide(at: Date, override: EntitlementOverride?, fetched: ServerEntitlement?, storeOnly: StoreEntitlement?, force: Bool) -> EntitlementResolution {
+    private func decide(at: Date, override: EntitlementOverride?, fetched: ServerEntitlement?, storeOnly: StoreEntitlement?, force: Bool,
+                        refunded: HeldPurchase?) -> EntitlementResolution {
         let products = catalog()
         let known = fetched.map { EntitlementCache(entitlement: $0, readAt: at) } ?? store.record.cache
-        return EntitlementRules.resolve(now: at, override: override, overrideReadable: override != nil, cache: store.record.cache, server: fetched,
+        let cache = store.record.cache.flatMap { refunded?.isSamePeriod(as: $0.entitlement) == true && $0.entitlement.hasEnded(at: at) ? nil : $0 }
+        let resolution = EntitlementRules.resolve(now: at, override: override, overrideReadable: override != nil, cache: cache, server: fetched,
                                         store: storeOnly, plan: { products.plan(productID: $0, basePlan: $1) }, forceRead: force,
-                                        grace: grace, lastStore: store.record.lastStore.flatMap { mayHaveRenewed($0, known: known) ? $0 : nil })
+                                        grace: grace, lastStore: store.record.lastStore.flatMap { last in
+            refunded?.productID != last.productID && mayHaveRenewed(last, known: known) ? last : nil
+        })
+        guard override == nil, !resolution.answer.isPremium, resolution.answer.state == .none, let productID = refunded?.productID else { return resolution }
+        let answer = Entitlement(isPremium: false, state: .revoked, productID: productID, plan: products.plan(productID: productID, basePlan: nil), source: .local,
+                                 checkedAt: resolution.answer.checkedAt)
+        return EntitlementResolution(answer: answer, readsServer: resolution.readsServer, writesCache: resolution.writesCache)
     }
 
     private func mayHaveRenewed(_ last: StoreEntitlement, known: EntitlementCache?) -> Bool {
@@ -563,6 +578,33 @@ public final class EntitlementResolver: @unchecked Sendable {
         let answer = known.entitlement
         if answer.state == .revoked || answer.state == .expired || (answer.productID == last.productID && answer.willRenew == false) { return false }
         return known.readAt < end || store.record.unsent.contains { $0.productID == last.productID }
+    }
+
+    private func refundedPurchase(now: Date) async -> HeldPurchase? {
+        let record = store.record
+        guard let held = record.held, let purchase = held.onlyID else { return nil }
+        let server = record.cache.map(\.entitlement).flatMap { $0.active && $0.source != .grant ? $0 : nil }
+        let ends = [
+            record.lastStore.map { ($0.productID, $0.expiresAt, $0.end) },
+            server.map { ($0.productID ?? "", $0.expiresAt, $0.graceUntil ?? $0.expiresAt) },
+        ].compactMap(\.self)
+        let isInGrace = ends.contains { product, expiresAt, end in
+            guard let expiresAt, let end else { return false }
+            return product == held.productID && held.ends(at: expiresAt) && end <= now && now < end.addingTimeInterval(grace)
+        }
+        guard isInGrace else { return nil }
+        let latest = await purchasing.latestTransaction(productID: held.productID)
+        let told = lock.withLock { refunds[purchase] }
+        let known = ([latest, told].compactMap(\.self) + record.unsent).filter { $0.productID == held.productID && $0.originalID == purchase }
+        let newest = known.max { ($0.purchasedAt, $0.revokedAt == nil ? 0 : 1) < ($1.purchasedAt, $1.revokedAt == nil ? 0 : 1) }
+        guard let newest, newest.revokedAt != nil, let end = newest.expiresAt, held.ends(at: end) else { return nil }
+        return held
+    }
+
+    private func hold(_ current: StoreEntitlement?, owned: [StoreTransaction], now: Date) {
+        guard let current, let expiresAt = current.expiresAt else { return }
+        let ids = Set(owned.filter { $0.productID == current.productID && $0.isActive(at: now) }.map(\.originalID))
+        save { $0.held = HeldPurchase(productID: current.productID, expiresAt: expiresAt, originalIDs: ids) }
     }
 
     private func resolve(force: Bool, delivery: Delivery) async -> Entitlement {
@@ -574,6 +616,7 @@ public final class EntitlementResolver: @unchecked Sendable {
         answerEarly(storeOnly, override: override)
         if delivery == .everything { await joinMerged() }
         let returned = await purchasing.currentTransactions()
+        hold(storeOnly, owned: returned, now: now())
         let products = catalog()
         save { $0.ownership.forgetEnded(owned: returned, catalog: products, now: now()) }
         let ownership = store.record.ownership
@@ -596,7 +639,12 @@ public final class EntitlementResolver: @unchecked Sendable {
         var fetched: ServerEntitlement?
         if needsAnswer, !answered, let read = await server.read(), isBelieved(read, ownsNothing: ownsNothing) { fetched = read }
         let at = now()
-        let resolution = decide(at: at, override: override, fetched: fetched, storeOnly: storeOnly, force: force && !answered)
+        var resolution = decide(at: at, override: override, fetched: fetched, storeOnly: storeOnly, force: force && !answered, refunded: nil)
+        if override == nil, resolution.answer.state == .grace {
+            if let refunded = await refundedPurchase(now: at) {
+                resolution = decide(at: at, override: nil, fetched: fetched, storeOnly: storeOnly, force: force && !answered, refunded: refunded)
+            }
+        }
         if resolution.writesCache, let fetched { save { $0.cache = server.latest ?? EntitlementCache(entitlement: fetched, readAt: at) } }
         let answer = override == nil ? await withApp(resolution.answer, force: force, reads: readsServer, now: at) : resolution.answer
         return settle(answer, storeOnly: storeOnly, now: at)
@@ -618,6 +666,9 @@ public final class EntitlementResolver: @unchecked Sendable {
             schedule(EntitlementDeadline.next(after: answer, record: store.record, store: storeOnly, grace: grace, now: now))
         } else if awaited != nil {
             schedule(now.addingTimeInterval(EntitlementRules.cacheFreshFor))
+        } else if answer.isRefundOnDevice {
+            let planned = nextCheck.flatMap { previous.isRefundOnDevice && $0 > now ? $0 : nil }
+            schedule(planned ?? now.addingTimeInterval(previous.isRefundOnDevice ? EntitlementRules.cacheFreshFor : EntitlementDeadline.settle))
         } else {
             let keepsCheck = isSamePerson && !previous.isPremium && EntitlementDeadline.mayRenew(answer)
             schedule(nextCheck.flatMap { keepsCheck && $0 > now ? $0 : nil })

@@ -14,6 +14,8 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     private var storedTransactions: [StoreTransaction]
     private var storedEntitlement: StoreEntitlement?
     private var storedAccountID: String?
+    private var storedLatest: [String: StoreTransaction] = [:]
+    private var storedLatestAsked: [String] = []
     private var storedPurchases: [Purchase] = []
     private var storedFinished: [StoreTransaction] = []
     private var storedRestores = 0
@@ -56,6 +58,11 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
         set { lock.withLock { storedEntitlement = newValue } }
     }
 
+    public var latestTransactions: [String: StoreTransaction] {
+        get { lock.withLock { storedLatest } }
+        set { lock.withLock { storedLatest = newValue } }
+    }
+
     public var accountID: String? {
         get { lock.withLock { storedAccountID } }
         set { lock.withLock { storedAccountID = newValue } }
@@ -74,6 +81,8 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     public var purchases: [Purchase] { lock.withLock { storedPurchases } }
 
     public var finished: [StoreTransaction] { lock.withLock { storedFinished } }
+
+    public var latestAsked: [String] { lock.withLock { storedLatestAsked } }
 
     public var restores: Int { lock.withLock { storedRestores } }
 
@@ -116,6 +125,13 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
 
     public func currentTransactions() async -> [StoreTransaction] {
         transactions
+    }
+
+    public func latestTransaction(productID: String) async -> StoreTransaction? {
+        lock.withLock {
+            storedLatestAsked.append(productID)
+            return storedLatest[productID]
+        }
     }
 
     public func transactionUpdates() -> AsyncStream<StoreTransaction> {

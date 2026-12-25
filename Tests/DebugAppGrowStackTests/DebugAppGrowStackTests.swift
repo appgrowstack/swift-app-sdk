@@ -199,6 +199,28 @@ struct DebugAppGrowStackTests {
         #expect(h.menu.overrides.entitlement == DebugEntitlementOverride(kind: .premium, productID: "app_premium_annual"))
     }
 
+    @Test func theDebugMenuPassesARefundAndTheAccountOfTheStore() async {
+        let h = Harness(.debugBuild)
+        let end = start.addingTimeInterval(3600)
+        func period(_ revokedAt: Date?) -> StoreTransaction {
+            StoreTransaction(store: .appStore, productID: "app_premium_annual", originalID: "t1", purchasedAt: start, expiresAt: end, revokedAt: revokedAt,
+                             environment: .production, signed: "jws")
+        }
+        h.fake.accountID = "account"
+        #expect(await h.purchases.purchasing.accountID() == "account")
+        h.server.answer = nil
+        h.fake.entitlement = StoreEntitlement(productID: "app_premium_annual", expiresAt: end)
+        h.fake.transactions = [period(nil)]
+        #expect(await h.purchases.entitlements.foreground().state == .active)
+        h.fake.entitlement = nil
+        h.fake.transactions = []
+        h.menu.changeClock(.add(seconds: 3660))
+        await h.settle()
+        #expect(await h.purchases.entitlements.foreground().state == .grace)
+        h.fake.latestTransactions = ["app_premium_annual": period(end)]
+        #expect(await h.purchases.entitlements.foreground().state == .revoked)
+    }
+
     @Test func simulatedRestoreNothing() async {
         let h = Harness(.debugBuild)
         h.menu.setPurchaseSimulation(true)

@@ -134,6 +134,14 @@ struct DebugSimulatedPurchasing: StorePurchasing {
         await base.currentTransactions()
     }
 
+    func latestTransaction(productID: String) async -> StoreTransaction? {
+        await base.latestTransaction(productID: productID)
+    }
+
+    func accountID() async -> String? {
+        await base.accountID()
+    }
+
     func transactionUpdates() -> AsyncStream<StoreTransaction> {
         base.transactionUpdates()
     }

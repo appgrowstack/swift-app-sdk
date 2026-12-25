@@ -101,6 +101,7 @@ package protocol StoreKitClient: Sendable {
     func purchase(productID: String, options: StoreKitPurchaseOptions) async throws(PurchaseFailure) -> StoreKitPurchaseResult
     func sync() async throws(PurchaseFailure)
     func currentEntitlements() async -> [StoreKitVerified]
+    func latest(productID: String) async -> StoreKitVerified?
     func updates() -> AsyncStream<StoreKitVerified>
     func finish(_ transaction: StoreTransaction) async
     func accountID() async -> String?
@@ -189,11 +190,15 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
     }
 
     public func accountID() async -> String? {
-        await Self.answer(within: .seconds(2)) { [client] in await client.accountID() }
+        await Self.answer(within: .seconds(2)) { [client] in await client.accountID() }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    static func answer(within timeout: Duration, _ read: @escaping @Sendable () async -> String?) async -> String? {
-        let (answers, continuation) = AsyncStream<String?>.makeStream()
+    public func latestTransaction(productID: String) async -> StoreTransaction? {
+        await Self.answer(within: .milliseconds(500)) { [client] in await client.latest(productID: productID)?.transaction }
+    }
+
+    static func answer<Answer: Sendable>(within timeout: Duration, _ read: @escaping @Sendable () async -> Answer?) async -> Answer? {
+        let (answers, continuation) = AsyncStream<Answer?>.makeStream()
         let reading = Task {
             continuation.yield(await read())
             continuation.finish()
@@ -206,7 +211,7 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
             reading.cancel()
             waiting.cancel()
         }
-        for await answer in answers { return answer.flatMap { $0.isEmpty ? nil : $0 } }
+        for await answer in answers { return answer }
         return nil
     }
 
