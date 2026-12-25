@@ -53,6 +53,11 @@ public struct Entitlement: Sendable, Hashable, Codable {
     }
 
     public static let initial = Entitlement(isPremium: false, state: .none, source: .local)
+
+    var inGrace: Entitlement {
+        Entitlement(isPremium: true, state: .grace, productID: productID, plan: plan, expiresAt: expiresAt, willRenew: willRenew, source: source,
+                    grant: grant, checkedAt: checkedAt)
+    }
 }
 
 public struct ServerEntitlement: Sendable, Hashable, Codable {
@@ -63,18 +68,22 @@ public struct ServerEntitlement: Sendable, Hashable, Codable {
     public let active: Bool
     public let source: Source?
     public let productID: String?
+    public let basePlan: String?
     public let state: EntitlementState
     public let expiresAt: Date?
+    public let graceUntil: Date?
     public let willRenew: Bool?
     public let grant: EntitlementGrant?
 
-    public init(active: Bool, source: Source?, productID: String?, state: EntitlementState, expiresAt: Date?, willRenew: Bool?,
-                grant: EntitlementGrant?) {
+    public init(active: Bool, source: Source?, productID: String?, basePlan: String? = nil, state: EntitlementState, expiresAt: Date?, graceUntil: Date? = nil,
+                willRenew: Bool?, grant: EntitlementGrant?) {
         self.active = active
         self.source = source
         self.productID = productID
+        self.basePlan = basePlan
         self.state = state
         self.expiresAt = expiresAt
+        self.graceUntil = graceUntil
         self.willRenew = willRenew
         self.grant = grant
     }
@@ -82,17 +91,21 @@ public struct ServerEntitlement: Sendable, Hashable, Codable {
     public init?(json object: [String: Any]) {
         guard let active = object["active"] as? Bool,
               let state = (object["state"] as? String).flatMap(EntitlementState.init(rawValue:)) else { return nil }
-        let source = object["source"] as? String
-        if source != nil, Source(rawValue: source!) == nil { return nil }
-        var grant: EntitlementGrant?
-        if let raw = object["grant"] as? [String: Any] {
-            guard let kind = (raw["kind"] as? String).flatMap(EntitlementGrant.Kind.init(rawValue:)), let reason = raw["reason"] as? String else {
-                return nil
-            }
-            grant = EntitlementGrant(kind: kind, reason: reason, until: Self.date(raw["until"]), by: raw["by"] as? String)
+        self.init(active: active, source: (object["source"] as? String).flatMap(Source.init(rawValue:)), productID: object["product_id"] as? String,
+                  basePlan: object["base_plan"] as? String, state: state, expiresAt: Self.date(object["expires_at"]), graceUntil: Self.date(object["grace_until"]),
+                  willRenew: object["will_renew"] as? Bool, grant: (object["grant"] as? [String: Any]).flatMap(Self.grant))
+    }
+
+    private static func grant(_ object: [String: Any]) -> EntitlementGrant? {
+        guard let kind = (object["kind"] as? String).flatMap(EntitlementGrant.Kind.init(rawValue:)), let reason = object["reason"] as? String else {
+            return nil
         }
-        self.init(active: active, source: source.flatMap(Source.init(rawValue:)), productID: object["product_id"] as? String, state: state,
-                  expiresAt: Self.date(object["expires_at"]), willRenew: object["will_renew"] as? Bool, grant: grant)
+        return EntitlementGrant(kind: kind, reason: reason, until: date(object["until"]), by: object["by"] as? String)
+    }
+
+    func hasEnded(at now: Date) -> Bool {
+        guard active, let end = state == .grace ? graceUntil : expiresAt else { return false }
+        return end <= now
     }
 
     public init?(json data: Data) {
@@ -112,6 +125,26 @@ public struct EntitlementCache: Sendable, Hashable, Codable {
 
     public init(entitlement: ServerEntitlement, readAt: Date) {
         self.entitlement = entitlement
+        self.readAt = readAt
+    }
+}
+
+public enum AppEntitlement: Sendable, Hashable {
+    case granted(reason: String, until: Date?)
+    case none
+    case unavailable
+}
+
+public protocol AppEntitlementReading: Sendable {
+    func appEntitlement() async -> AppEntitlement
+}
+
+public struct AppEntitlementCache: Sendable, Hashable, Codable {
+    public let grant: EntitlementGrant?
+    public let readAt: Date
+
+    public init(grant: EntitlementGrant?, readAt: Date) {
+        self.grant = grant
         self.readAt = readAt
     }
 }
@@ -143,14 +176,27 @@ public struct EntitlementResolution: Sendable, Hashable {
 public enum EntitlementRules {
     public static let cacheFreshFor: TimeInterval = 15 * 60
 
+    static func isFresh(_ readAt: Date, now: Date) -> Bool {
+        now >= readAt && now.timeIntervalSince(readAt) <= cacheFreshFor
+    }
+
+    static func isFresh(_ cache: EntitlementCache, now: Date) -> Bool {
+        isFresh(cache.readAt, now: now) && !cache.entitlement.hasEnded(at: now)
+    }
+
     public static func resolve(now: Date, override: EntitlementOverride?, overrideReadable: Bool, cache: EntitlementCache?,
-                               server: ServerEntitlement?, store: StoreEntitlement?, plan: (String, String?) -> PurchasePlan?,
-                               forceRead: Bool = false) -> EntitlementResolution {
+                               server: ServerEntitlement?, store: StoreEntitlement?, plan catalogPlan: (String, String?) -> PurchasePlan?,
+                               forceRead: Bool = false, grace: TimeInterval = 0, lastStore: StoreEntitlement? = nil) -> EntitlementResolution {
         if let override, overrideReadable {
-            return EntitlementResolution(answer: fromOverride(override, plan: plan), readsServer: false, writesCache: false)
+            return EntitlementResolution(answer: fromOverride(override, plan: catalogPlan), readsServer: false, writesCache: false)
         }
-        let fresh = !forceRead && cache.map { now.timeIntervalSince($0.readAt) <= cacheFreshFor } == true
+        let fresh = !forceRead && cache.map { isFresh($0, now: now) } == true
+        func plan(_ productID: String, _ basePlan: String?) -> PurchasePlan? {
+            catalogPlan(productID, basePlan ?? [store, lastStore].compactMap(\.self).first { $0.productID == productID }?.basePlan)
+        }
+        let inGrace = { (end: Date) in end <= now && now < end.addingTimeInterval(grace) }
         var base: Entitlement?
+        var unanswered = false
         var readsServer = false
         var writesCache = false
         if fresh, let cache {
@@ -160,19 +206,46 @@ public enum EntitlementRules {
             if let server {
                 base = fromServer(server, readAt: now, plan: plan)
                 writesCache = true
-            } else if let cache, cache.entitlement.expiresAt.map({ $0 > now }) ?? true {
-                base = fromServer(cache.entitlement, readAt: cache.readAt, plan: plan)
+            } else {
+                unanswered = true
+                if let cache {
+                    let answer = fromServer(cache.entitlement, readAt: cache.readAt, plan: plan)
+                    if let end = cache.entitlement.graceUntil ?? answer.expiresAt, end <= now {
+                        if answer.isPremium, answer.source == .store, answer.plan != .pass, answer.willRenew != false, inGrace(end) { base = answer.inGrace }
+                    } else {
+                        base = answer
+                    }
+                }
             }
         }
         if let base, base.isPremium {
             return EntitlementResolution(answer: base, readsServer: readsServer, writesCache: writesCache)
         }
-        if let store, store.expiresAt.map({ $0 > now }) ?? true {
-            let answer = Entitlement(isPremium: true, state: .active, productID: store.productID, plan: plan(store.productID, store.basePlan),
+        if let store, let state = state(of: store, now: now, isPass: plan(store.productID, store.basePlan) == .pass) {
+            let answer = Entitlement(isPremium: true, state: state, productID: store.productID, plan: plan(store.productID, store.basePlan),
                                      expiresAt: store.expiresAt, source: .local, checkedAt: base?.checkedAt)
             return EntitlementResolution(answer: answer, readsServer: readsServer, writesCache: writesCache)
         }
+        if let lastStore, let end = lastStore.end, inGrace(end), unanswered || base?.state == EntitlementState.none {
+            let bought = plan(lastStore.productID, lastStore.basePlan)
+            if bought != .pass {
+                let answer = Entitlement(isPremium: true, state: .grace, productID: lastStore.productID, plan: bought, expiresAt: lastStore.expiresAt, source: .local,
+                                         checkedAt: base?.checkedAt)
+                return EntitlementResolution(answer: answer, readsServer: readsServer, writesCache: writesCache)
+            }
+        }
         return EntitlementResolution(answer: base ?? .initial, readsServer: readsServer, writesCache: writesCache)
+    }
+
+    private static func state(of store: StoreEntitlement, now: Date, isPass: Bool) -> EntitlementState? {
+        guard let end = store.expiresAt else { return isPass ? nil : .active }
+        if end > now { return .active }
+        return store.graceUntil.map { $0 > now } == true ? .grace : nil
+    }
+
+    public static func granted(_ answer: Entitlement, by grant: EntitlementGrant?, now: Date) -> Entitlement {
+        guard let grant, !answer.isPremium || answer.state == .grace, grant.until.map({ $0 > now }) ?? true else { return answer }
+        return Entitlement(isPremium: true, state: .active, expiresAt: grant.until, source: .grant, grant: grant, checkedAt: answer.checkedAt)
     }
 
     static func fromOverride(_ override: EntitlementOverride, plan: (String, String?) -> PurchasePlan?) -> Entitlement {
@@ -187,9 +260,11 @@ public enum EntitlementRules {
     }
 
     static func fromServer(_ entitlement: ServerEntitlement, readAt: Date, plan: (String, String?) -> PurchasePlan?) -> Entitlement {
-        Entitlement(isPremium: entitlement.active, state: entitlement.state, productID: entitlement.productID,
-                    plan: entitlement.productID.flatMap { plan($0, nil) }, expiresAt: entitlement.expiresAt, willRenew: entitlement.willRenew,
-                    source: entitlement.source == .grant ? .grant : .store, grant: entitlement.source == .grant ? entitlement.grant : nil,
-                    checkedAt: readAt)
+        let plan = entitlement.productID.flatMap { plan($0, entitlement.basePlan) }
+        let endless = entitlement.active && entitlement.source != .grant && plan == .pass && entitlement.expiresAt == nil
+        return Entitlement(isPremium: entitlement.active && !endless, state: endless ? .none : entitlement.state, productID: entitlement.productID,
+                           plan: plan, expiresAt: entitlement.expiresAt, willRenew: entitlement.willRenew,
+                           source: entitlement.source == .grant ? .grant : .store, grant: entitlement.source == .grant ? entitlement.grant : nil,
+                           checkedAt: readAt)
     }
 }

@@ -40,6 +40,18 @@ public struct PurchasePeriod: Sendable, Hashable, Codable {
         self.unit = unit
         self.value = value
     }
+
+    public func end(from start: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        let component: Calendar.Component = switch unit {
+        case .day, .week: .day
+        case .month: .month
+        case .year: .year
+        }
+        let count = unit == .week ? value * 7 : value
+        return calendar.date(byAdding: component, value: count, to: start) ?? start
+    }
 }
 
 public struct PurchaseIntroOffer: Sendable, Hashable, Codable {
@@ -65,10 +77,18 @@ public struct PurchaseIntroOffer: Sendable, Hashable, Codable {
 }
 
 public struct PurchaseCommitment: Sendable, Hashable, Codable {
+    public static let twelveMonths = "12mo_commitment"
+
+    public let packageID: String
+    public let price: String
+    public let priceAmountMicros: Int?
     public let installments: Int
     public let totalPrice: String
 
-    public init(installments: Int, totalPrice: String) {
+    public init(packageID: String, price: String, priceAmountMicros: Int? = nil, installments: Int, totalPrice: String) {
+        self.packageID = packageID
+        self.price = price
+        self.priceAmountMicros = priceAmountMicros
         self.installments = installments
         self.totalPrice = totalPrice
     }
@@ -108,6 +128,18 @@ public struct PurchasePackage: Sendable, Hashable, Codable, Identifiable {
         self.basePlan = basePlan
     }
 
+    public var isCommitment: Bool {
+        id == PurchaseCommitment.twelveMonths || id == commitment?.packageID
+    }
+
+    public var committed: PurchasePackage? {
+        guard let commitment else { return nil }
+        if isCommitment { return self }
+        return PurchasePackage(id: commitment.packageID, offering: offering, productID: productID, plan: plan, price: commitment.price,
+                               priceAmountMicros: commitment.priceAmountMicros, currencyCode: currencyCode,
+                               period: PurchasePeriod(unit: .month, value: 1), commitment: commitment, basePlan: basePlan)
+    }
+
     public static func micros(_ amount: Decimal) -> Int {
         var scaled = amount * 1_000_000
         var rounded = Decimal()
@@ -126,7 +158,13 @@ public struct PurchaseOffering: Sendable, Hashable, Codable, Identifiable {
     }
 
     public func package(_ id: String) -> PurchasePackage? {
-        packages.first { $0.id == id }
+        packages.package(id)
+    }
+}
+
+extension Collection<PurchasePackage> {
+    public func package(_ id: String) -> PurchasePackage? {
+        first { $0.id == id } ?? first { $0.commitment?.packageID == id }?.committed
     }
 }
 
@@ -179,48 +217,70 @@ public enum StoreEnvironment: String, Sendable, Hashable, Codable {
     case production, sandbox, xcode
 }
 
+public enum StoreTransactionReason: String, Sendable, Hashable, Codable {
+    case purchase, renewal
+}
+
 public struct StoreTransaction: Sendable, Hashable, Codable {
     public let store: StoreName
     public let productID: String
     public let originalID: String
     public let purchasedAt: Date
     public let expiresAt: Date?
+    public let graceUntil: Date?
     public let revokedAt: Date?
     public let environment: StoreEnvironment
     public let signed: String
     public let basePlan: String?
+    public let reason: StoreTransactionReason?
 
-    public init(store: StoreName, productID: String, originalID: String, purchasedAt: Date, expiresAt: Date? = nil, revokedAt: Date? = nil,
-                environment: StoreEnvironment, signed: String, basePlan: String? = nil) {
+    public init(store: StoreName, productID: String, originalID: String, purchasedAt: Date, expiresAt: Date? = nil, graceUntil: Date? = nil,
+                revokedAt: Date? = nil, environment: StoreEnvironment, signed: String, basePlan: String? = nil, reason: StoreTransactionReason? = nil) {
         self.store = store
         self.productID = productID
         self.originalID = originalID
         self.purchasedAt = purchasedAt
         self.expiresAt = expiresAt
+        self.graceUntil = graceUntil
         self.revokedAt = revokedAt
         self.environment = environment
         self.signed = signed
         self.basePlan = basePlan
+        self.reason = reason
+    }
+
+    public func expiring(at date: Date) -> StoreTransaction {
+        StoreTransaction(store: store, productID: productID, originalID: originalID, purchasedAt: purchasedAt, expiresAt: date, graceUntil: graceUntil,
+                         revokedAt: revokedAt, environment: environment, signed: signed, basePlan: basePlan, reason: reason)
     }
 
     public func isActive(at now: Date) -> Bool {
-        revokedAt == nil && (expiresAt.map { $0 > now } ?? true)
+        revokedAt == nil && (expiresAt.map { max($0, graceUntil ?? $0) > now } ?? true)
+    }
+
+    var purchaseID: String { [store.rawValue, productID, originalID].joined(separator: ":") }
+
+    var key: String {
+        let times = [purchasedAt, expiresAt].map { $0.map { String(Int(($0.timeIntervalSince1970 * 1000).rounded())) } ?? "" }
+        return ([purchaseID] + times).joined(separator: ":")
     }
 }
 
 public struct StoreEntitlement: Sendable, Hashable, Codable {
     public let productID: String
     public let expiresAt: Date?
+    public let graceUntil: Date?
     public let basePlan: String?
 
-    public init(productID: String, expiresAt: Date?, basePlan: String? = nil) {
+    public init(productID: String, expiresAt: Date?, graceUntil: Date? = nil, basePlan: String? = nil) {
         self.productID = productID
         self.expiresAt = expiresAt
+        self.graceUntil = graceUntil
         self.basePlan = basePlan
     }
 
-    public static func strongest(_ transactions: [StoreTransaction], products: Set<String>, now: Date) -> StoreEntitlement? {
-        let active = transactions.filter { products.contains($0.productID) && $0.isActive(at: now) }
+    public static func strongest(_ transactions: [StoreTransaction], catalog: PurchaseCatalog, now: Date) -> StoreEntitlement? {
+        let active = catalog.dated(transactions.filter { catalog.owns($0.productID) }).filter { $0.isActive(at: now) }
         let best = active.max { lhs, rhs in
             switch (lhs.expiresAt, rhs.expiresAt) {
             case (nil, _): false
@@ -228,7 +288,15 @@ public struct StoreEntitlement: Sendable, Hashable, Codable {
             case (let l?, let r?): l < r
             }
         }
-        return best.map { StoreEntitlement(productID: $0.productID, expiresAt: $0.expiresAt, basePlan: $0.basePlan) }
+        return best.map { StoreEntitlement(productID: $0.productID, expiresAt: $0.expiresAt, graceUntil: $0.graceUntil, basePlan: $0.basePlan) }
+    }
+}
+
+extension StoreEntitlement {
+    var end: Date? { expiresAt.map { max($0, graceUntil ?? $0) } }
+
+    package static func restores(_ transactions: [StoreTransaction], catalog: PurchaseCatalog, now: Date) -> Bool {
+        transactions.contains { !catalog.owns($0.productID) && $0.isActive(at: now) } || strongest(transactions, catalog: catalog, now: now) != nil
     }
 }
 
@@ -256,7 +324,13 @@ public protocol StorePurchasing: Sendable {
     func restore() async -> RestoreOutcome
     func currentTransactions() async -> [StoreTransaction]
     func transactionUpdates() -> AsyncStream<StoreTransaction>
+    func finish(_ transaction: StoreTransaction) async
     func storeEntitlement() async -> StoreEntitlement?
+    func accountID() async -> String?
+}
+
+extension StorePurchasing {
+    public func accountID() async -> String? { nil }
 }
 
 public struct PurchasingContext: Sendable {

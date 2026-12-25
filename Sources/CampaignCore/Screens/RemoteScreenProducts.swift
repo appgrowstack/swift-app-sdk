@@ -41,14 +41,15 @@ extension RemoteScreenProduct {
         case .pass: .pass
         }
         let passLength = package.passLength.map(RemoteScreenPassLength.init)
-        let amount = package.priceAmountMicros.map { Decimal($0) / 1_000_000 }
+        let payments = package.isCommitment ? package.commitment?.installments ?? 1 : 1
+        let amount = package.priceAmountMicros.map { Decimal($0) / 1_000_000 * Decimal(payments) }
         let format = { (value: Decimal) -> String? in
             package.currencyCode.map { value.formatted(.currency(code: $0).locale(locale)) }
         }
         let perMonth = period == .year ? amount.flatMap { format($0 / 12) } : nil
         let perDay = period.days(pass: passLength).flatMap { days in amount.flatMap { format($0 / Decimal(days)) } }
         let commitment = package.commitment.map {
-            RemoteScreenCommitment(packageID: package.id, price: package.price, installments: $0.installments, totalPrice: $0.totalPrice)
+            RemoteScreenCommitment(packageID: $0.packageID, price: $0.price, installments: $0.installments, totalPrice: $0.totalPrice)
         }
         self.init(packageID: package.id, productID: package.productID, price: package.price, pricePerMonth: perMonth, pricePerDay: perDay,
                   priceAmountMicros: package.priceAmountMicros, currencyCode: package.currencyCode, period: period, passLength: passLength,
@@ -91,9 +92,19 @@ struct ScreenPurchases: Sendable {
         (try? await purchasing.offering(offering).packages) ?? []
     }
 
-    func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
+    func purchase(_ package: PurchasePackage, option asked: PurchaseOption?) async -> PurchaseOutcome {
+        let option = Self.option(asked, for: package)
         if let entitlements { return await entitlements.purchase(package, option: option) }
-        return await purchasing.purchase(package, option: option)
+        let outcome = await purchasing.purchase(package, option: option)
+        if case .purchased(let transaction) = outcome { await purchasing.finish(transaction) }
+        return outcome
+    }
+
+    static func option(_ option: PurchaseOption?, for package: PurchasePackage) -> PurchaseOption? {
+        switch option {
+        case .promotional, .winBack: package.isCommitment ? nil : option
+        case .playOffer, nil: option
+        }
     }
 
     func restore() async -> RestoreOutcome {

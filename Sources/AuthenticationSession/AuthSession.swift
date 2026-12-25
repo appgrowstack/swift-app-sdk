@@ -41,15 +41,18 @@ public struct AuthSession: Sendable, Equatable, Codable {
     public struct Person: Sendable, Equatable, Codable {
         public let personID: String
         public let merged: Bool
+        public let mergedFrom: String?
 
-        public init(personID: String, merged: Bool) {
+        public init(personID: String, merged: Bool, mergedFrom: String? = nil) {
             self.personID = personID
             self.merged = merged
+            self.mergedFrom = mergedFrom
         }
 
         private enum CodingKeys: String, CodingKey {
             case personID = "person_id"
             case merged
+            case mergedFrom = "merged_from"
         }
     }
 

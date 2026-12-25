@@ -3,11 +3,13 @@ import CampaignCore
 import RulesCore
 import Testing
 
+private let scriptHash = String(repeating: "A", count: 43) + "="
+
 struct RemoteScreenModalStyleTests {
     private func style(_ kind: String, _ presentation: String?) throws -> RemoteScreenModalStyle {
         let sha = String(repeating: "a", count: 64)
         let tail = presentation.map { #","presentation":"\#($0)""# } ?? ""
-        let spec = try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","kind":"\#(kind)"\#(tail)}"#) ?? .null))
+        let spec = try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","script_sha256":"\#(scriptHash)","kind":"\#(kind)"\#(tail)}"#) ?? .null))
         return RemoteScreenModalStyle(spec)
     }
 

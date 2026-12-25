@@ -13,9 +13,13 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     private var storedRestoreOutcome: RestoreOutcome
     private var storedTransactions: [StoreTransaction]
     private var storedEntitlement: StoreEntitlement?
+    private var storedAccountID: String?
     private var storedPurchases: [Purchase] = []
+    private var storedFinished: [StoreTransaction] = []
     private var storedRestores = 0
     private var storedOfferingsAsked: [OfferingID] = []
+    private var storedBeforePurchase: @Sendable () async -> Void = {}
+    private var storedOnFinish: @Sendable (StoreTransaction) -> Void = { _ in }
     private var continuations: [UUID: AsyncStream<StoreTransaction>.Continuation] = [:]
 
     public init(offerings: [PurchaseOffering] = [], purchaseOutcome: PurchaseOutcome? = nil, restoreOutcome: RestoreOutcome = .nothingToRestore,
@@ -52,7 +56,24 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
         set { lock.withLock { storedEntitlement = newValue } }
     }
 
+    public var accountID: String? {
+        get { lock.withLock { storedAccountID } }
+        set { lock.withLock { storedAccountID = newValue } }
+    }
+
+    public var beforePurchase: @Sendable () async -> Void {
+        get { lock.withLock { storedBeforePurchase } }
+        set { lock.withLock { storedBeforePurchase = newValue } }
+    }
+
+    public var onFinish: @Sendable (StoreTransaction) -> Void {
+        get { lock.withLock { storedOnFinish } }
+        set { lock.withLock { storedOnFinish = newValue } }
+    }
+
     public var purchases: [Purchase] { lock.withLock { storedPurchases } }
+
+    public var finished: [StoreTransaction] { lock.withLock { storedFinished } }
 
     public var restores: Int { lock.withLock { storedRestores } }
 
@@ -73,8 +94,12 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     }
 
     public func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
-        lock.withLock {
+        let ready = lock.withLock {
             storedPurchases.append(Purchase(package: package, option: option))
+            return storedBeforePurchase
+        }
+        await ready()
+        return lock.withLock {
             if let storedPurchaseOutcome { return storedPurchaseOutcome }
             let transaction = StoreTransaction(store: .appStore, productID: package.productID, originalID: "fake-\(storedPurchases.count)",
                                                purchasedAt: Date(), environment: .xcode, signed: "fake.\(package.productID).\(storedPurchases.count)")
@@ -101,8 +126,44 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
         return stream
     }
 
+    public func finish(_ transaction: StoreTransaction) async {
+        let finishing = lock.withLock {
+            storedFinished.append(transaction)
+            return storedOnFinish
+        }
+        finishing(transaction)
+    }
+
     public func storeEntitlement() async -> StoreEntitlement? {
         entitlement
+    }
+
+    public func accountID() async -> String? {
+        accountID
+    }
+}
+
+public final class FakeAppEntitlement: AppEntitlementReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AppEntitlement
+    private var storedReads = 0
+
+    public init(_ answer: AppEntitlement = .none) {
+        stored = answer
+    }
+
+    public var answer: AppEntitlement {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+
+    public var reads: Int { lock.withLock { storedReads } }
+
+    public func appEntitlement() async -> AppEntitlement {
+        lock.withLock {
+            storedReads += 1
+            return stored
+        }
     }
 }
 
@@ -111,6 +172,7 @@ public final class FakeEntitlementServer: EntitlementServer, @unchecked Sendable
     private var storedAnswer: ServerEntitlement?
     private var storedReads = 0
     private var storedSent: [[StoreTransaction]] = []
+    private var storedPerson: String?
 
     public init(answer: ServerEntitlement? = nil) {
         storedAnswer = answer
@@ -125,6 +187,11 @@ public final class FakeEntitlementServer: EntitlementServer, @unchecked Sendable
 
     public var sent: [[StoreTransaction]] { lock.withLock { storedSent } }
 
+    public var person: String? {
+        get { lock.withLock { storedPerson } }
+        set { lock.withLock { storedPerson = newValue } }
+    }
+
     public func read() async -> ServerEntitlement? {
         lock.withLock {
             storedReads += 1
@@ -132,11 +199,11 @@ public final class FakeEntitlementServer: EntitlementServer, @unchecked Sendable
         }
     }
 
-    public func send(_ transactions: [StoreTransaction]) async -> ServerEntitlement? {
+    public func send(_ transactions: [StoreTransaction], person: String?, taken: [StoreTransaction]) async -> EntitlementSending {
         lock.withLock {
-            guard let storedAnswer else { return nil }
-            storedSent.append(transactions)
-            return storedAnswer
+            guard let storedAnswer else { return EntitlementSending(answer: nil, unsent: transactions + taken) }
+            storedSent.append(transactions + taken)
+            return EntitlementSending(answer: storedAnswer)
         }
     }
 }

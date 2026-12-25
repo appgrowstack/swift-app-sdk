@@ -211,7 +211,7 @@ let package = Package(
         ]),
         .testTarget(name: "SupportAppGrowStackTests", dependencies: ["RulesCore", "AppEnvironment", "SupportAppGrowStack", "AppGrowStackCore"]),
         .testTarget(name: "PurchasesCoreTests", dependencies: ["PurchasesCore", "PurchasesTesting"]),
-        .testTarget(name: "PurchasesStoreKitTests", dependencies: ["PurchasesCore", "PurchasesStoreKit"]),
+        .testTarget(name: "PurchasesStoreKitTests", dependencies: ["PurchasesCore", "PurchasesStoreKit", "PurchasesTesting"]),
         .testTarget(name: "PurchasesRevenueCatTests", dependencies: ["PurchasesCore", "PurchasesRevenueCat", "PurchasesStoreKit"]),
         .testTarget(name: "PurchasesAppGrowStackTests", dependencies: [
             "RulesCore",

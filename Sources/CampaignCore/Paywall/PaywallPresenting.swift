@@ -133,17 +133,9 @@ public struct PaywallBundledFile: Sendable {
     public let bundles: [String: Data]
 
     public static func load(_ data: Data, registry: CampaignRegistry, keys: [SigningKey]) -> PaywallBundledFile? {
-        guard let root = JSONValue.parse(data)?.object, let setValue = root["set"], setValue.object != nil else { return nil }
-        let setData = SetSignature.canonical(setValue)
-        guard SetSignature.verify(setData, keys: keys), case .loaded(let set, _) = CampaignSetLoader.load(setData, registry: registry) else {
-            return nil
-        }
-        var bundles: [String: Data] = [:]
-        for (sha256, value) in root["bundles"]?.object ?? [:] {
-            guard let html = value.string.map({ Data($0.utf8) }), RemoteScreenBundles.sha256(html) == sha256 else { continue }
-            bundles[sha256] = html
-        }
-        return PaywallBundledFile(set: set, bundles: bundles)
+        guard let file = try? BundledCampaignsFile(data, keys: keys),
+              case .loaded(let set, _) = CampaignSetLoader.load(file.set, registry: registry) else { return nil }
+        return PaywallBundledFile(set: set, bundles: file.bundles)
     }
 
     public func choice(_ placement: String, params: CampaignParams) -> CampaignScreenChoice? {

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "generator": "swift-analytics/Scripts/analytics-gen.py",
-  "catalogVersion": 19,
+  "catalogVersion": 20,
   "dialect": "envelope",
   "limits": {
     "value": 64,
@@ -2046,6 +2046,40 @@
           "pattern": "[a-z0-9_]{1,40}",
           "maxLength": 64,
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "purchase_rejected",
+      "kind": "outcome",
+      "dedup": "always",
+      "origin": "common",
+      "sentBy": "sdk",
+      "parameters": [
+        {
+          "key": "store",
+          "origin": "common",
+          "type": "enum",
+          "values": [
+            "app_store",
+            "play_store"
+          ],
+          "extensible": false,
+          "appValues": []
+        },
+        {
+          "key": "product_id",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[A-Za-z0-9._:-]{1,64}",
+          "maxLength": 64
+        },
+        {
+          "key": "reason",
+          "origin": "common",
+          "type": "token",
+          "pattern": "[a-z0-9_]{1,40}",
+          "maxLength": 64
         }
       ]
     },

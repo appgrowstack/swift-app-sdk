@@ -92,6 +92,33 @@ struct AppGrowStackTests {
         #expect(told.withLock { $0 } == ["uid:b", nil, "uid:a", nil])
     }
 
+    @Test(arguments: [200, 404]) func mergedPeopleAreAskedTwentyAtATimeAndARefusalIsNotAskedAgain(_ status: Int) async throws {
+        let http = FakeHTTP()
+        http.answer = (status, #"{"merged_from":["uid:p01","uid:stranger"]}"#)
+        let s = stack(http: http)
+        let from = Set((1...21).map { "uid:p" + ($0 < 10 ? "0" : "") + String($0) })
+        #expect(await s.findMergedPeople(from: from) == [])
+        #expect(http.requests.isEmpty)
+        s.adopt(AppGrowStackIdentity(personID: "uid:u1", merged: false))
+        for _ in 0..<2 { #expect(await s.findMergedPeople(from: from) == (status == 200 ? ["uid:p01"] : [])) }
+        #expect(http.requests.count == 2)
+        let last = try #require(http.requests.last)
+        let body = try #require(try JSONSerialization.jsonObject(with: last.httpBody ?? Data()) as? [String: Any])
+        #expect(body["person_id"] as? String == "uid:u1")
+        #expect(body["from"] as? [String] == ["uid:p21"])
+        #expect(last.value(forHTTPHeaderField: "AppGrowStack-Install") == s.installID)
+        #expect(last.httpMethod == "POST")
+    }
+
+    @Test func thePersonHeaderIsKeptAndNeverAdoptedHasNone() {
+        let storage = MemoryAppGrowStackStorage()
+        #expect(stack(storage: storage).personHeader == nil)
+        stack(storage: storage).adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
+        #expect(stack(storage: storage).personHeader == "uid:a")
+        stack(storage: storage).forgetPerson()
+        #expect(stack(storage: storage).personHeader == "none")
+    }
+
     @Test func forgettingThePersonKeepsWhatBelongsToTheInstall() {
         let storage = MemoryAppGrowStackStorage(personID: "uid:a")
         let firstSeen = Date(timeIntervalSince1970: 1_700_000_000)
@@ -99,7 +126,8 @@ struct AppGrowStackTests {
         let s = stack(storage: storage)
         s.forgetPerson()
         #expect(s.adoptedPerson == nil)
-        #expect(storage.personID == nil)
+        #expect(storage.personID == "none")
+        #expect(stack(storage: storage).adoptedPerson == nil)
         #expect(storage.firstSeenAt == firstSeen)
         #expect(s.person() == "a1b2c3d4-0000-4000-8000-00000000000f")
     }
@@ -116,6 +144,10 @@ struct AppGrowStackTests {
     @Test func identityDecodesTheSessionAnswer() throws {
         let identity = try JSONDecoder().decode(AppGrowStackIdentity.self, from: Data(#"{"person_id":"uid:u1","merged":false}"#.utf8))
         #expect(identity == AppGrowStackIdentity(personID: "uid:u1", merged: false))
+        let merged = try JSONDecoder().decode(AppGrowStackIdentity.self, from: Data(#"{"person_id":"uid:u1","merged":true,"merged_from":"uid:u0"}"#.utf8))
+        #expect(merged == AppGrowStackIdentity(personID: "uid:u1", merged: true, mergedFrom: "uid:u0"))
+        let none = try JSONDecoder().decode(AppGrowStackIdentity.self, from: Data(#"{"person_id":"uid:u1","merged":false,"merged_from":null}"#.utf8))
+        #expect(none == identity)
     }
 
     @Test func rootURLsPerEnvironment() {

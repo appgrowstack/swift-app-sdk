@@ -163,6 +163,10 @@ public struct RemoteScreenProduct: Sendable, Hashable {
         self.commitment = commitment
     }
 
+    public func sells(_ packageID: String) -> Bool {
+        packageID == self.packageID || packageID == commitment?.packageID
+    }
+
     public func with(commitment: RemoteScreenCommitment?) -> RemoteScreenProduct {
         RemoteScreenProduct(
             packageID: packageID, productID: productID, price: price, pricePerMonth: pricePerMonth, pricePerDay: pricePerDay,
@@ -721,7 +725,7 @@ package enum RemoteScreenHostRules {
             return .ok(.init(state: .init(phase: .shown, startedAtMs: state.startedAtMs, shownAtMs: at, doneTaps: state.doneTaps), effects: [.show(height: height)], events: [shown]), result: .null)
         case "purchase":
             guard let package = args["packageId"]?.string else { return .refused(.badArgs) }
-            guard setup.products.contains(where: { $0.packageID == package }) else { return .refused(.notInOffering) }
+            guard setup.products.contains(where: { $0.sells(package) }) else { return .refused(.notInOffering) }
             return .ok(.init(state: state, effects: [.purchase(packageID: package)], waiting: .purchase(id: id, packageID: package)), result: .null)
         case "restore":
             return .ok(.init(state: state, effects: [.restore], waiting: .restore(id: id)), result: .null)

@@ -12,12 +12,14 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.34.0")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.35.0")
 ```
 
 ```swift
 .product(name: "CampaignCore", package: "swift-app-sdk")
 ```
+
+バージョンを上げる前に、[CHANGELOG.md](CHANGELOG.md)のそのバージョンの「Before you update」を読む。
 
 ## productの一覧
 

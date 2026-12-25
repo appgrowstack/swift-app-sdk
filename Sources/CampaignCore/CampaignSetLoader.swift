@@ -124,9 +124,7 @@ package enum CampaignSetLoader {
                 ? entry["dismiss"]?.object?["after_seconds"]?.int.flatMap { overlayDismissSeconds.contains($0) ? $0 : nil }
                     ?? defaultOverlayDismissSeconds
                 : nil
-            let script = entry["script_sha256"]?.string.flatMap { text in
-                text.count == 44 && text.hasSuffix("=") && Data(base64Encoded: text)?.count == 32 ? text : nil
-            }
+            guard let script = entry["script_sha256"]?.string, RemoteScreenSpec.isScriptHash(script) else { continue }
             let close = entry["close"]?.string.flatMap { ["start", "end"].contains($0) ? $0 : nil }
             screens[id] = CampaignScreen(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback, facts: facts, swipe: swipe,
                                          presentation: presentation, bytes: entry["bytes"]?.int, scriptSHA256: script, close: close,

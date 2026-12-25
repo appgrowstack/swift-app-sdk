@@ -49,7 +49,7 @@ public final class AppGrowStack: Sendable {
         self.storefront = storefront
         self.meState = AppGrowStackMeState(store: meStore)
         self.storage = storage
-        self.adopted = AppGrowStackAdoptedPerson(storage.personID.flatMap(AppGrowStackIdentity.validPersonID))
+        self.adopted = AppGrowStackAdoptedPerson(storage.personID)
         self.clock = AppGrowStackClock(device: now)
         self.publicKey = publicKey
         self.server = server
@@ -103,12 +103,58 @@ public final class AppGrowStack: Sendable {
     public func adopt(_ identity: AppGrowStackIdentity) {
         guard let id = AppGrowStackIdentity.validPersonID(identity.personID) else { return }
         storage.personID = id
-        adopted.become(id)
+        adopted.become(id, mergedFrom: identity.mergedFrom.flatMap(AppGrowStackIdentity.validPersonID))
     }
 
     public func forgetPerson() {
-        storage.personID = nil
-        adopted.become(nil)
+        storage.personID = AppGrowStackAdoptedPerson.signedOut
+        adopted.become(AppGrowStackAdoptedPerson.signedOut)
+    }
+
+    package static let personHeaderName = "AppGrowStack-Person"
+
+    package var personHeader: String? { adopted.header }
+
+    package func findMergedPeople(from: Set<String>) async -> Set<String> {
+        guard let asking = adopted.mergesToAsk(from) else { return [] }
+        let people = asking.from.sorted()
+        for start in stride(from: 0, to: people.count, by: Self.mergesPerRequest) {
+            let batch = Array(people[start..<min(start + Self.mergesPerRequest, people.count)])
+            guard let merged = await askMerged(into: asking.into, from: batch) else { break }
+            adopted.settle(asking, from: batch, merged: merged)
+        }
+        return adopted.merged(from)
+    }
+
+    private static let mergesPerRequest = 20
+
+    private struct MergesQuestion: Encodable {
+        let into: String
+        let from: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case into = "person_id"
+            case from
+        }
+    }
+
+    private struct MergesAnswer: Decodable {
+        let mergedFrom: Set<String>
+
+        enum CodingKeys: String, CodingKey { case mergedFrom = "merged_from" }
+    }
+
+    private func askMerged(into: String, from: [String]) async -> Set<String>? {
+        var request = request("POST", "/v1/people/me/merges", sdk: AppGrowStackSDK.name, version: AppGrowStackSDK.version)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(MergesQuestion(into: into, from: from))
+        request.timeoutInterval = 10
+        guard let (data, response) = try? await send(request) else { return nil }
+        return switch AppGrowStackAnswer(status: response.statusCode) {
+        case .accepted: (try? JSONDecoder().decode(MergesAnswer.self, from: data))?.mergedFrom
+        case .rejected: []
+        case .retryLater: nil
+        }
     }
 
     package func onPersonChange(_ listener: @escaping @Sendable () -> Void) {
@@ -202,15 +248,18 @@ public protocol AppGrowStackStorage: Sendable {
 public struct AppGrowStackIdentity: Sendable, Hashable, Codable {
     public var personID: String
     public var merged: Bool
+    public var mergedFrom: String?
 
-    public init(personID: String, merged: Bool) {
+    public init(personID: String, merged: Bool, mergedFrom: String? = nil) {
         self.personID = personID
         self.merged = merged
+        self.mergedFrom = mergedFrom
     }
 
     enum CodingKeys: String, CodingKey {
         case personID = "person_id"
         case merged
+        case mergedFrom = "merged_from"
     }
 
     static func validPersonID(_ raw: String) -> String? {
@@ -219,21 +268,59 @@ public struct AppGrowStackIdentity: Sendable, Hashable, Codable {
 }
 
 final class AppGrowStackAdoptedPerson: Sendable {
+    static let signedOut = "none"
+
     private struct State {
-        var person: String?
+        var header: String?
+        var mergedInto: [String: String] = [:]
+        var asked: Set<String> = []
+        var identities = 0
         var listeners: [@Sendable () -> Void] = []
+    }
+
+    struct MergesToAsk {
+        let into: String
+        let from: Set<String>
+        let identity: Int
     }
 
     private let state: OSAllocatedUnfairLock<State>
 
-    init(_ person: String?) { state = OSAllocatedUnfairLock(initialState: State(person: person)) }
+    init(_ stored: String?) {
+        let header = stored == Self.signedOut ? stored : stored.flatMap(AppGrowStackIdentity.validPersonID)
+        state = OSAllocatedUnfairLock(initialState: State(header: header))
+    }
 
-    var value: String? { state.withLock { $0.person } }
+    var header: String? { state.withLock { $0.header } }
 
-    func become(_ person: String?) {
+    var value: String? { header.flatMap { $0 == Self.signedOut ? nil : $0 } }
+
+    func merged(_ from: Set<String>) -> Set<String> {
+        state.withLock { state in from.filter { state.mergedInto[$0] != nil && state.mergedInto[$0] == state.header } }
+    }
+
+    func mergesToAsk(_ from: Set<String>) -> MergesToAsk? {
+        guard let into = value else { return nil }
+        let known = merged(from).union([into])
+        return state.withLock { MergesToAsk(into: into, from: from.subtracting(known).subtracting($0.asked), identity: $0.identities) }
+    }
+
+    func settle(_ asking: MergesToAsk, from: [String], merged: Set<String>) {
+        state.withLock { state in
+            guard state.identities == asking.identity, state.header == asking.into else { return }
+            state.asked.formUnion(from)
+            for person in from where merged.contains(person) { state.mergedInto[person] = asking.into }
+        }
+    }
+
+    func become(_ header: String, mergedFrom: String? = nil) {
         let told = state.withLock { state in
-            guard state.person != person else { return [@Sendable () -> Void]() }
-            state.person = person
+            state.identities += 1
+            state.asked = []
+            state.mergedInto[header] = nil
+            if let mergedFrom, mergedFrom != header { state.mergedInto[mergedFrom] = header }
+            guard state.header != header else { return [@Sendable () -> Void]() }
+            state.header = header
             return state.listeners
         }
         told.forEach { $0() }

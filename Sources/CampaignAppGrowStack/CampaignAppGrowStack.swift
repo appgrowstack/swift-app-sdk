@@ -45,6 +45,11 @@ extension AppGrowStack {
     public func campaignSource(fallback: (any CampaignSetFetching)? = nil) -> AppGrowStackCampaignSetFetcher {
         AppGrowStackCampaignSetFetcher(stack: self, fallback: fallback)
     }
+
+    public func bundledCampaignSource(_ read: @escaping @Sendable () -> Data? = AppGrowStack.bundledCampaigns(),
+                                      store: any RemoteScreenBundleStore = FileRemoteScreenBundleStore()) -> BundledCampaigns {
+        BundledCampaigns(signingKeys: signingKeys, screens: screenBundles(store: store), read: read)
+    }
 }
 
 extension CampaignParams {

@@ -14,6 +14,8 @@ import PurchasesTesting
 import RulesCore
 import Testing
 
+private let scriptHash = String(repeating: "A", count: 43) + "="
+
 final class FakeHTTP: AppGrowStackHTTP, @unchecked Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         throw URLError(.notConnectedToInternet)
@@ -68,7 +70,7 @@ private func paywallSet() -> Data {
     let set: [String: Any] = [
         "schema_version": 1, "project": "gamification-app", "version": 1, "published_at": 1_765_000_000_000, "policy": [:], "targets": [:],
         "campaigns": [], "screen_campaigns": [campaign],
-        "screens": ["paywall_main": ["sha256": sha, "kind": "paywall", "fallback": "skip"]],
+        "screens": ["paywall_main": ["sha256": sha, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip"]],
         "offerings": ["default": ["packages": [["id": "$rc_annual", "plan": "annual", "ios": "app_premium_annual"]]]],
         "entitlement": "premium", "placements": [:],
         "offers": [["id": "annual_first_year", "offering": "annual_offer", "window_minutes": 15]],

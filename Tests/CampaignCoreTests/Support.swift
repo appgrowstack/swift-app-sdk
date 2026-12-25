@@ -214,3 +214,5 @@ final class Harness {
 
     func count(_ name: String) -> Int { recorder.events(named: name).count }
 }
+
+let scriptHash = String(repeating: "A", count: 43) + "="

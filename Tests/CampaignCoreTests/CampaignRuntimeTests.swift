@@ -16,8 +16,8 @@ nonisolated(unsafe) private let runtimeSet = Fixture.set([], extra: [
         "screen": "card_a", "layer": "card_home", "holdout": NSNull(), "review": ["review_by": "2026-12-26"],
     ]],
     "screens": [
-        "paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]],
-        "card_a": ["sha256": sha, "kind": "card", "fallback": "skip", "facts": ["habit_count"],
+        "paywall_a": ["sha256": shaA, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]],
+        "card_a": ["sha256": sha, "script_sha256": scriptHash, "kind": "card", "fallback": "skip", "facts": ["habit_count"],
                    "surface": ["task": "week_review", "send": ["habit_count"]]],
     ],
     "pricing": ["tiers": [["id": "t4800", "offering": "tier_4800"], ["id": "t6000", "offering": "no_trial", "default": true]]],
@@ -208,7 +208,7 @@ struct CampaignRuntimeTests {
                 "id": "busy", "type": "screen", "status": "active", "placements": ["locked_feature"], "screen": "paywall_a", "layer": "busy",
                 "holdout": NSNull(), "audience": ["all": [["fact": "habit_count", "gte": 7]]], "review": ["review_by": "2026-12-26"],
             ]],
-            "screens": ["paywall_a": ["sha256": shaA, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]]],
+            "screens": ["paywall_a": ["sha256": shaA, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip", "facts": ["habit_count"]]],
         ]))
         let runtime = CampaignRuntime(engine: harness.engine, screens: screens, pricing: calls.pricing)
         let answers = AsyncStream.makeStream(of: Int.self)
@@ -458,7 +458,7 @@ struct CampaignRuntimeTests {
     @Test func aCampaignWithItsOwnOfferingSellsThatOfferingInsteadOfThePersonsTier() throws {
         let json = """
         {"schema_version":1,"project":"p","version":3,"campaigns":[],"targets":{},
-         "screens":{"paywall_a":{"sha256":"\(sha)","kind":"paywall","bytes":1000,"close":"end"}},
+         "screens":{"paywall_a":{"sha256":"\(sha)","script_sha256":"\(scriptHash)","kind":"paywall","bytes":1000,"close":"end"}},
          "pricing":{"version":1,"tiers":[{"id":"t4800","offering":"tier_4800"},{"id":"t6000","offering":"no_trial","default":true}]}}
         """
         guard case .loaded(let set, _) = CampaignSetLoader.load(Data(json.utf8), registry: CampaignRegistry(placements: [], actions: [:], facts: [:], assets: []))

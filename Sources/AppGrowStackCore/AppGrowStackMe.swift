@@ -154,8 +154,7 @@ public final class MemoryAppGrowStackMeStore: AppGrowStackMeStore, @unchecked Se
 struct AppGrowStackMeReading: Sendable {
     let accepted: Bool
     let parts: AppGrowStackMeParts
-
-    static let failed = AppGrowStackMeReading(accepted: false, parts: [])
+    let person: String?
 }
 
 final class AppGrowStackMeState: @unchecked Sendable {
@@ -258,7 +257,10 @@ public struct AppGrowStackMe: Sendable {
     @discardableResult
     public func refresh(force: Bool = false) async -> AppGrowStackMeParts {
         if !force, saved.isFresh(at: stack.clock.now()) { return [] }
-        return await stack.meState.shared { [stack] in await stack.readMe(ownerClaim: nil) }.value.parts
+        while true {
+            let reading = await stack.meState.shared { [stack] in await stack.readMe(ownerClaim: nil) }.value
+            if reading.person == stack.personHeader { return reading.parts }
+        }
     }
 
     public func put(entitlement: JSONValue) {
@@ -295,10 +297,15 @@ extension AppGrowStack {
             request.setValue(country, forHTTPHeaderField: "AppGrowStack-Storefront")
         }
         if let ownerClaim { request.setValue(ownerClaim, forHTTPHeaderField: "AppGrowStack-Owner-Claim") }
+        let person = personHeader
+        request.setValue(person, forHTTPHeaderField: Self.personHeaderName)
         let sentAt = clock.now()
-        guard let (data, response) = try? await send(request), AppGrowStackAnswer(status: response.statusCode) == .accepted else { return .failed }
-        guard let answer = AppGrowStackMeAnswer(json: data) else { return AppGrowStackMeReading(accepted: true, parts: []) }
+        guard let (data, response) = try? await send(request), AppGrowStackAnswer(status: response.statusCode) == .accepted else {
+            return AppGrowStackMeReading(accepted: false, parts: [], person: person)
+        }
+        guard var answer = AppGrowStackMeAnswer(json: data) else { return AppGrowStackMeReading(accepted: true, parts: [], person: person) }
+        if person != personHeader { answer.entitlement = nil }
         meState.settle(answer, at: sentAt)
-        return AppGrowStackMeReading(accepted: true, parts: answer.parts)
+        return AppGrowStackMeReading(accepted: true, parts: answer.parts, person: person)
     }
 }

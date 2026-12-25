@@ -97,6 +97,7 @@ public struct RemoteScreenFixturePurchasing: StorePurchasing {
     public func restore() async -> RestoreOutcome { .nothingToRestore }
     public func currentTransactions() async -> [StoreTransaction] { [] }
     public func transactionUpdates() -> AsyncStream<StoreTransaction> { AsyncStream { $0.finish() } }
+    public func finish(_ transaction: StoreTransaction) async {}
     public func storeEntitlement() async -> StoreEntitlement? { nil }
 }
 
@@ -124,6 +125,8 @@ extension RemoteScreenProduct {
         }
         return PurchasePackage(id: packageID, offering: offering, productID: productID, plan: plan, price: price, priceAmountMicros: priceAmountMicros,
                                currencyCode: currencyCode, passLength: length, introOffer: intro, introEligible: hasIntroOffer,
-                               commitment: commitment.map { PurchaseCommitment(installments: $0.installments, totalPrice: $0.totalPrice) })
+                               commitment: commitment.map {
+                                   PurchaseCommitment(packageID: $0.packageID, price: $0.price, installments: $0.installments, totalPrice: $0.totalPrice)
+                               })
     }
 }

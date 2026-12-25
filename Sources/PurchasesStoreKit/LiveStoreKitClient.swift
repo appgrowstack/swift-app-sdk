@@ -6,6 +6,7 @@ import StoreKit
 final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
     private let lock = NSLock()
     private var products: [String: Product] = [:]
+    private var unfinished: [String: Transaction] = [:]
 
     func products(_ ids: Set<String>) async throws(PurchaseFailure) -> [StoreKitProduct] {
         let fetched: [Product]
@@ -29,6 +30,7 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
                                          signature: promotional.signature.signature, timestamp: promotional.signature.timestamp))
         }
         if let winBack = options.winBackOfferID { set.insert(try Self.winBackOption(product, offerID: winBack)) }
+        if options.paysMonthly { set.insert(try Self.monthlyOption(product)) }
         #if os(visionOS)
         throw .storeUnavailable
         #else
@@ -41,8 +43,7 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         }
         switch result {
         case .success(let verification):
-            if case .verified(let transaction) = verification { await transaction.finish() }
-            return .success(Self.verified(verification))
+            return .success(await keep(verification))
         case .userCancelled:
             return .userCancelled
         case .pending:
@@ -63,17 +64,37 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
 
     func currentEntitlements() async -> [StoreKitVerified] {
         var out: [StoreKitVerified] = []
-        for await verification in Transaction.currentEntitlements { out.append(Self.verified(verification)) }
+        var seen: Set<UInt64> = []
+        for await verification in Transaction.currentEntitlements {
+            seen.insert(verification.unsafePayloadValue.id)
+            out.append(await Self.verified(verification))
+        }
+        for await verification in Transaction.all {
+            let transaction = verification.unsafePayloadValue
+            guard transaction.productType == .nonRenewable, transaction.revocationDate == nil, !seen.contains(transaction.id) else { continue }
+            out.append(await Self.verified(verification))
+        }
         return out
+    }
+
+    func accountID() async -> String? {
+        guard case .verified(let transaction)? = try? await AppTransaction.shared else { return nil }
+        return transaction.appTransactionID
+    }
+
+    func finish(_ transaction: StoreTransaction) async {
+        await lock.withLock { unfinished.removeValue(forKey: transaction.signed) }?.finish()
+    }
+
+    private func keep(_ verification: VerificationResult<Transaction>) async -> StoreKitVerified {
+        if case .verified(let transaction) = verification { lock.withLock { unfinished[verification.jwsRepresentation] = transaction } }
+        return await Self.verified(verification)
     }
 
     func updates() -> AsyncStream<StoreKitVerified> {
         AsyncStream { continuation in
             let task = Task.detached {
-                for await verification in Transaction.updates {
-                    if case .verified(let transaction) = verification { await transaction.finish() }
-                    continuation.yield(Self.verified(verification))
-                }
+                for await verification in Transaction.updates { continuation.yield(await self.keep(verification)) }
                 continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -95,18 +116,53 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         throw .notAllowed
     }
 
-    static func verified(_ verification: VerificationResult<Transaction>) -> StoreKitVerified {
+    private static func monthlyOption(_ product: Product) throws(PurchaseFailure) -> Product.PurchaseOption {
+        if #available(iOS 26.4, macOS 26.4, tvOS 26.4, watchOS 26.4, visionOS 26.4, *),
+           product.subscription?.pricingTerms.contains(where: { $0.billingPlanType == .monthly }) == true {
+            return .billingPlanType(.monthly)
+        }
+        throw .notAllowed
+    }
+
+    private static func monthlyPlan(_ product: Product) -> StoreKitMonthlyPlan? {
+        guard #available(iOS 26.4, macOS 26.4, tvOS 26.4, watchOS 26.4, visionOS 26.4, *),
+              let terms = product.subscription?.pricingTerms.first(where: { $0.billingPlanType == .monthly }) else { return nil }
+        return StoreKitMonthlyPlan(displayPrice: terms.billingDisplayPrice, price: terms.billingPrice, billing: period(terms.billingPeriod),
+                                   commitment: period(terms.commitmentInfo.period), totalPrice: terms.commitmentInfo.displayPrice)
+    }
+
+    private static func period(_ period: Product.SubscriptionPeriod) -> PurchasePeriod {
+        PurchasePeriod(unit: StoreKitFailures.unit(period.unit), value: period.value)
+    }
+
+    static func verified(_ verification: VerificationResult<Transaction>) async -> StoreKitVerified {
         switch verification {
-        case .verified(let transaction): .verified(storeTransaction(transaction, signed: verification.jwsRepresentation))
-        case .unverified(let transaction, _): .unverified(storeTransaction(transaction, signed: verification.jwsRepresentation))
+        case .verified(let transaction):
+            .verified(storeTransaction(transaction, graceUntil: await graceUntil(transaction), signed: verification.jwsRepresentation))
+        case .unverified(let transaction, _):
+            .unverified(storeTransaction(transaction, graceUntil: nil, signed: verification.jwsRepresentation))
         }
     }
 
-    static func storeTransaction(_ transaction: Transaction, signed: String) -> StoreTransaction {
+    private static func graceUntil(_ transaction: Transaction) async -> Date? {
+        guard let end = transaction.expirationDate, end <= Date(), transaction.revocationDate == nil,
+              case .verified(let renewal)? = await transaction.subscriptionStatus?.renewalInfo else { return nil }
+        return renewal.gracePeriodExpirationDate
+    }
+
+    static func storeTransaction(_ transaction: Transaction, graceUntil: Date?, signed: String) -> StoreTransaction {
         StoreTransaction(
             store: .appStore, productID: transaction.productID, originalID: String(transaction.originalID), purchasedAt: transaction.purchaseDate,
-            expiresAt: transaction.expirationDate, revokedAt: transaction.revocationDate, environment: environment(transaction.environment),
-            signed: signed)
+            expiresAt: transaction.expirationDate, graceUntil: graceUntil, revokedAt: transaction.revocationDate,
+            environment: environment(transaction.environment), signed: signed, reason: reason(transaction.reason))
+    }
+
+    static func reason(_ reason: Transaction.Reason) -> StoreTransactionReason? {
+        switch reason {
+        case .purchase: .purchase
+        case .renewal: .renewal
+        default: nil
+        }
     }
 
     static func environment(_ environment: AppStore.Environment) -> StoreEnvironment {
@@ -134,7 +190,8 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         }
         let eligible = if intro != nil, let subscription { await subscription.isEligibleForIntroOffer } else { false }
         return StoreKitProduct(id: product.id, kind: kind, displayPrice: product.displayPrice, price: product.price,
-                               currencyCode: product.priceFormatStyle.currencyCode, period: period, introOffer: intro, introEligible: eligible)
+                               currencyCode: product.priceFormatStyle.currencyCode, period: period, introOffer: intro, introEligible: eligible,
+                               monthlyPlan: monthlyPlan(product))
     }
 }
 

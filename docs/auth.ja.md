@@ -167,11 +167,11 @@ if await confirmReplace(pending.user) {
 
 ### appgrowstackの人
 
-アプリのサーバーがapp-authの `onSessionIssued` をappgrowstackにつなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdoutがインストールでなく人に付いていく。
+アプリのサーバーがapp-authの `onSessionIssued` をappgrowstackにつなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged, merged_from }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdoutがインストールでなく人に付いていく。
 
 ```swift
 if let person = session.person {
-    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged))
+    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged, mergedFrom: person.mergedFrom))
 }
 ```
 

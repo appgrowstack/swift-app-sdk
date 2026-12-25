@@ -168,11 +168,11 @@ if await confirmReplace(pending.user) {
 
 ### The appgrowstack person
 
-When the app's server wires app-auth's `onSessionIssued` to appgrowstack, each session it issues carries the person (`appgrowstack` on the wire, `{ person_id, merged }`) as `session.person`. Hand it to the connector so campaigns, experiments and holdouts follow the person rather than the install:
+When the app's server wires app-auth's `onSessionIssued` to appgrowstack, each session it issues carries the person (`appgrowstack` on the wire, `{ person_id, merged, merged_from }`) as `session.person`. Hand it to the connector so campaigns, experiments and holdouts follow the person rather than the install:
 
 ```swift
 if let person = session.person {
-    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged))
+    stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged, mergedFrom: person.mergedFrom))
 }
 ```
 

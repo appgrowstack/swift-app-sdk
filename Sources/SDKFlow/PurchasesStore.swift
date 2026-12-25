@@ -28,8 +28,8 @@ final class PurchasesStore: Store {
                 "expires_at": ms(answer.expiresAt),
                 "checked_at": ms(answer.checkedAt)
             ]),
-            "cached_at": ms(saved.cache?.readAt),
-            "unsent": .int(saved.unsent.count),
+            "cached_at": ms(saved.record.cache?.readAt),
+            "unsent": .int(saved.record.unsent.count),
             "last_outcome": lastOutcome
         ])
     }

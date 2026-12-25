@@ -7,9 +7,9 @@ import Testing
 private let modalSHA = String(repeating: "b", count: 64)
 
 nonisolated(unsafe) private let triggerScreens: [String: Any] = [
-    "streak_modal_v1": ["sha256": modalSHA, "kind": "modal"],
-    "offer_modal_v1": ["sha256": modalSHA, "kind": "modal"],
-    "welcome_back_banner_v1": ["sha256": modalSHA, "kind": "banner", "presentation": "overlay", "dismiss": ["after_seconds": 4]],
+    "streak_modal_v1": ["sha256": modalSHA, "script_sha256": scriptHash, "kind": "modal"],
+    "offer_modal_v1": ["sha256": modalSHA, "script_sha256": scriptHash, "kind": "modal"],
+    "welcome_back_banner_v1": ["sha256": modalSHA, "script_sha256": scriptHash, "kind": "banner", "presentation": "overlay", "dismiss": ["after_seconds": 4]],
 ]
 
 private func eventScreen(_ trigger: [String: Any], id: String = "streak-after-achieved") -> [String: Any] {

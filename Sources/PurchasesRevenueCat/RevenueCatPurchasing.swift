@@ -54,6 +54,7 @@ package protocol RevenueCatClient: Sendable {
 package protocol StoreTransactionReading: Sendable {
     func currentTransactions() async -> [StoreTransaction]
     func transactionUpdates() -> AsyncStream<StoreTransaction>
+    func finish(_ transaction: StoreTransaction) async
 }
 
 public final class RevenueCatPurchasing: StorePurchasing, @unchecked Sendable {
@@ -134,6 +135,10 @@ public final class RevenueCatPurchasing: StorePurchasing, @unchecked Sendable {
         transactions.transactionUpdates()
     }
 
+    public func finish(_ transaction: StoreTransaction) async {
+        await transactions.finish(transaction)
+    }
+
     public func storeEntitlement() async -> StoreEntitlement? {
         guard let info = active(await client.entitlements()) else { return nil }
         return StoreEntitlement(productID: info.productID, expiresAt: info.expiresAt)
@@ -157,7 +162,8 @@ extension Purchasing {
     #if canImport(StoreKit)
     public static func revenueCat(apiKey: String, appUserID: String? = nil) -> Purchasing {
         Purchasing { context in
-            RevenueCatPurchasing(apiKey: apiKey, appUserID: appUserID ?? context.installID, catalog: context.catalog, now: context.now)
+            context.catalog().assertPassesEnd(readsPassLengths: false)
+            return RevenueCatPurchasing(apiKey: apiKey, appUserID: appUserID ?? context.installID, catalog: context.catalog, now: context.now)
         }
     }
     #endif

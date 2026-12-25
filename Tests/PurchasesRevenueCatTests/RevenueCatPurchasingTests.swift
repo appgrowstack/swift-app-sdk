@@ -69,6 +69,8 @@ private final class FakeTransactions: StoreTransactionReading, @unchecked Sendab
     func currentTransactions() async -> [PurchasesCore.StoreTransaction] { transactions }
 
     func transactionUpdates() -> AsyncStream<PurchasesCore.StoreTransaction> { AsyncStream { $0.finish() } }
+
+    func finish(_ transaction: PurchasesCore.StoreTransaction) async {}
 }
 
 private func client() -> FakeClient {

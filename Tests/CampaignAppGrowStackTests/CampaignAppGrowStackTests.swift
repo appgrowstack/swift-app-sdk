@@ -2,6 +2,7 @@ import AppEnvironment
 import AppGrowStackCore
 import CampaignAppGrowStack
 import CampaignCore
+import CampaignTesting
 import Foundation
 import RulesCore
 import Testing
@@ -75,6 +76,33 @@ struct CampaignAppGrowStackTests {
     @Test func otherStatusesThrow() async {
         let source = stack(FakeHTTP([.success((503, "", [:]))])).campaignSource()
         await #expect(throws: CampaignSetFetchFailure(status: 503)) { try await source.fetch(etag: "\"v4\"") }
+    }
+
+    @Test func theBundledFileIsTheSetAndItsScreensUntilTheFirstFetch() async throws {
+        let page = Data("<html>p</html>".utf8)
+        let sha = RemoteScreenBundles.sha256(page)
+        let file = Data(#"{"set":{"campaigns":[],"version":1},"bundles":{"\#(sha)":"<html>p</html>"}}"#.utf8)
+        let store = MemoryRemoteScreenBundleStore()
+        let stack = AppGrowStack(publicKey: "pk_KUdMabcdefghijklmnopqrst", signingKeys: [], server: .staging, installID: "a1", assignment: { nil }, storefront: { nil },
+                                 app: AppGrowStackApp(version: "3.3.0", build: "330", environment: AppEnvironment(reason: .appStore), lang: "ja"),
+                                 storage: MemoryAppGrowStackStorage(), deviceStore: MemoryAppGrowStackDeviceStore(deviceID: "abc"),
+                                 http: FakeHTTP([.failure(Offline())]))
+        let source = stack.campaignSource(fallback: stack.bundledCampaignSource({ file }, store: store))
+        guard case .bundled(let set, let etag) = try await source.fetch(etag: nil) else { return #expect(Bool(false)) }
+        #expect(JSONValue.parse(set) == JSONValue.parse(Data(#"{"campaigns":[],"version":1}"#.utf8)))
+        #expect(etag != nil)
+        #expect(store.stored == [sha: page])
+    }
+
+    @Test func theBundledFileIsFoundInAFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "bundled-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appending(path: "Growth", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: folder.appending(path: "appgrowstack-campaigns.json"))
+        let bundle = try #require(Bundle(url: root))
+        #expect(AppGrowStack.bundledCampaigns(bundle, subdirectory: "Growth")() == Data("{}".utf8))
+        #expect(AppGrowStack.bundledCampaigns(bundle)() == nil)
     }
 
     @Test func theBundledSetIsUsedOnlyUntilTheFirstFetch() async throws {

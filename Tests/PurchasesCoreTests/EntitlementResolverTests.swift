@@ -150,7 +150,7 @@ struct EntitlementResolverTests {
         #expect(harness.server.sent.last?.map(\.originalID) == ["t1", "t2"])
     }
 
-    @Test func unsentTransactionsWaitAndTheOldestAreDroppedPastFifty() async {
+    @Test func everyUnsentTransactionWaitsUntilItIsSent() async {
         let server = FakeEntitlementServer(answer: nil)
         let harness = Harness(server: server)
         for index in 0..<55 {
@@ -158,12 +158,12 @@ struct EntitlementResolverTests {
             _ = await harness.resolver.purchase(PurchasePackage(id: "$rc_monthly", offering: "default", productID: "app_premium_monthly",
                                                                 plan: .monthly, price: "¥500"))
         }
-        #expect(harness.store.unsent.count == 50)
-        #expect(harness.store.unsent.first?.originalID == "p5")
+        #expect(harness.store.record.unsent.count == 55)
+        #expect(harness.store.record.unsent.first?.originalID == "p0")
         server.answer = premium
         await harness.resolver.foreground()
-        #expect(harness.store.unsent.isEmpty)
-        #expect(server.sent.map(\.count) == [50])
+        #expect(harness.store.record.unsent.isEmpty)
+        #expect(server.sent.map(\.count) == [55])
     }
 
     @Test func aPurchaseIsSentAndTheAnswerFromTheServerIsUsed() async {
@@ -179,7 +179,7 @@ struct EntitlementResolverTests {
 
     @Test func aRestoreIsRecorded() async {
         let purchasing = FakePurchasing(restoreOutcome: .failed(.store(code: "Cancelled Here")))
-        let harness = Harness(purchasing: purchasing)
+        let harness = Harness(purchasing: purchasing, server: FakeEntitlementServer(answer: premium))
         _ = await harness.resolver.restore()
         purchasing.restoreOutcome = .restored([transaction("r1")])
         _ = await harness.resolver.restore()
@@ -237,12 +237,11 @@ struct EntitlementResolverTests {
     }
 
     @Test func theStrongestStoreTransactionWins() {
-        let products: Set<String> = ["app_premium_annual", "app_premium_monthly"]
         let lifetime = transaction("l", product: "app_premium_annual", expires: nil)
         let expired = transaction("e", expires: start.addingTimeInterval(-1))
         let other = transaction("o", product: "other", expires: nil)
-        #expect(StoreEntitlement.strongest([transaction("m"), lifetime], products: products, now: start)?.expiresAt == nil)
-        #expect(StoreEntitlement.strongest([expired, other], products: products, now: start) == nil)
+        #expect(StoreEntitlement.strongest([transaction("m"), lifetime], catalog: catalog, now: start)?.expiresAt == nil)
+        #expect(StoreEntitlement.strongest([expired, other], catalog: catalog, now: start) == nil)
     }
 }
 

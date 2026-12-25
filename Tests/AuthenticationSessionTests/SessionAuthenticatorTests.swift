@@ -632,6 +632,20 @@ struct AuthSessionTests {
         #expect(decoded == session)
     }
 
+    @Test("reads the person that was merged into this one")
+    func readsMergedPerson() throws {
+        func person(_ mergedFrom: String) throws -> AuthSession.Person? {
+            let json = #"""
+            {"user":{"id":"u1","linkedProviders":[],"createdAt":1763251200000},
+             "accessToken":"a","accessTokenExpiresAt":1763337600000,"refreshToken":"d.s",
+             "appgrowstack":{"person_id":"uid:u1","merged":true,"merged_from":\#(mergedFrom)}}
+            """#
+            return try JSONDecoder().decode(AuthSession.self, from: Data(json.utf8)).person
+        }
+        #expect(try person(#""uid:u0""#) == AuthSession.Person(personID: "uid:u1", merged: true, mergedFrom: "uid:u0"))
+        #expect(try person("null") == AuthSession.Person(personID: "uid:u1", merged: true))
+    }
+
     @Test("survives a round trip through the store's encoding")
     func roundTrips() throws {
         let session = AuthSession(

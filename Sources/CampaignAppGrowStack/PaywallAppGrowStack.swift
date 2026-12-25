@@ -85,8 +85,8 @@ extension AppGrowStack {
         OfferWindows(server: AppGrowStackOfferWindowServer(stack: self), store: store, now: clock.read)
     }
 
-    public static func bundledCampaigns(_ bundle: Bundle = .main) -> @Sendable () -> Data? {
-        let url = bundle.url(forResource: bundledCampaignsResource, withExtension: "json")
+    public static func bundledCampaigns(_ bundle: Bundle = .main, subdirectory: String? = nil) -> @Sendable () -> Data? {
+        let url = bundle.url(forResource: bundledCampaignsResource, withExtension: "json", subdirectory: subdirectory)
         return { url.flatMap { try? Data(contentsOf: $0) } }
     }
 

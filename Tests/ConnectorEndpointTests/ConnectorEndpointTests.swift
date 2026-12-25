@@ -131,8 +131,12 @@ private let calls: [ConnectorCall] = [
     ConnectorCall("createOfferSignature") { stack, _ in
         _ = try? await AppGrowStackOfferSigner(stack: stack).signature(productID: "p", offerID: "o", appAccountToken: nil)
     },
-    ConnectorCall("postEntitlementTransactions") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.appStore)]) },
-    ConnectorCall("recordGooglePurchases") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.playStore)]) },
+    ConnectorCall("postEntitlementTransactions") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.appStore)], person: stack.adoptedPerson, taken: []) },
+    ConnectorCall("recordGooglePurchases") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.playStore)], person: stack.adoptedPerson, taken: []) },
+    ConnectorCall("findMergedPeople") { stack, _ in
+        stack.adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
+        _ = await AppGrowStackEntitlementServer(stack: stack).mergedPeople(from: ["uid:b"])
+    },
     ConnectorCall("getMe", "entitlement") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).read() },
     ConnectorCall("startOfferWindow") { stack, _ in _ = await AppGrowStackOfferWindowServer(stack: stack).start("year_one", startedAt: start) },
     ConnectorCall("getMe", "offer windows") { stack, _ in _ = await AppGrowStackOfferWindowServer(stack: stack).list() },

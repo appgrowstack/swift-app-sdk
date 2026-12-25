@@ -524,8 +524,8 @@ public final class RemoteScreenRun {
         let answer: RemoteScreenStoreAnswer
         switch call {
         case .purchase(_, let packageID):
-            let product = machine.setup.products.first { $0.packageID == packageID }
-            guard let purchases, let product, let package = packages.first(where: { $0.id == packageID }) else {
+            let product = machine.setup.products.first { $0.sells(packageID) }
+            guard let purchases, let product, let package = packages.package(packageID) else {
                 answer = .purchase(.failed)
                 break
             }

@@ -23,6 +23,22 @@ public struct PurchasesEvent: Sendable, Hashable {
         return PurchasesEvent(name: "entitlement_changed", props: props)
     }
 
+    public static func purchaseRejected(_ rejected: RejectedTransaction) -> PurchasesEvent {
+        PurchasesEvent(name: "purchase_rejected", props: [
+            "store": .string(rejected.transaction.store.rawValue), "product_id": .string(productToken(rejected.transaction.productID)), "reason": .string(token(rejected.reason)),
+        ])
+    }
+
+    static func productToken(_ id: String) -> String {
+        let kept = String(id.unicodeScalars.map { scalar in
+            switch scalar {
+            case "A"..."Z", "a"..."z", "0"..."9", ".", "_", ":", "-": Character(scalar)
+            default: Character("-")
+            }
+        }.prefix(64))
+        return kept.isEmpty ? "unknown" : kept
+    }
+
     static func token(_ text: String) -> String {
         let kept = String(text.lowercased().map { ("a"..."z").contains($0) || ("0"..."9").contains($0) ? $0 : "_" }.prefix(40))
         return kept.isEmpty ? "unknown" : kept

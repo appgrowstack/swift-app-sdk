@@ -138,6 +138,10 @@ struct DebugSimulatedPurchasing: StorePurchasing {
         base.transactionUpdates()
     }
 
+    func finish(_ transaction: StoreTransaction) async {
+        await base.finish(transaction)
+    }
+
     func storeEntitlement() async -> StoreEntitlement? {
         await base.storeEntitlement()
     }

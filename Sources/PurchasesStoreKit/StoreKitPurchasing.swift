@@ -1,6 +1,33 @@
 import Foundation
 import PurchasesCore
 
+package struct StoreKitMonthlyPlan: Sendable, Hashable {
+    package let displayPrice: String
+    package let price: Decimal
+    package let installments: Int
+    package let totalPrice: String
+
+    package init(displayPrice: String, price: Decimal, installments: Int, totalPrice: String) {
+        self.displayPrice = displayPrice
+        self.price = price
+        self.installments = installments
+        self.totalPrice = totalPrice
+    }
+
+    package init?(displayPrice: String, price: Decimal, billing: PurchasePeriod, commitment: PurchasePeriod, totalPrice: String) {
+        guard let billed = Self.months(billing), let committed = Self.months(commitment), billed == 1, committed == 12 else { return nil }
+        self.init(displayPrice: displayPrice, price: price, installments: committed, totalPrice: totalPrice)
+    }
+
+    static func months(_ period: PurchasePeriod) -> Int? {
+        switch period.unit {
+        case .month: period.value
+        case .year: period.value * 12
+        case .day, .week: nil
+        }
+    }
+}
+
 package struct StoreKitProduct: Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         case autoRenewable, nonRenewable, nonConsumable, consumable
@@ -14,9 +41,10 @@ package struct StoreKitProduct: Sendable, Hashable {
     package let period: PurchasePeriod?
     package let introOffer: PurchaseIntroOffer?
     package let introEligible: Bool
+    package let monthlyPlan: StoreKitMonthlyPlan?
 
     package init(id: String, kind: Kind, displayPrice: String, price: Decimal, currencyCode: String?, period: PurchasePeriod? = nil,
-                 introOffer: PurchaseIntroOffer? = nil, introEligible: Bool = false) {
+                 introOffer: PurchaseIntroOffer? = nil, introEligible: Bool = false, monthlyPlan: StoreKitMonthlyPlan? = nil) {
         self.id = id
         self.kind = kind
         self.displayPrice = displayPrice
@@ -25,6 +53,7 @@ package struct StoreKitProduct: Sendable, Hashable {
         self.period = period
         self.introOffer = introOffer
         self.introEligible = introEligible
+        self.monthlyPlan = monthlyPlan
     }
 }
 
@@ -57,11 +86,13 @@ package struct StoreKitPurchaseOptions: Sendable, Hashable {
     package var appAccountToken: UUID?
     package var promotional: StoreKitPromotional?
     package var winBackOfferID: String?
+    package var paysMonthly: Bool
 
-    package init(appAccountToken: UUID? = nil, promotional: StoreKitPromotional? = nil, winBackOfferID: String? = nil) {
+    package init(appAccountToken: UUID? = nil, promotional: StoreKitPromotional? = nil, winBackOfferID: String? = nil, paysMonthly: Bool = false) {
         self.appAccountToken = appAccountToken
         self.promotional = promotional
         self.winBackOfferID = winBackOfferID
+        self.paysMonthly = paysMonthly
     }
 }
 
@@ -71,6 +102,8 @@ package protocol StoreKitClient: Sendable {
     func sync() async throws(PurchaseFailure)
     func currentEntitlements() async -> [StoreKitVerified]
     func updates() -> AsyncStream<StoreKitVerified>
+    func finish(_ transaction: StoreTransaction) async
+    func accountID() async -> String?
 }
 
 public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
@@ -79,6 +112,7 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
     private let appAccountToken: UUID?
     private let offerSigner: (any PurchaseOfferSigning)?
     private let now: @Sendable () -> Date
+    private let gate = PurchaseGate()
     private let lock = NSLock()
     private var loaded: [String: StoreKitProduct] = [:]
 
@@ -104,16 +138,22 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
     }
 
     public func offering(_ id: OfferingID) async throws(PurchaseFailure) -> PurchaseOffering {
-        let entries = (catalog().packages(id) ?? []).filter { $0.ios != nil }
+        let catalog = catalog()
+        let entries = (catalog.packages(id) ?? []).filter { $0.ios != nil }
         guard !entries.isEmpty else { throw .productNotFound }
         let products = try await load(Set(entries.compactMap(\.ios)))
-        let packages = entries.compactMap { entry in entry.ios.flatMap { products[$0] }.map { Self.package(entry, $0, offering: id) } }
+        let packages = Self.packages(entries, products: products, catalog: catalog, offering: id)
         guard !packages.isEmpty else { throw .productNotFound }
         return PurchaseOffering(id: id, packages: packages)
     }
 
     public func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
-        var options = StoreKitPurchaseOptions(appAccountToken: appAccountToken)
+        await gate.buy { await self.buy(package, option: option) }
+    }
+
+    private func buy(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome {
+        if package.isCommitment, option != nil { return .failed(.notAllowed) }
+        var options = StoreKitPurchaseOptions(appAccountToken: appAccountToken, paysMonthly: package.isCommitment)
         switch option {
         case .promotional(let offerID):
             guard let offerSigner else { return .failed(.notAllowed) }
@@ -140,8 +180,34 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
         } catch {
             return .failed(error)
         }
-        let restored = await client.currentEntitlements().compactMap(\.transaction).filter { catalog().owns($0.productID) }
-        return restored.isEmpty ? .nothingToRestore : .restored(restored)
+        let owned = await currentTransactions()
+        return StoreEntitlement.restores(owned, catalog: catalog(), now: now()) ? .restored(owned) : .nothingToRestore
+    }
+
+    public func finish(_ transaction: StoreTransaction) async {
+        await client.finish(transaction)
+    }
+
+    public func accountID() async -> String? {
+        await Self.answer(within: .seconds(2)) { [client] in await client.accountID() }
+    }
+
+    static func answer(within timeout: Duration, _ read: @escaping @Sendable () async -> String?) async -> String? {
+        let (answers, continuation) = AsyncStream<String?>.makeStream()
+        let reading = Task {
+            continuation.yield(await read())
+            continuation.finish()
+        }
+        let waiting = Task {
+            try? await Task.sleep(for: timeout)
+            continuation.finish()
+        }
+        defer {
+            reading.cancel()
+            waiting.cancel()
+        }
+        for await answer in answers { return answer.flatMap { $0.isEmpty ? nil : $0 } }
+        return nil
     }
 
     public func currentTransactions() async -> [StoreTransaction] {
@@ -162,7 +228,7 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
     }
 
     public func storeEntitlement() async -> StoreEntitlement? {
-        StoreEntitlement.strongest(await currentTransactions(), products: catalog().iosProducts, now: now())
+        StoreEntitlement.strongest(await currentTransactions(), catalog: catalog(), now: now())
     }
 
     private func load(_ ids: Set<String>) async throws(PurchaseFailure) -> [String: StoreKitProduct] {
@@ -174,11 +240,37 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
         return lock.withLock { loaded.filter { ids.contains($0.key) } }
     }
 
-    package static func package(_ entry: PurchaseCatalogPackage, _ product: StoreKitProduct, offering: OfferingID) -> PurchasePackage {
+    package static func packages(_ entries: [PurchaseCatalogPackage], products: [String: StoreKitProduct], catalog: PurchaseCatalog,
+                                 offering: OfferingID) -> [PurchasePackage] {
+        var committed = false
+        return entries.compactMap { entry in
+            guard let product = entry.ios.flatMap({ products[$0] }) else { return nil }
+            let isCommitment = entry.id == PurchaseCommitment.twelveMonths
+            if isCommitment, entries.contains(where: { $0.id != entry.id && $0.ios == entry.ios }) { return nil }
+            let commitment = committed || entry.plan != .annual ? nil : product.monthlyPlan.map { plan in
+                PurchaseCommitment(packageID: PurchaseCommitment.twelveMonths, price: plan.displayPrice,
+                                   priceAmountMicros: product.currencyCode == nil ? nil : PurchasePackage.micros(plan.price),
+                                   installments: plan.installments, totalPrice: plan.totalPrice)
+            }
+            if commitment != nil { committed = true }
+            if isCommitment {
+                return commitment.map { commitment in
+                    PurchasePackage(id: entry.id, offering: offering, productID: product.id, plan: entry.plan, price: commitment.price,
+                                    priceAmountMicros: commitment.priceAmountMicros, currencyCode: product.currencyCode,
+                                    period: PurchasePeriod(unit: .month, value: 1), commitment: commitment)
+                }
+            }
+            return package(entry, product, passLength: entry.passLength, commitment: commitment, offering: offering)
+        }
+    }
+
+    static func package(_ entry: PurchaseCatalogPackage, _ product: StoreKitProduct, passLength: PurchasePeriod?,
+                        commitment: PurchaseCommitment?, offering: OfferingID) -> PurchasePackage {
         PurchasePackage(
             id: entry.id, offering: offering, productID: product.id, plan: entry.plan, price: product.displayPrice,
             priceAmountMicros: product.currencyCode == nil ? nil : PurchasePackage.micros(product.price), currencyCode: product.currencyCode,
-            period: product.period, introOffer: product.introOffer, introEligible: product.introEligible)
+            period: product.period, passLength: passLength, introOffer: product.introOffer, introEligible: product.introEligible,
+            commitment: commitment)
     }
 
     package static func outcome(_ result: StoreKitPurchaseResult) -> PurchaseOutcome {
@@ -195,7 +287,8 @@ extension Purchasing {
     #if canImport(StoreKit)
     public static var storeKit: Purchasing {
         Purchasing { context in
-            StoreKitPurchasing(catalog: context.catalog, appAccountToken: context.appAccountToken, offerSigner: context.offerSigner, now: context.now)
+            context.catalog().assertPassesEnd(readsPassLengths: true)
+            return StoreKitPurchasing(catalog: context.catalog, appAccountToken: context.appAccountToken, offerSigner: context.offerSigner, now: context.now)
         }
     }
     #endif

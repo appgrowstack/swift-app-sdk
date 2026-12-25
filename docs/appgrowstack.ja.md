@@ -31,7 +31,7 @@ SDKの機能はどれも単体で動きます。コネクタはAppGrowStackの�
 | `SetupAppGrowStack` | 計測・キャンペーン・リンク・行動の記録 | `AppGrowStackSetup`: 値・行動の記録・録画・流入元の報告を1つにまとめる。`AppGrowStackEventTap`・`CampaignAnalyticsEvent`・`RemoteScreenAnalyticsEvent`・`LinkAnalyticsEvent`。`tap` は `kind` が `app` か `deferred` の `link_opened` をキャンペーンに渡す |
 | `NoticesAppGrowStack` | お知らせ | `stack.noticeSource()`: このインストールの言語・OS・アプリのバージョンに合うお知らせを取り（`GET /v1/notices`）、既読にする（`POST /v1/notices/read`） |
 | `SupportAppGrowStack` | 問い合わせ | `stack.supportTransport(uid:tokens:)`: スクリーンショット付きの問い合わせ・そのインストールの問い合わせと返事（オーナーのトークンはKeychain）・ヘルプの記事をサーバーで扱う。`stack.supportContext(isPremium:sessionID:)`: 直近の出来事と出したキャンペーンを含む情報 |
-| `CampaignAppGrowStack` | キャンペーン | `stack.campaignSource(fallback:)`: 組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う。`CampaignParams.config()`: キャンペーンの`{ "param": … }`を`RemoteConfigValues.current`から読む。`stack.campaignRuntime(campaigns:host:facts:)`: その人の値段の段階のOfferingを売る`CampaignRuntime`（EU・英国と `install_id` では既定の段階）。`stack.campaignPricing`: その値段の部分だけ。`stack.remoteScreenHost(…)`・`stack.screenBundles()`: sha256でバンドルを取る（`GET /v1/screens/bundles/:public_key/:sha256`） |
+| `CampaignAppGrowStack` | キャンペーン | `stack.campaignSource(fallback:)`: 組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う。`stack.bundledCampaignSource()`: その同梱の組を、アプリの`appgrowstack-campaigns.json`から読む。署名を確認し、中の画面を画面の保存先に入れるので、圏外の最初の起動でも同じ画面が出る。フォルダの中のファイルは`AppGrowStack.bundledCampaigns(.main, subdirectory: "…")`を渡す。`CampaignParams.config()`: キャンペーンの`{ "param": … }`を`RemoteConfigValues.current`から読む。`stack.campaignRuntime(campaigns:host:facts:)`: その人の値段の段階のOfferingを売る`CampaignRuntime`（EU・英国と `install_id` では既定の段階）。`stack.campaignPricing`: その値段の部分だけ。`stack.remoteScreenHost(…)`・`stack.screenBundles()`: sha256でバンドルを取る（`GET /v1/screens/bundles/:public_key/:sha256`） |
 | `NotificationsAppGrowStack` | 通知 | `stack.notificationOpenReporter()`: 通知が開かれたことをサーバーに伝える（`POST /v1/notify/opened`）。`report(sendID:)` を `NotificationCenterDelegate(reportOpened:)` に渡す |
 | `SessionsAppGrowStack` | 行動の記録 | `stack.sessionSink()`: 軽い記録のバッチを送る `SessionSink`（`POST /v1/sessions/batches`）。サーバーが決めた録画の要否・残すプロパティ・録画を送るためのトークン・ライブの依頼を返す。`stack.sessionReplaySink()`: 録画の塊を送る（`PUT /v1/sessions/:session_id/segments/:seq`）。`stack.sessionDiagnosticSink()`: MetricKitの診断を呼び出しのツリーごと送る。`SessionDiagnosticOutbox(sink:)` に渡す（`POST /v1/sessions/diagnostics`）。`stack.sessionLiveConnector()`: ライブのWebSocket。`AppGrowStack.sessionEventProps(sessions)`: 計測の出来事に付ける `session_id` と `screen`（`AnalyticsBatchSink(extraProps:)` に渡す）。サーバーが出来事とセッションをつなぐ |
 | `ConfigAppGrowStack` | リモートの設定 | `stack.configSource(fallback:)`・`stack.configAssignment()`: 設定の組をサーバーから取る（ETag・304）。最初の取得が通るまでは同梱した組を使う |
@@ -88,7 +88,7 @@ import CampaignAppGrowStack
 import CampaignCore
 
 let campaigns = CampaignEngine(
-    fetcher: stack.campaignSource(fallback: BundledCampaignSetFetcher(resource: "campaigns")),
+    fetcher: stack.campaignSource(fallback: stack.bundledCampaignSource()),
     context: campaignContext,
     person: stack.person,
     isInternalDevice: stack.isInternalDevice,

@@ -1,5 +1,5 @@
 export const CATALOG_VERSION = 1 as const;
-export const INCLUDES = [{ name: "common", version: 19 }] as const;
+export const INCLUDES = [{ name: "common", version: 20 }] as const;
 
 export const FirstOpenKind = ["fresh", "upgraded"] as const;
 export type FirstOpenKind = (typeof FirstOpenKind)[number];
@@ -81,6 +81,8 @@ export const PaywallOutcome = ["entitled", "purchased", "restored", "closed", "s
 export type PaywallOutcome = (typeof PaywallOutcome)[number];
 export const PurchaseRestoreResult = ["restored", "nothing", "failed"] as const;
 export type PurchaseRestoreResult = (typeof PurchaseRestoreResult)[number];
+export const PurchaseRejectedStore = ["app_store", "play_store"] as const;
+export type PurchaseRejectedStore = (typeof PurchaseRejectedStore)[number];
 export const EntitlementStatus = ["active", "grace", "billing_retry", "expired", "revoked", "none"] as const;
 export type EntitlementStatus = (typeof EntitlementStatus)[number];
 export const EntitlementSource = ["store", "grant", "override", "local"] as const;
@@ -515,6 +517,14 @@ export const EVENTS = {
       failure: { type: "token", origin: "common", optional: true, pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
     },
   },
+  purchase_rejected: {
+    kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
+    parameters: {
+      store: { type: "enum", origin: "common", values: PurchaseRejectedStore, extensible: false },
+      product_id: { type: "token", origin: "common", pattern: "[A-Za-z0-9._:-]{1,64}", maxLength: 64 },
+      reason: { type: "token", origin: "common", pattern: "[a-z0-9_]{1,40}", maxLength: 64 },
+    },
+  },
   entitlement_changed: {
     kind: "outcome", dedup: "always", origin: "common", sentBy: "sdk",
     parameters: {
@@ -638,7 +648,7 @@ export const EVENTS = {
 
 export type EventName = keyof typeof EVENTS;
 export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
-export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "config_rejected", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "sdk_misconfigured", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped", "action_result", "startup_stage"] as const satisfies readonly EventName[];
+export const COMMON_EVENT_NAMES = ["first_open", "internal_device", "session_started", "screen_viewed", "tapped", "onboarding_step", "onboarding_completed", "signed_in", "experiment_assigned", "paywall_shown", "paywall_loaded", "paywall_scrolled", "paywall_plan_selected", "paywall_purchase_tapped", "paywall_purchase_result", "paywall_backgrounded", "paywall_closed", "purchase_completed", "restore_completed", "review_requested", "notice_shown", "notice_opened", "notice_link_tapped", "experiment_exposed", "config_rejected", "campaign_eligible", "campaign_skipped", "campaign_rejected", "campaigns_stale", "campaigns_loaded", "campaign_shown", "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown", "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned", "paywall_purchase_failed", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "purchase_rejected", "entitlement_changed", "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied", "sdk_start", "sdk_misconfigured", "media_failed", "app_updated", "link_opened", "link_paste_offered", "link_paste_tapped", "action_result", "startup_stage"] as const satisfies readonly EventName[];
 export type CommonEventName = (typeof COMMON_EVENT_NAMES)[number];
 
 export interface EventProps {
@@ -687,6 +697,7 @@ export interface EventProps {
   paywall_step_shown: { campaign: string; placement: string; flow_step: string; screen: string; from_step?: string; via?: string };
   paywall_gate_resolved: { placement: string; campaign?: string; outcome: PaywallOutcome; feature_called: boolean; ms: number };
   purchase_restored: { result: PurchaseRestoreResult; count: number; failure?: string };
+  purchase_rejected: { store: PurchaseRejectedStore; product_id: string; reason: string };
   entitlement_changed: { from: boolean; to: boolean; state: EntitlementStatus; source: EntitlementSource; plan?: PurchasePlan };
   offer_window_started: { offer: string; ends_at: number; campaign: string; flow_step: string };
   debug_menu_opened: { via: DebugMenuVia };

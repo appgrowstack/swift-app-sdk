@@ -48,7 +48,7 @@ struct CampaignFetchWaitTests {
         }
         return Fixture.set([], extra: [
             "screen_campaigns": [campaign],
-            "screens": ["paywall": ["sha256": String(repeating: "a", count: 64), "kind": event == nil ? "paywall" : "modal", "fallback": "skip"]],
+            "screens": ["paywall": ["sha256": String(repeating: "a", count: 64), "script_sha256": scriptHash, "kind": event == nil ? "paywall" : "modal", "fallback": "skip"]],
         ])
     }
 

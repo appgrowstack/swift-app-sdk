@@ -1,4 +1,4 @@
-version: 19
+version: 20
 name: common
 dialect: envelope
 
@@ -1102,6 +1102,28 @@ events:
         pattern: "[a-z0-9_]{1,40}"
         optional: true
         description: 失敗の種類（result が failed の時だけ）
+
+  - name: purchase_rejected
+    kind: outcome
+    dedup: always
+    sent_by: sdk
+    description: 端末が送った購入を、サーバーが二度と受けられないと断った。端末はその購入を送る列から消す
+    parameters:
+      store:
+        type: enum
+        type_name: PurchaseRejectedStore
+        values: [app_store, play_store]
+        description: 購入したストア
+      product_id:
+        type: token
+        type_name: PurchaseRejectedProduct
+        pattern: "[A-Za-z0-9._:-]{1,64}"
+        description: 購入した商品のID
+      reason:
+        type: token
+        type_name: PurchaseRejectedReason
+        pattern: "[a-z0-9_]{1,40}"
+        description: サーバーが返した理由（malformed・bad_signature・test_store・purchase_gone。増える事がある）
 
   - name: entitlement_changed
     kind: outcome

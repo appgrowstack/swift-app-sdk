@@ -170,7 +170,7 @@ public enum SessionRules {
         "campaign_presented", "campaign_tapped", "campaign_dismissed", "campaign_action_completed", "screen_shown",
         "screen_action", "screen_closed", "screen_failed", "paywall_declined", "paywall_purchase_abandoned",
         "paywall_purchase_failed", "sdk_start", "sdk_misconfigured", "media_failed", "app_updated", "link_opened",
-        "link_paste_offered", "link_paste_tapped", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "entitlement_changed",
+        "link_paste_offered", "link_paste_tapped", "paywall_step_shown", "paywall_gate_resolved", "purchase_restored", "purchase_rejected", "entitlement_changed",
         "offer_window_started", "debug_menu_opened", "debug_override_changed", "debug_reset", "debug_scenario_applied",
         "action_result", "startup_stage"
     ]

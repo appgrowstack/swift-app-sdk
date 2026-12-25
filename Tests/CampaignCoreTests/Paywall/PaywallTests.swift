@@ -35,10 +35,10 @@ private func paywallSet(_ campaigns: [[String: Any]], placements: [String: Any] 
     Fixture.set([], extra: [
         "screen_campaigns": campaigns,
         "screens": [
-            "paywall_main": ["sha256": sha, "kind": "paywall", "fallback": "skip"],
-            "offer_envelope": ["sha256": sha, "kind": "fullscreen", "fallback": "skip"],
-            "annual_offer": ["sha256": sha, "kind": "paywall", "fallback": "skip"],
-            "offer_confirm": ["sha256": sha, "kind": "sheet", "fallback": "skip"],
+            "paywall_main": ["sha256": sha, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip"],
+            "offer_envelope": ["sha256": sha, "script_sha256": scriptHash, "kind": "fullscreen", "fallback": "skip"],
+            "annual_offer": ["sha256": sha, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip"],
+            "offer_confirm": ["sha256": sha, "script_sha256": scriptHash, "kind": "sheet", "fallback": "skip"],
         ],
         "offerings": [
             "default": ["packages": [["id": "$rc_annual", "plan": "annual", "ios": "app_annual"]]],
@@ -482,7 +482,7 @@ struct PaywallTests {
         box.presenter.refusesOpen = true
         let set = Fixture.set([], extra: [
             "screen_campaigns": [screenCampaign("hard", placements: ["onboarding_end"], screen: "composed", paywall: ["gate": "purchase"])],
-            "screens": ["composed": ["sha256": sha, "kind": "paywall", "fallback": "skip", "facts": ["count"],
+            "screens": ["composed": ["sha256": sha, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip", "facts": ["count"],
                                      "surface": ["task": "plan", "send": ["count"]]]],
             "placements": ["onboarding_end": ["fallback_gate": "purchase"]],
         ])
@@ -623,7 +623,7 @@ struct PaywallTests {
         var set = try #require(try JSONSerialization.jsonObject(with: paywallSet([hardWithFollowUp[0]], placements: [
             "onboarding_end": ["fallback_gate": "purchase"],
         ])) as? [String: Any])
-        set["screens"] = ["paywall_main": ["sha256": pageSHA, "kind": "paywall", "fallback": "skip"]]
+        set["screens"] = ["paywall_main": ["sha256": pageSHA, "script_sha256": scriptHash, "kind": "paywall", "fallback": "skip"]]
         box.bundled = try JSONSerialization.data(withJSONObject: ["set": set, "bundles": [pageSHA: "<html>p</html>", sha: "bad"]])
         let paywall = await box.paywall(nil)
         #expect(await paywall.presentationResult("onboarding_end").shown == .bundled)

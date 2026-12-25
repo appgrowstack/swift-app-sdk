@@ -237,3 +237,21 @@ struct AppGrowStackMeTests {
         #expect(http.requests.count == 2)
     }
 }
+
+struct AppGrowStackMePersonTests {
+    @Test func anAnswerForThePersonBeforeIsNotKeptAndTheNextOneIsRead() async {
+        let http = HeldHTTP()
+        let stack = meStack(http: http)
+        stack.adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
+        async let read = stack.me.refresh(force: true)
+        await http.waitForRequest()
+        stack.forgetPerson()
+        http.answer(body(state: "active"))
+        await http.waitForRequest()
+        #expect(state(stack) == nil)
+        http.answer(body(state: "expired"))
+        #expect(await read.contains(.entitlement))
+        #expect(state(stack) == "expired")
+        #expect(http.requests.map { $0.value(forHTTPHeaderField: "AppGrowStack-Person") } == ["uid:a", "none"])
+    }
+}

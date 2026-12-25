@@ -10,11 +10,12 @@ private let shaA = String(repeating: "a", count: 64)
 private let shaB = String(repeating: "b", count: 64)
 
 nonisolated(unsafe) private let screens: [String: Any] = [
-    "paywall_current_v1": ["sha256": shaA, "kind": "paywall", "min_host": ["ios": "0.1.0"], "fallback": "skip", "facts": ["habit_name"]],
-    "paywall_dark_gold_v1": ["sha256": shaB, "kind": "paywall", "fallback": "paywall_current_v1", "dismiss": ["swipe": false],
+    "paywall_current_v1": ["sha256": shaA, "script_sha256": scriptHash, "kind": "paywall", "min_host": ["ios": "0.1.0"], "fallback": "skip", "facts": ["habit_name"]],
+    "paywall_dark_gold_v1": ["sha256": shaB, "script_sha256": scriptHash, "kind": "paywall", "fallback": "paywall_current_v1", "dismiss": ["swipe": false],
                              "presentation": "sheet", "close": "end"],
-    "paywall_unknown_close": ["sha256": shaA, "kind": "paywall", "close": "middle"],
-    "broken": ["sha256": "nothex", "kind": "paywall"],
+    "paywall_unknown_close": ["sha256": shaA, "script_sha256": scriptHash, "kind": "paywall", "close": "middle"],
+    "broken": ["sha256": "nothex", "script_sha256": scriptHash, "kind": "paywall"],
+    "without_script_hash": ["sha256": shaA, "kind": "paywall"],
 ]
 
 nonisolated(unsafe) private let pricing: [String: Any] = ["tiers": [
@@ -64,7 +65,8 @@ struct CampaignScreenTests {
         #expect(set.screens["paywall_current_v1"]?.close == nil)
         #expect(set.screens["paywall_unknown_close"]?.close == nil)
         #expect(set.screens["paywall_current_v1"] == CampaignScreen(id: "paywall_current_v1", sha256: shaA, kind: "paywall",
-                                                                    minHost: "0.1.0", fallback: "skip", facts: ["habit_name"]))
+                                                                    minHost: "0.1.0", fallback: "skip", facts: ["habit_name"],
+                                                                    scriptSHA256: scriptHash))
         #expect(set.screens["paywall_dark_gold_v1"]?.swipe == false)
         #expect(set.screens["paywall_dark_gold_v1"]?.presentation == "sheet")
         #expect(set.screens["paywall_current_v1"]?.presentation == "full")

@@ -1,6 +1,7 @@
 import Foundation
 import PurchasesCore
 @testable import PurchasesStoreKit
+import PurchasesTesting
 import Testing
 #if canImport(StoreKit)
 import StoreKit
@@ -26,6 +27,24 @@ private func transaction(_ id: String, product: String, expires: Date? = now.add
                      environment: .sandbox, signed: "jws.\(id)")
 }
 
+struct StoreKitAccountTests {
+    @Test(arguments: [("account", "account"), ("", nil), (nil, nil)] as [(String?, String?)]) func theAccountIsReadFromTheStore(_ read: String?, _ expected: String?) async {
+        let client = FakeClient()
+        client.account = read
+        #expect(await StoreKitPurchasing(catalog: { .empty }, client: client).accountID() == expected)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aStoreThatDoesNotAnswerIsNotWaitedFor() async {
+        let never = AsyncStream<Void>.makeStream()
+        let answer = await StoreKitPurchasing.answer(within: .milliseconds(10)) {
+            await Task { for await _ in never.stream {} }.value
+            return "late"
+        }
+        #expect(answer == nil)
+        never.continuation.finish()
+    }
+}
+
 private final class FakeClient: StoreKitClient, @unchecked Sendable {
     private let lock = NSLock()
     var products: [StoreKitProduct] = []
@@ -35,6 +54,10 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
     var asked: [Set<String>] = []
     var purchased: [(String, StoreKitPurchaseOptions)] = []
     var streamed: [StoreKitVerified] = []
+    var onPurchase: () -> Void = {}
+    var record = StoreRecord()
+    var finished: [StoreTransaction] = []
+    var account: String?
 
     func products(_ ids: Set<String>) async throws(PurchaseFailure) -> [StoreKitProduct] {
         lock.withLock { asked.append(ids) }
@@ -43,6 +66,9 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
 
     func purchase(productID: String, options: StoreKitPurchaseOptions) async throws(PurchaseFailure) -> StoreKitPurchaseResult {
         lock.withLock { purchased.append((productID, options)) }
+        record.add(.opened(productID: productID))
+        await record.readyToAnswer()
+        onPurchase()
         return try result.get()
     }
 
@@ -58,8 +84,16 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
         let items = streamed
         return AsyncStream { continuation in
             items.forEach { continuation.yield($0) }
-            continuation.finish()
+            if !items.isEmpty { continuation.finish() }
+            record.onDelivery { continuation.yield(.verified($0)) }
         }
+    }
+
+    func accountID() async -> String? { account }
+
+    func finish(_ transaction: StoreTransaction) async {
+        lock.withLock { finished.append(transaction) }
+        record.add(.settled(originalID: transaction.originalID))
     }
 }
 
@@ -146,14 +180,16 @@ struct StoreKitPurchasingTests {
         #expect(await unsigned.purchase(package, option: .promotional(offerID: "a")) == .failed(.notAllowed))
     }
 
-    @Test func restoreSyncsAndReturnsTheVerifiedCatalogTransactions() async {
+    @Test func restoreSyncsAndReturnsEveryVerifiedTransaction() async {
         let fake = client()
-        let purchasing = StoreKitPurchasing(catalog: { catalog }, client: fake)
+        let purchasing = StoreKitPurchasing(catalog: { catalog }, client: fake, now: { now })
         #expect(await purchasing.restore() == .nothingToRestore)
         let kept = transaction("t1", product: "app_premium_monthly")
-        fake.entitlements = [.verified(kept), .unverified(transaction("t2", product: "app_premium_annual")),
-                             .verified(transaction("t3", product: "other"))]
-        #expect(await purchasing.restore() == .restored([kept]))
+        let retired = transaction("t3", product: "other")
+        fake.entitlements = [.verified(kept), .unverified(transaction("t2", product: "app_premium_annual")), .verified(retired)]
+        #expect(await purchasing.restore() == .restored([kept, retired]))
+        fake.entitlements = [.verified(retired)]
+        #expect(await purchasing.restore() == .restored([retired]))
         fake.syncFailure = .network
         #expect(await purchasing.restore() == .failed(.network))
     }
@@ -181,7 +217,90 @@ struct StoreKitPurchasingTests {
         #expect(seen == ["ok"])
     }
 
+    private let yearly = StoreKitMonthlyPlan(displayPrice: "¥500", price: 500, installments: 12, totalPrice: "¥6,000")
+
+    private func withMonthlyPlan() -> FakeClient {
+        let fake = client()
+        fake.products[0] = StoreKitProduct(id: "app_premium_annual", kind: .autoRenewable, displayPrice: "¥6,000", price: 6000, currencyCode: "JPY",
+                                           period: PurchasePeriod(unit: .year, value: 1), introOffer: trial, introEligible: true, monthlyPlan: yearly)
+        return fake
+    }
+
+    @Test func theAnnualPackageCarriesTheTwelveMonthPlanAndItIsBoughtWithMonthlyBilling() async throws {
+        let fake = withMonthlyPlan()
+        let purchasing = StoreKitPurchasing(catalog: { catalog }, client: fake, appAccountToken: token, offerSigner: Signer())
+        let offering = try await purchasing.offering("default")
+        #expect(offering.packages.map(\.id) == ["$rc_annual", "$rc_monthly"])
+        #expect(offering.packages[0].commitment == PurchaseCommitment(packageID: "12mo_commitment", price: "¥500", priceAmountMicros: 500_000_000,
+                                                                     installments: 12, totalPrice: "¥6,000"))
+        #expect(offering.packages[1].commitment == nil)
+        let package = try #require(offering.package("12mo_commitment"))
+        #expect(package.price == "¥500" && package.productID == "app_premium_annual" && package.introOffer == nil && package.isCommitment)
+        _ = await purchasing.purchase(package, option: nil)
+        #expect(fake.purchased.last?.0 == "app_premium_annual" && fake.purchased.last?.1.paysMonthly == true)
+        _ = await purchasing.purchase(offering.packages[0], option: nil)
+        #expect(fake.purchased.last?.1.paysMonthly == false)
+        #expect(await purchasing.purchase(package, option: .promotional(offerID: "a")) == .failed(.notAllowed))
+        #expect(fake.purchased.count == 2)
+    }
+
+    @Test func withoutTheMonthlyPlanTheCommitmentIsNeverSoldAsThePlainAnnualPackage() async throws {
+        let entry = PurchaseCatalogPackage(id: "12mo_commitment", plan: .annual, ios: "app_premium_annual")
+        let listed = PurchaseCatalog(offerings: ["default": [.init(id: "$rc_annual", plan: .annual, ios: "app_premium_annual"), entry], "plan": [entry]])
+        let plain = StoreKitPurchasing(catalog: { listed }, client: client())
+        #expect(try await plain.offering("default").packages.map(\.id) == ["$rc_annual"])
+        #expect(try await plain.offering("default").package("12mo_commitment") == nil)
+        await #expect(throws: PurchaseFailure.productNotFound) { try await plain.offering("plan") }
+        let monthly = StoreKitPurchasing(catalog: { listed }, client: withMonthlyPlan())
+        #expect(try await monthly.offering("default").packages.map(\.id) == ["$rc_annual"])
+        let alone = try await monthly.offering("plan").packages
+        #expect(alone.map(\.id) == ["12mo_commitment"] && alone[0].price == "¥500")
+    }
+
+    @Test func onlyMonthlyBillingForTwelveMonthsIsRead() {
+        func plan(_ billing: PurchasePeriod, _ commitment: PurchasePeriod) -> StoreKitMonthlyPlan? {
+            StoreKitMonthlyPlan(displayPrice: "¥500", price: 500, billing: billing, commitment: commitment, totalPrice: "¥6,000")
+        }
+        #expect(plan(.init(unit: .month, value: 1), .init(unit: .year, value: 1)) == yearly)
+        #expect(plan(.init(unit: .month, value: 1), .init(unit: .month, value: 12)) == yearly)
+        #expect(plan(.init(unit: .year, value: 1), .init(unit: .year, value: 1)) == nil)
+        #expect(plan(.init(unit: .month, value: 1), .init(unit: .month, value: 6)) == nil)
+    }
+
+    @Test func itBehavesLikeEveryStore() async {
+        let conformance = StorePurchasingConformance(store: .appStore) { script in
+            let fake = FakeClient()
+            fake.record = script.record
+            fake.products = script.products.map {
+                StoreKitProduct(id: $0.productID, kind: $0.plan == .pass ? .nonRenewable : .autoRenewable, displayPrice: $0.price,
+                                price: Decimal($0.amount), currencyCode: $0.currencyCode)
+            }
+            fake.entitlements = script.owned.map(StoreKitVerified.verified)
+            switch script.answer {
+            case .buys(let bought):
+                fake.result = .success(.success(.verified(bought)))
+                fake.onPurchase = {
+                    let isOwned = fake.entitlements.contains { $0.transaction?.productID == bought.productID }
+                    if !isOwned { script.record.add(.charged(productID: bought.productID)) }
+                    fake.entitlements.append(.verified(bought))
+                }
+            case .cancels: fake.result = .success(.userCancelled)
+            case .waits: fake.result = .success(.pending)
+            case .fails(let failure): fake.result = .failure(failure)
+            }
+            let current = script.catalog
+            return StoreKitPurchasing(catalog: { current }, client: fake, now: { script.now })
+        }
+        #expect(await conformance.violations() == [])
+    }
+
     #if canImport(StoreKit)
+    @Test func theReasonOfATransactionIsReadFromStoreKit() {
+        #expect(LiveStoreKitClient.reason(.purchase) == .purchase)
+        #expect(LiveStoreKitClient.reason(.renewal) == .renewal)
+        #expect(LiveStoreKitClient.reason(Transaction.Reason(rawValue: "LATER")) == nil)
+    }
+
     @Test func storeKitErrorsAreReadAsPurchaseFailures() {
         #expect(StoreKitFailures.failure(StoreKitError.userCancelled) == nil)
         #expect(StoreKitFailures.failure(StoreKitError.networkError(URLError(.notConnectedToInternet))) == .network)

@@ -44,6 +44,7 @@ private final class HeldPurchasing: StorePurchasing, @unchecked Sendable {
     func restore() async -> RestoreOutcome { .nothingToRestore }
     func currentTransactions() async -> [StoreTransaction] { [] }
     func transactionUpdates() -> AsyncStream<StoreTransaction> { AsyncStream { $0.finish() } }
+    func finish(_ transaction: StoreTransaction) async {}
     func storeEntitlement() async -> StoreEntitlement? { nil }
 
     func finish(_ outcome: PurchaseOutcome) {

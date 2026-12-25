@@ -213,7 +213,7 @@ struct SelectCaseTests {
         let sha = String(repeating: "a", count: 64)
         func spec(_ kind: String, _ presentation: String?) throws -> RemoteScreenSpec {
             let tail = presentation.map { #","presentation":"\#($0)""# } ?? ""
-            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","kind":"\#(kind)"\#(tail)}"#) ?? .null))
+            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","script_sha256":"\#(scriptHash)","kind":"\#(kind)"\#(tail)}"#) ?? .null))
         }
         #expect(try spec("paywall", nil).presentation == .full)
         #expect(try spec("paywall", "drawer").presentation == .full)
@@ -432,7 +432,7 @@ struct CloseSideTests {
         let sha = String(repeating: "a", count: 64)
         func close(_ text: String?) throws -> RemoteScreenClose? {
             let tail = text.map { #","close":"\#($0)""# } ?? ""
-            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","kind":"paywall"\#(tail)}"#) ?? .null)).close
+            return try #require(RemoteScreenSpec(id: "p1", json: JSONValue.parse(#"{"sha256":"\#(sha)","script_sha256":"\#(scriptHash)","kind":"paywall"\#(tail)}"#) ?? .null)).close
         }
         #expect(try close("start") == .start)
         #expect(try close("end") == .end)
@@ -511,6 +511,17 @@ struct CommitmentTests {
         #expect(commitment["installments"]?.int == 12)
         #expect(commitment["total_price"]?.string == "¥6,000")
         #expect(RemoteScreenProduct(json: product.json) == product)
+    }
+
+    @Test func theStorePlanIsShownWithItsOwnPackageAndPrice() {
+        let plan = PurchaseCommitment(packageID: "12mo_commitment", price: "¥500", priceAmountMicros: 500_000_000, installments: 12, totalPrice: "¥6,000")
+        let annual = PurchasePackage(id: "$rc_annual", offering: "default", productID: "annual", plan: .annual, price: "¥5,000",
+                                     priceAmountMicros: 5_000_000_000, currencyCode: "JPY", commitment: plan)
+        let product = RemoteScreenProduct(package: annual, locale: Locale(identifier: "ja_JP"))
+        #expect(product.commitment == monthly)
+        #expect(product.sells("$rc_annual") && product.sells("12mo_commitment") && !product.sells("$rc_monthly"))
+        let committed = annual.committed.map { RemoteScreenProduct(package: $0, locale: Locale(identifier: "ja_JP")) }
+        #expect(committed?.price == "¥500" && committed?.pricePerMonth?.contains("500") == true)
     }
 
     @Test func withoutThePlanThereIsNoCommitmentKey() throws {

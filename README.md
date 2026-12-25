@@ -12,12 +12,14 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.34.0")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.35.0")
 ```
 
 ```swift
 .product(name: "CampaignCore", package: "swift-app-sdk")
 ```
+
+Before you move to a new version, read "Before you update" of that version in [CHANGELOG.md](CHANGELOG.md).
 
 ## Products
 

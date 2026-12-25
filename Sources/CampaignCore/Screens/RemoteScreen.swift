@@ -99,13 +99,13 @@ public struct RemoteScreenSpec: Sendable, Hashable, Identifiable {
     public init?(id: String, json: JSONValue) {
         guard RemoteScreenSpec.isID(id), let object = json.object,
               let sha = object["sha256"]?.string, Self.isSHA256(sha),
+              let script = object["script_sha256"]?.string, Self.isScriptHash(script),
               let kind = object["kind"]?.string.flatMap(RemoteScreenKind.init(rawValue:)),
               let fallback = RemoteScreenFallback(object["fallback"]?.string ?? "skip") else { return nil }
         var minHost: [String: String] = [:]
         for (platform, value) in object["min_host"]?.object ?? [:] {
             if let text = value.string { minHost[platform] = text }
         }
-        let script = object["script_sha256"]?.string.flatMap { Self.isScriptHash($0) ? $0 : nil }
         self.init(id: id, sha256: sha, kind: kind, minHost: minHost, fallback: fallback,
                   facts: object["facts"]?.array?.compactMap(\.string) ?? [],
                   swipeToClose: object["dismiss"]?.object?["swipe"]?.bool ?? true,

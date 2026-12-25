@@ -122,7 +122,7 @@ struct ScreenSurfaceAskTests {
 
     @Test func theSurfaceIsReadFromTheBundleAndASet() throws {
         let sha = String(repeating: "a", count: 64)
-        let bundle = #"{"sha256":"\#(sha)","kind":"card","facts":["count","name"],"surface":{"task":"t","send":["count"],"private":["name"]}}"#
+        let bundle = #"{"sha256":"\#(sha)","script_sha256":"\#(scriptHash)","kind":"card","facts":["count","name"],"surface":{"task":"t","send":["count"],"private":["name"]}}"#
         let read = RemoteScreenSpec(id: "card", json: try #require(JSONValue.parse(bundle)))
         #expect(read?.surface == ScreenSurfaceSpec(task: "t", send: ["count"], privateNames: ["name"]))
     }
