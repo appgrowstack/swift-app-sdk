@@ -34,6 +34,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     public var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     public var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    public var onInlineClosed: (@MainActor (RemoteScreenRequest, RemoteScreenCloseHow) -> Void)?
     public var onPersonChange: (@MainActor () -> Void)?
     public private(set) var lastCloseHow: RemoteScreenCloseHow?
     public private(set) var lastPaywallClose: CampaignPaywallClose?

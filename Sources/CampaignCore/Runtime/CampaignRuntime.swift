@@ -19,6 +19,7 @@ public final class CampaignRuntime {
         self.facts = facts
         self.pricing = pricing
         screens.onShown = { [weak self] request in self?.shown(request) }
+        screens.onInlineClosed = { [weak self] request, how in self?.inlineClosed(request, how) }
         engine.presentScreen = { [weak self] choice in _ = await self?.present(choice) }
         screens.inlineResolver = { [weak self] placement, facts in
             guard let resolved = await self?.resolve(placement, source: nil, given: facts), resolved.request.screen.isInline else { return nil }
@@ -241,6 +242,11 @@ public final class CampaignRuntime {
         guard let choice = choices[Self.key(request.placement, request.campaign)] else { return }
         exposePrice(request)
         Task { @MainActor in await engine.screenShown(choice) }
+    }
+
+    private func inlineClosed(_ request: RemoteScreenRequest, _ how: RemoteScreenCloseHow) {
+        guard let choice = choices[Self.key(request.placement, request.campaign)] else { return }
+        Task { @MainActor in await engine.screenFinished(choice, closedBy: how) }
     }
 
     func exposePrice(_ request: RemoteScreenRequest) {

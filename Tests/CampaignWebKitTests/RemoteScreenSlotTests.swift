@@ -109,6 +109,36 @@ struct RemoteScreenSlotTests {
         #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(6)]])
     }
 
+    @Test func aCardMadeAgainIsCountedOnce() async throws {
+        resolve()
+        remake()
+        var counted = 0
+        host.onShown = { _ in counted += 1 }
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        let before = try #require(card.inline)
+        card.update(["count": .int(6)])
+        await until { card.inline !== before }
+        #expect(counted == 1)
+    }
+
+    @Test func closingACardTellsHowItWasClosedOnce() async throws {
+        resolve()
+        remake()
+        var closed: [RemoteScreenCloseHow] = []
+        host.onInlineClosed = { closed.append($1) }
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        let before = try #require(card.inline)
+        card.update(["count": .int(6)])
+        await until { card.inline !== before }
+        #expect(closed.isEmpty)
+        try #require(card.inline).run.nativeClose(.closeButton)
+        #expect(closed == [.closeButton])
+    }
+
     private func answer(_ card: RemoteScreenCard) {
         card.inline?.run.receive(#"{"id":9,"method":"track","args":{"name":"surface_answer","props":{"input":"want","option":"easier"}}}"#,
                                  from: RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: sha))
@@ -150,8 +180,6 @@ struct RemoteScreenSlotTests {
     @Test func thePageOnTheScreenIsTheOneMadeWithTheNewFacts() async throws {
         resolve()
         remake()
-        var shown: [RemoteScreenRequest] = []
-        host.onShown = { shown.append($0) }
         let tabs = Tabs()
         tabs.facts = ["count": .int(5)]
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
@@ -162,10 +190,10 @@ struct RemoteScreenSlotTests {
         await until { pages(in: content).count == 1 }
         let before = try #require(pages(in: content).first)
         tabs.facts = ["count": .int(6)]
-        await until { shown.count == 2 && pages(in: content).first !== before && pages(in: content).count == 1 }
+        await until { pages(in: content).first !== before && pages(in: content).count == 1 }
         #expect(pages(in: content).count == 1)
         #expect(pages(in: content).first !== before)
-        #expect(shown.map { $0.facts["count"] } == [.int(5), .int(6)])
+        #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(6)]])
         window.contentView = nil
     }
 
@@ -307,6 +335,8 @@ struct RemoteScreenSlotTests {
     @Test func aCardIsEmptiedAtOnceAndMadeAgainForTheNextPerson() async throws {
         var count = 5
         resolve(count: { count })
+        var counted = 0
+        host.onShown = { _ in counted += 1 }
         let card = RemoteScreenCard()
         card.show(ask(host))
         await until { card.inline != nil }
@@ -320,6 +350,7 @@ struct RemoteScreenSlotTests {
         await until { card.inline != nil }
         #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(9)]])
         #expect(await fetcher.composeTokens == ["token", "other"])
+        #expect(counted == 2)
     }
 
     @Test func aCardShowsItsOwnContentsWhenNobodyIsSignedIn() async throws {

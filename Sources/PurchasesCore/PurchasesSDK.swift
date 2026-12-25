@@ -1,4 +1,4 @@
 public enum PurchasesSDK {
     public static let name = "swift-app-purchases"
-    public static let version = "0.35.1"
+    public static let version = "0.36.0"
 }

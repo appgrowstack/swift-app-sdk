@@ -29,6 +29,7 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var onShown: (@MainActor (RemoteScreenRequest) -> Void)?
+    var onInlineClosed: (@MainActor (RemoteScreenRequest, RemoteScreenCloseHow) -> Void)?
     var onPersonChange: (@MainActor () -> Void)?
     private(set) var personTurn = 0
     var inlineAgain: (@MainActor (RemoteScreenRequest, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
@@ -405,6 +406,17 @@ struct CampaignRuntimeTests {
         #expect(await screens.visibleResolver?("home_card", nil, [:]) == nil)
         #expect(await screens.visibleResolver?("locked_feature", nil, [:])?.screen.id == "paywall_a")
         _ = runtime
+    }
+
+    @Test func closingAnInlineScreenIsKeptAsADismissal() async throws {
+        let harness = Harness(), screens = FakeCampaignScreens(), calls = PricingCalls()
+        let runtime = await runtime(harness, screens, calls)
+        let inline = try #require(await screens.inlineResolver?("home_card", [:]))
+        let campaign = try #require(inline.campaign)
+        #expect(runtime.engine.history.campaigns[campaign]?.dismissedAt == nil)
+        screens.onInlineClosed?(inline, .closeButton)
+        while runtime.engine.history.campaigns[campaign]?.dismissedAt == nil, !Task.isCancelled { await Task.yield() }
+        #expect(runtime.engine.history.campaigns[campaign]?.dismissedAt != nil)
     }
 
     @Test func mapsTheScreenAndThePriceTier() throws {

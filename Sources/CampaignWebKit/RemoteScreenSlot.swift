@@ -11,7 +11,6 @@ public struct RemoteScreenSlot: View {
     private let facts: [String: RemoteScreenFact]
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var card = RemoteScreenCard()
     @State private var width: Double?
 
@@ -30,7 +29,6 @@ public struct RemoteScreenSlot: View {
                     .animation(nil, value: shown.height)
                     .frame(height: shown.height, alignment: .top)
                     .clipped()
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: shown.height)
                     .transition(.opacity)
             }
         }
@@ -158,7 +156,7 @@ final class RemoteScreenCard {
         let last = again
         again = nil
         loading = Task { [weak self] in
-            let loaded = await ask.host.inline(ask.placement, again: last, facts: ask.facts, height: ask.height, width: ask.width)
+            let loaded = await ask.host.inline(ask.placement, again: last, replaces: shown != nil, facts: ask.facts, height: ask.height, width: ask.width)
             guard !Task.isCancelled else { return }
             self?.finish(loaded, for: ask)
         }
@@ -224,7 +222,17 @@ final class RemoteScreenInline {
         self.webView = webView
         self.fit = fit
         height = fit.height
-        fit.onChange = { [weak self] height in self?.height = height }
+        fit.onChange = { [weak self] height in
+            withAnimation(Self.heightAnimation) { self?.height = height }
+        }
+    }
+
+    private static var heightAnimation: Animation? {
+        #if canImport(UIKit)
+        UIAccessibility.isReduceMotionEnabled ? nil : .smooth(duration: 0.3)
+        #else
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.3)
+        #endif
     }
 
     deinit {
@@ -286,7 +294,7 @@ final class RemoteScreenFit {
 }
 
 extension RemoteScreenHost {
-    func inline(_ placement: String, again last: RemoteScreenRequest? = nil, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
+    func inline(_ placement: String, again last: RemoteScreenRequest? = nil, replaces: Bool = false, facts: [String: RemoteScreenFact], height range: ClosedRange<Double>,
                 width: Double) async -> RemoteScreenInline? {
         let turn = personTurn
         guard var request = await inlineRequest(placement, again: last, facts: facts), request.screen.isInline else { return nil }
@@ -303,8 +311,9 @@ extension RemoteScreenHost {
         let fit = RemoteScreenFit(surface: surface, screen: run.request.screen, given: range, height: run.readyHeight)
         fit.apply(environment())
         let inline = RemoteScreenInline(run: run, webView: surface.webView, fit: fit)
-        run.onEnd = { [weak inline, weak run] _ in
+        run.onEnd = { [weak self, weak inline, weak run] how in
             inline?.onClose?()
+            if let run { self?.onInlineClosed?(run.request, how) }
             run?.tearDown()
         }
         run.onGone = { [weak inline, weak run] in
@@ -313,7 +322,7 @@ extension RemoteScreenHost {
         }
         track(inline)
         run.markShown()
-        onShown?(run.request)
+        if !replaces { onShown?(run.request) }
         return inline
     }
 

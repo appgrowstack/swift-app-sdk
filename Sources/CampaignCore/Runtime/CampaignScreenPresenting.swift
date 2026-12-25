@@ -12,6 +12,7 @@ public protocol CampaignScreenPresenting: AnyObject {
     var inlineResolver: (@MainActor (String, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)? { get set }
     var visibleResolver: (@MainActor (String, String?, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)? { get set }
     var onShown: (@MainActor (RemoteScreenRequest) -> Void)? { get set }
+    var onInlineClosed: (@MainActor (RemoteScreenRequest, RemoteScreenCloseHow) -> Void)? { get set }
     var onPersonChange: (@MainActor () -> Void)? { get set }
     var personTurn: Int { get }
     var inlineAgain: (@MainActor (RemoteScreenRequest, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)? { get set }
@@ -27,6 +28,10 @@ public protocol CampaignScreenPresenting: AnyObject {
 }
 
 public extension CampaignScreenPresenting {
+    var onInlineClosed: (@MainActor (RemoteScreenRequest, RemoteScreenCloseHow) -> Void)? {
+        get { nil }
+        set {}
+    }
     var onPersonChange: (@MainActor () -> Void)? {
         get { nil }
         set {}

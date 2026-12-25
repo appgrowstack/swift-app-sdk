@@ -185,7 +185,9 @@ await runtime.prepareSurface("week_review", source: "home")
   one before is removed. Contents of screens that are not in the current set are removed too
 - **When facts change.** While a card with a `surface` is shown, changing one of the facts its screen reads composes it
   again. The card stays as it is until the new one is ready, then it is replaced. It is removed when there is nothing to show
-  for the new values, and a card that the person closed stays closed. Each replacement counts as one more time shown
+  for the new values, and a card that the person closed stays closed. A replacement
+  is not counted: the card is shown once. When the person closes it, `campaign_dismissed` is recorded and the days of
+  `after_dismiss_days` start
 - **While the person answers.** A page can ask a question, and compose the next contents from the option the person
   tapped. From the first answer until 30 minutes after the last one, changed facts do not compose the card again
 - **Changing a setting.** Pass `applies:` to the host to let a page change a setting when the person taps its button. The

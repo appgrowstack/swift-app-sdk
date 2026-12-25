@@ -568,11 +568,11 @@ struct RemoteScreenRunDialogTests {
     @Test func closingStopsReadingATurn() async throws {
         let (run, _) = try await open()
         await composed(run)
-        let ended = await fetcher.ended
+        await until { await fetcher.ended == 1 }
         turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
         await until { await fetcher.asks.count == 2 }
         run.nativeClose(.closeButton)
-        await until { await fetcher.ended == ended + 1 }
+        await until { await fetcher.ended == 2 }
     }
 
     @Test func theSameTapAsksTheAppOnceAndBothGetTheAnswer() async throws {
