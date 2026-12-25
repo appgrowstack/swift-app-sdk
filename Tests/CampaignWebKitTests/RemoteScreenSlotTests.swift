@@ -7,6 +7,7 @@ import Foundation
 import RulesCore
 import SwiftUI
 import Testing
+import WebKit
 
 private let page = Data("<html><body><p style=\"margin:0;height:calc(var(--ags-text-scale)*1000px)\">card</p><script>\(readyScript)</script></body></html>".utf8)
 private let sha = RemoteScreenBundles.sha256(page)
@@ -15,6 +16,7 @@ private let sha = RemoteScreenBundles.sha256(page)
 @Observable
 private final class Tabs {
     var hasCard = true
+    var facts: [String: RemoteScreenFact] = [:]
 }
 
 private struct Home: View {
@@ -23,7 +25,7 @@ private struct Home: View {
 
     var body: some View {
         VStack {
-            if tabs.hasCard { RemoteScreenSlot("home") }
+            if tabs.hasCard { RemoteScreenSlot("home", facts: tabs.facts) }
         }
         .frame(width: 300, height: 300)
         .environment(\.remoteScreenHost, host)
@@ -80,8 +82,153 @@ struct RemoteScreenSlotTests {
         }
     }
 
-    private func ask(_ host: RemoteScreenHost) -> RemoteScreenCard.Ask {
-        RemoteScreenCard.Ask(host: host, placement: "home", facts: [:], height: 64...160, width: 300)
+    private func ask(_ host: RemoteScreenHost, facts: [String: RemoteScreenFact] = [:]) -> RemoteScreenCard.Ask {
+        RemoteScreenCard.Ask(host: host, placement: "home", facts: facts, height: 64...160, width: 300)
+    }
+
+    private func remake() {
+        host.inlineAgain = { last, facts in
+            var next = last
+            next.facts.merge(facts) { $1 }
+            return next
+        }
+    }
+
+    @Test func aCardIsMadeAgainWhenItsFactsChangeAndStaysUntilTheNewOneIsReady() async throws {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        let before = try #require(card.inline)
+        card.update(["count": .int(6)])
+        #expect(card.inline === before)
+        await until { card.inline !== before }
+        #expect(card.inline != nil)
+        #expect(!before.run.isUsable)
+        #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(6)]])
+    }
+
+    private func pages(in view: NSView) -> [WKWebView] {
+        ((view as? WKWebView).map { [$0] } ?? []) + view.subviews.flatMap(pages)
+    }
+
+    @Test func thePageOnTheScreenIsTheOneMadeWithTheNewFacts() async throws {
+        resolve()
+        remake()
+        var shown: [RemoteScreenRequest] = []
+        host.onShown = { shown.append($0) }
+        let tabs = Tabs()
+        tabs.facts = ["count": .int(5)]
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Home(tabs: tabs, host: host))
+        let content = try #require(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        await until { pages(in: content).count == 1 }
+        let before = try #require(pages(in: content).first)
+        tabs.facts = ["count": .int(6)]
+        await until { shown.count == 2 && pages(in: content).first !== before && pages(in: content).count == 1 }
+        #expect(pages(in: content).count == 1)
+        #expect(pages(in: content).first !== before)
+        #expect(shown.map { $0.facts["count"] } == [.int(5), .int(6)])
+        window.contentView = nil
+    }
+
+    @Test func theLatestFactsAreTriedWhenTheOnesBeforeGiveNothing() async throws {
+        resolve()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        host.inlineAgain = { last, facts in
+            guard facts["count"] == .int(7) else { return nil }
+            var next = last
+            next.facts.merge(facts) { $1 }
+            return next
+        }
+        card.update(["count": .int(6)])
+        card.update(["count": .int(7)])
+        await until { !card.isLoading }
+        #expect(card.inline?.run.request.facts["count"] == .int(7))
+    }
+
+    @Test func aFactThatIsNotANumberDoesNotMakeTheCardAgainForever() async {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .double(.nan)]))
+        await until { card.inline != nil }
+        #expect(!card.isLoading)
+        card.update(["count": .double(.nan)])
+        #expect(!card.isLoading)
+    }
+
+    @Test func aCardAskedWithOlderFactsUsesTheLatestOnes() async {
+        resolve()
+        let card = RemoteScreenCard()
+        card.update(["count": .int(6)])
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        #expect(await fetcher.asks.map(\.facts) == [["count": .int(6)]])
+    }
+
+    @Test func factsThatChangeWhileACardIsMadeAreUsedNext() async {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        card.update(["count": .int(6)])
+        card.update(["count": .int(7)])
+        await until { await fetcher.asks.count == 2 && !card.isLoading }
+        #expect(card.inline?.run.request.facts["count"] == .int(7))
+        #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(7)]])
+    }
+
+    @Test func aCardClosedWhileItIsMadeAgainStaysClosed() async throws {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        card.update(["count": .int(6)])
+        #expect(card.isLoading)
+        try #require(card.inline).run.nativeClose(.swipe)
+        #expect(card.inline == nil)
+        #expect(!card.isLoading)
+        card.update(["count": .int(7)])
+        #expect(!card.isLoading)
+    }
+
+    @Test(arguments: [["other": RemoteScreenFact.int(1), "count": .int(5)], ["count": .int(5)]])
+    func factsTheScreenDoesNotReadDoNotMakeTheCardAgain(_ facts: [String: RemoteScreenFact]) async throws {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        card.update(facts)
+        #expect(!card.isLoading)
+    }
+
+    @Test func aCardWithoutASurfaceIsNotMadeAgainWhenFactsChange() async {
+        resolve(surface: false)
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        card.update(["count": .int(6)])
+        #expect(!card.isLoading)
+    }
+
+    @Test func aCardIsRemovedWhenItsNewFactsGiveNothingToShow() async {
+        resolve()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        host.inlineAgain = { _, _ in nil }
+        card.update(["count": .int(6)])
+        await until { !card.isLoading }
+        #expect(card.inline == nil)
     }
 
     @Test func aCardRemovedFromTheScreenStopsReading() async {

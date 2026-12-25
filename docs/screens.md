@@ -183,6 +183,9 @@ await runtime.prepareSurface("week_review", source: "home")
   and private names show the kept contents without asking again. The latest 20 are kept. They belong
   to the person: a new token for the same person changes nothing, and when the person changes, what was kept for the
   one before is removed. Contents of screens that are not in the current set are removed too
+- **When facts change.** While a card with a `surface` is shown, changing one of the facts its screen reads composes it
+  again. The card stays as it is until the new one is ready, then it is replaced. It is removed when there is nothing to show
+  for the new values, and a card that the person closed stays closed. Each replacement counts as one more time shown
 - **When the person changes.** Call `host.personChanged()` after the app's session has changed (`CampaignAppGrowStack` calls
   it for you). What was kept is removed, reading stops, prepared pages and open screens with a `surface` go away, and
   the cards on screen are composed again. The runtime forgets the facts from `provide(_:cached:)` at once and reads

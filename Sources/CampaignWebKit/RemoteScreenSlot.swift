@@ -24,6 +24,7 @@ public struct RemoteScreenSlot: View {
         ZStack {
             if let shown = card.inline {
                 RemoteScreenWebViewRepresentable(webView: shown.webView)
+                    .id(ObjectIdentifier(shown))
                     .frame(height: shown.height)
                     .transition(.opacity)
             }
@@ -34,6 +35,7 @@ public struct RemoteScreenSlot: View {
             guard let host, let width else { return }
             card.show(RemoteScreenCard.Ask(host: host, placement: placement, facts: facts, height: height, width: width))
         }
+        .onChange(of: facts, initial: true) { card.update($1) }
         .onDisappear { card.hide() }
     }
 }
@@ -80,7 +82,7 @@ final class RemoteScreenCard {
     struct Ask {
         let host: RemoteScreenHost
         let placement: String
-        let facts: [String: RemoteScreenFact]
+        var facts: [String: RemoteScreenFact]
         let height: ClosedRange<Double>
         let width: Double
         let personTurn: Int
@@ -103,6 +105,9 @@ final class RemoteScreenCard {
     @ObservationIgnored private var wasHidden = false
     @ObservationIgnored private var again: RemoteScreenRequest?
 
+    @ObservationIgnored private var shownFacts: [String: RemoteScreenFact] = [:]
+    @ObservationIgnored private var latestFacts: [String: RemoteScreenFact]?
+
     var isLoading: Bool { loading != nil }
 
     deinit {
@@ -117,6 +122,7 @@ final class RemoteScreenCard {
         let before = ask
         let isBack = wasHidden
         ask = next
+        if let latestFacts { ask?.facts = latestFacts }
         wasHidden = false
         if let before, before.placement != next.placement {
             loading?.cancel()
@@ -128,8 +134,21 @@ final class RemoteScreenCard {
         load()
     }
 
-    private func load() {
-        guard inline == nil, loading == nil, let ask else { return }
+    func update(_ facts: [String: RemoteScreenFact]) {
+        latestFacts = facts
+        ask?.facts = facts
+        composeAgainIfFactsChanged()
+    }
+
+    private func composeAgainIfFactsChanged() {
+        guard loading == nil, let inline, let ask, ask.personTurn == ask.host.personTurn else { return }
+        guard inline.run.request.screen.surface != nil, inline.reads(ask.facts, otherThan: shownFacts) else { return }
+        again = inline.run.request
+        load(replacing: inline)
+    }
+
+    private func load(replacing shown: RemoteScreenInline? = nil) {
+        guard inline === shown, loading == nil, let ask else { return }
         waitsForPerson = false
         let last = again
         again = nil
@@ -142,20 +161,42 @@ final class RemoteScreenCard {
 
     private func finish(_ loaded: RemoteScreenInline?, for asked: Ask) {
         loading = nil
+        let replaced = inline
         guard let loaded else {
+            if let replaced {
+                if let ask, ask.personTurn == ask.host.personTurn, replaced.reads(ask.facts, otherThan: asked.facts) {
+                    again = replaced.run.request
+                    load(replacing: replaced)
+                    return
+                }
+                inline = nil
+                replaced.run.tearDown()
+            }
             guard asked.personTurn != asked.host.personTurn else { return }
             waitsForPerson = true
             if ask?.personTurn == asked.host.personTurn { load() }
             return
         }
-        loaded.onClose = { [weak self] in withAnimation { self?.inline = nil } }
+        loaded.onClose = { [weak self] in self?.close() }
         let request = loaded.run.request
         loaded.onDiscard = { [weak self] in
             self?.again = request
             self?.waitsForPerson = true
             self?.inline = nil
         }
+        shownFacts = asked.facts
+        replaced?.run.tearDown()
         withAnimation { inline = loaded }
+        composeAgainIfFactsChanged()
+    }
+
+    private func close() {
+        if inline != nil {
+            loading?.cancel()
+            loading = nil
+            again = nil
+        }
+        withAnimation { inline = nil }
     }
 }
 
@@ -179,6 +220,15 @@ final class RemoteScreenInline {
 
     deinit {
         Task { @MainActor [run] in run.tearDown() }
+    }
+
+    func reads(_ facts: [String: RemoteScreenFact], otherThan before: [String: RemoteScreenFact]) -> Bool {
+        run.request.screen.facts.contains { !Self.isSame(facts[$0], before[$0]) }
+    }
+
+    private static func isSame(_ one: RemoteScreenFact?, _ other: RemoteScreenFact?) -> Bool {
+        if case .double(let one) = one, case .double(let other) = other, one.isNaN, other.isNaN { return true }
+        return one == other
     }
 
     func discard() {
