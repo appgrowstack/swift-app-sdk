@@ -27,6 +27,9 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     private var memoryWarnings: (any NSObjectProtocol)?
     private var textSizes: (any NSObjectProtocol)?
     var environment: @MainActor () -> RemoteScreenEnvironment = { .current }
+    #if canImport(UIKit)
+    var window: @MainActor () -> UIWindow? = { RemoteScreenHost.keyWindow() }
+    #endif
 
     public var bundles: RemoteScreenBundles { opener.bundles }
     public var clock: any RemoteScreenClock { opener.clock }
@@ -186,7 +189,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
 
     private func build(_ request: RemoteScreenRequest, key: RemoteScreenHeldKey) async {
         #if canImport(UIKit)
-        let size = Self.presentedSize()
+        let size = presentedSize()
         #else
         let size = CGSize(width: 390, height: 844)
         #endif
@@ -233,7 +236,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     }
 
     func giveBack(_ run: RemoteScreenRun, key: RemoteScreenHeldKey) {
-        guard !isOutdated(run.request), run.phase != .closed || run.isReusable else {
+        guard !run.wasRemoved, !isOutdated(run.request), run.phase != .closed || run.isReusable else {
             held.giveBack(key).forEach { $0.tearDown() }
             if held.item(key) === run { _ = held.remove(key) }
             return run.tearDown()
@@ -285,14 +288,14 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         let clock = opener.clock
         let registered = registeredAtMs ?? clock.nowMs()
         let key = key(request)
-        let lent = await lend(request, registeredAtMs: registered, size: Self.presentedSize())
+        let lent = await lend(request, registeredAtMs: registered, size: presentedSize())
         guard let run = lent.run, let surface = run.surface as? RemoteScreenWebSurface else {
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss, fallbackReason: .failed))
             Task { @MainActor [weak self] in await self?.hold(request) }
             return .skipped
         }
         let screen = run.request.screen.id
-        guard presenting == nil, let presenter = await Self.settledPresenter(), !isOutdated(run.request) else {
+        guard presenting == nil, let presenter = await settledPresenter(), !isOutdated(run.request) else {
             giveBack(run, key: key)
             presented(RemoteScreenPresented(screen: screen, render: .fallback, miss: lent.miss, fallbackReason: .noPresenter))
             return .skipped
@@ -322,6 +325,11 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 self.close(presentation, animated: false) { showing.finish(.skipped) }
             }
             run.onLeave = { self.close(presentation, animated: true) { showing.finish(.closed) } }
+            run.onRemoved = { self.close(presentation, animated: false) { showing.finish(.closed) } }
+            controller.goneWatch.onGone = {
+                guard !showing.finished, presentation?.isClosing != true else { return }
+                run.screenWasRemoved()
+            }
             showing.presentAtMs = clock.nowMs()
             let asked = RemoteScreenPresentation.present(controller, from: presenter) { showing.presented(atMs: clock.nowMs()) }
             presentation = asked
@@ -345,7 +353,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 guard !showing.finished else { return }
                 guard ready else {
                     showing.fallBack(.notReady)
-                    guard !run.leftWithThePerson else { return }
+                    guard !run.leftWithThePerson, !run.wasRemoved else { return }
                     run.onEnd = nil
                     return self.close(asked, animated: false) { showing.finish(.skipped) }
                 }
@@ -355,7 +363,10 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         run.onEnd = nil
         run.onGone = nil
         run.onLeave = nil
+        run.onRemoved = nil
+        controller.goneWatch.onGone = nil
         leftWithThePerson = run.leftWithThePerson
+        if run.wasRemoved { request.removal?.mark() }
         giveBack(run, key: key)
         return result
         #else
@@ -369,7 +380,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         guard overlay == nil else { return .skipped }
         let clock = opener.clock
         let registered = registeredAtMs ?? clock.nowMs()
-        guard let window = Self.keyWindow() else {
+        guard let window = self.window() else {
             presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: .notPrepared, fallbackReason: .noPresenter))
             return .skipped
         }
@@ -470,11 +481,11 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
     }
 
-    static func presentedSize() -> CGSize {
+    func presentedSize() -> CGSize {
         topViewController()?.view.window?.bounds.size ?? UIScreen.main.bounds.size
     }
 
-    static func settledPresenter(attempts: Int = 40) async -> UIViewController? {
+    func settledPresenter(attempts: Int = 40) async -> UIViewController? {
         for _ in 0..<attempts {
             guard let top = topViewController() else { return nil }
             if top.presentedViewController == nil, top.transitionCoordinator == nil, !top.isBeingPresented, !top.isBeingDismissed {
@@ -485,8 +496,8 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
         return nil
     }
 
-    static func topViewController() -> UIViewController? {
-        var top = keyWindow()?.rootViewController
+    func topViewController() -> UIViewController? {
+        var top = window()?.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
         return top
     }

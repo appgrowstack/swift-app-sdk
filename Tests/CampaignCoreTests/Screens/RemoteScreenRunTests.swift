@@ -13,6 +13,9 @@ private let hashB = RemoteScreenBundles.sha256(pageB)
 
 private let annual = RemoteScreenProduct(packageID: "$rc_annual", productID: "annual", price: "¥6,000", period: .year)
 
+private let bought = StoreTransaction(store: .appStore, productID: "annual", originalID: "t1", purchasedAt: Date(timeIntervalSince1970: 1_800_000_000),
+                                      environment: .production, signed: "jws")
+
 private func screen(_ id: String, _ sha: String, kind: RemoteScreenKind = .paywall, fallback: String = "skip", minHost: String = "0.1.0") -> RemoteScreenSpec {
     RemoteScreenSpec(id: id, sha256: sha, kind: kind, minHost: ["ios": minHost], fallback: RemoteScreenFallback(fallback)!)
 }
@@ -312,6 +315,60 @@ struct RemoteScreenRunTests {
         await waitUntil { purchasing.isHolding }
         #expect(purchasing.purchases == 2)
         purchasing.finish(.cancelled)
+    }
+
+    @Test func aScreenRemovedByTheAppEndsTheRunOnce() async throws {
+        let harness = ScreenHarness()
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        var ends: [RemoteScreenCloseHow] = []
+        var removals = 0
+        run.onEnd = { ends.append($0) }
+        run.onRemoved = { removals += 1 }
+        run.screenWasRemoved()
+        run.screenWasRemoved()
+        run.nativeClose(.closeButton)
+        #expect(removals == 1)
+        #expect(ends.isEmpty)
+        #expect(run.paywallClose == nil)
+        #expect(!harness.sink.names.contains("screen_closed"))
+    }
+
+    @Test(arguments: [(PurchaseOutcome.purchased(bought), RemoteScreenCloseHow?.some(.purchased)), (PurchaseOutcome.cancelled, nil),
+                      (PurchaseOutcome.failed(.network), nil)])
+    func aScreenRemovedDuringAPurchaseEndsWithItsResult(_ outcome: PurchaseOutcome, _ how: RemoteScreenCloseHow?) async throws {
+        let purchasing = HeldPurchasing([annual])
+        let harness = ScreenHarness(purchasing: purchasing)
+        let run = try #require(await harness.open(["a": .ready(height: nil)]))
+        var ends: [RemoteScreenCloseHow?] = []
+        run.onEnd = { ends.append($0) }
+        run.onRemoved = { ends.append(nil) }
+        run.receive(#"{"id":2,"method":"purchase","args":{"packageId":"$rc_annual"}}"#,
+                    from: RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: hashA))
+        await waitUntil { purchasing.isHolding }
+        run.screenWasRemoved()
+        #expect(ends.isEmpty)
+        #expect(run.phase == .shown)
+        purchasing.finish(outcome)
+        await waitUntil { !ends.isEmpty }
+        #expect(ends == [how])
+        #expect(harness.sink.names.filter { $0 == "paywall_purchase_result" }.count == 1)
+    }
+
+    @Test(arguments: [(PurchaseOutcome.purchased(bought), PaywallStepEnd.purchased), (PurchaseOutcome.cancelled, PaywallStepEnd.closed(.action))])
+    func theMinimalPaywallRemovedDuringAPurchaseEndsWithItsResult(_ outcome: PurchaseOutcome, _ end: PaywallStepEnd) async throws {
+        let purchasing = HeldPurchasing([annual])
+        let model = MinimalPaywallModel(appName: "App", legal: nil, purchasing: purchasing)
+        var ends: [PaywallStepEnd] = []
+        model.onEnd = { ends.append($0) }
+        await model.load()
+        let package = try #require(model.packages.first)
+        let buying = Task { await model.purchase(package) }
+        await waitUntil { purchasing.isHolding }
+        model.screenWasRemoved()
+        #expect(ends.isEmpty)
+        purchasing.finish(outcome)
+        await buying.value
+        #expect(ends == [end])
     }
 
     @Test func closingEndsTheRunOnce() async throws {

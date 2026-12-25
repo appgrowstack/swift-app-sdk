@@ -75,6 +75,9 @@ public final class CampaignRuntime {
     private func present(_ choice: CampaignScreenChoice, _ request: RemoteScreenRequest, source: String?, registeredAtMs: Int,
                          sinceTapMs: Int, factsMs: Int?, decidedAtMs: Int) async -> CampaignPlacementResult {
         let tappedAtMs = registeredAtMs - sinceTapMs
+        let removal = ScreenRemoval()
+        var request = request
+        request.removal = removal
         let result = await screens.present(request, registeredAtMs: registeredAtMs) { [engine] presented in
             engine.screenPresented(choice, CampaignScreenMapping.presented(presented, sinceTapMs: sinceTapMs, factsMs: factsMs,
                                                                            tappedAtMs: tappedAtMs, decidedAtMs: decidedAtMs))
@@ -85,7 +88,7 @@ public final class CampaignRuntime {
             await engine.screenFinished(choice, closedBy: .purchased)
             return .purchased
         case .closed:
-            guard !screens.leftWithThePerson else { return .closed }
+            guard !screens.leftWithThePerson, !removal.wasRemoved else { return .closed }
             await engine.screenFinished(choice, closedBy: screens.lastCloseHow ?? .closeButton)
             guard let close = screens.lastPaywallClose else { return .closed }
             return await paywallClosed(close, source: source) == .purchased ? .purchased : .closed

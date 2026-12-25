@@ -144,7 +144,7 @@ await runtime.prepareSurface("week_review", source: "home")
 |---|---|
 | `CampaignRuntime`・`CampaignFacts`・`CampaignPricing`・`CampaignPlacementResult` | 型 `screen` のキャンペーンをタップから動かす・名前ごとのfacts・その人の値段・`register`の答え |
 | `CampaignScreenPresenting` | 実行が画面を出すのに使うprotocol。`RemoteScreenHost` が実装する |
-| `RemoteScreenHost`（`CampaignWebKit`） | リモート画面をWebViewに出し、`RemoteScreenResult`で答える |
+| `RemoteScreenHost`（`CampaignWebKit`） | リモート画面をWebViewに出し、`RemoteScreenResult`で答える。アプリが下の画面を閉じて一緒に消えた時は`closed`、購入の途中だった時は購入の結果を返す。断ったとは数えず、続きの画面も出さない |
 | `RemoteScreenRequest`・`RemoteScreenResult`・`RemoteScreenSpec` | 何を出すか・どう終わったか・組が書く画面 |
 | `RemoteScreenBundles`・`RemoteScreenBundleFetching`・`RemoteScreenBundleStore` | sha256で取って端末に持つバンドル（`FileRemoteScreenBundleStore`） |
 | `RemoteScreenPurchasing` | ホストが買う・戻すのに使うprotocol。アプリの課金のコードが実装する |

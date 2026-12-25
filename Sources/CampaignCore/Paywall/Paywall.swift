@@ -270,6 +270,9 @@ public final class Paywall {
             case .purchased: return .purchased(productID: lastTransaction?.productID)
             case .restored: return .restored
             case .entitled: return .entitled(entitlements.current.source)
+            case .removed:
+                await original.session.leave()
+                return .closed
             case .openOffer:
                 let reopened = await openOffer(over: original.session, set: shown.set)
                 switch reopened {
@@ -277,8 +280,15 @@ public final class Paywall {
                     await original.session.close()
                     end = reopened
                     continue
+                case .removed:
+                    end = .removed
+                    continue
                 default:
                     guard await original.session.reopenBase(banner: true) else {
+                        if original.session.wasRemoved {
+                            end = .removed
+                            continue
+                        }
                         await original.session.close()
                         return .closed
                     }
@@ -287,6 +297,10 @@ public final class Paywall {
                 }
             case .closed(let closes):
                 let follow = await followUp(closes)
+                guard !original.session.wasRemoved else {
+                    await original.session.close()
+                    return .closed
+                }
                 if gate == .purchase {
                     guard let follow else {
                         await original.session.close()
@@ -298,6 +312,9 @@ public final class Paywall {
                     case .purchased, .restored, .entitled:
                         await original.session.close()
                         end = result
+                    case .removed:
+                        await original.session.close()
+                        return .closed
                     default:
                         guard await original.session.reopenBase(banner: true) else {
                             await original.session.close()
@@ -444,7 +461,7 @@ public final class Paywall {
 @MainActor
 final class PaywallSession {
     enum End: Sendable, Hashable {
-        case purchased, restored, entitled, openOffer, notShown
+        case purchased, restored, entitled, openOffer, notShown, removed
         case closed([CampaignPaywallClose])
     }
 
@@ -526,6 +543,7 @@ final class PaywallSession {
     func run() async -> End {
         while let top = stack.last {
             let end = await presenter.waitStep(top.handle)
+            if wasRemoved { return await endRemoved(end) }
             switch end {
             case .entitled:
                 await close()
@@ -578,12 +596,34 @@ final class PaywallSession {
                 return .closed(takeCloses())
             }
             if !(await show(to, presentation: presentation, from: top.id, via: input.name)) {
+                if wasRemoved { return await endRemoved(end) }
                 await close()
                 await paywall.recordDeclines(takeCloses())
                 return .closed([])
             }
         }
         return .closed([])
+    }
+
+    var wasRemoved: Bool {
+        stack.contains { $0.handle.removal?.wasRemoved == true }
+    }
+
+    private func endRemoved(_ end: PaywallStepEnd) async -> End {
+        switch end {
+        case .purchased:
+            await close(.purchased)
+            return .purchased
+        case .restored:
+            await close(.purchased)
+            return .restored
+        case .entitled:
+            await close()
+            return .entitled
+        default:
+            await leave()
+            return .removed
+        }
     }
 
     func reopenBase(banner: Bool) async -> Bool {
@@ -603,7 +643,7 @@ final class PaywallSession {
         return true
     }
 
-    private func leave() async {
+    func leave() async {
         expiry?.cancel()
         guard let base = stack.first else { return }
         await presenter.leaveStep(base.handle)

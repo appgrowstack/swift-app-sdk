@@ -19,11 +19,13 @@ public final class FakePaywallPresenter: PaywallPresenting {
         case open, replace, reopen, minimal
     }
 
+    @MainActor
     private final class Step {
         var request: RemoteScreenRequest?
         var pending: [PaywallStepEnd] = []
         var waiter: CheckedContinuation<PaywallStepEnd, Never>?
         var closed = false
+        let removal = ScreenRemoval()
     }
 
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
@@ -75,7 +77,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
         if openTakesMs > 0 { await SystemRemoteScreenClock().sleep(ms: openTakesMs) }
         presented(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: presentAt, presentAtMs: presentAt,
                                         presentedAtMs: SystemRemoteScreenClock().nowMs()))
-        return PaywallStepHandle(id)
+        return PaywallStepHandle(id, removal: steps[id]?.removal)
     }
 
     public func replaceStep(_ handle: PaywallStepHandle, with request: RemoteScreenRequest,
@@ -129,6 +131,11 @@ public final class FakePaywallPresenter: PaywallPresenting {
         if let top = order.last, leaving.contains(top) { end(.personChanged) }
     }
 
+    package func appRemoves(_ handles: [Int], end: PaywallStepEnd = .closed(.action)) {
+        for id in handles { steps[id]?.removal.mark() }
+        self.end(end)
+    }
+
     public func interruptSteps(_ end: PaywallStepEnd) {
         self.end(end)
     }
@@ -149,7 +156,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
         let shown = Shown(handle: id, screen: "minimal", flowStep: nil, closeButton: model.closable, offerBanner: false, offer: nil, how: .minimal)
         self.shown.append(shown)
         onShow?(shown)
-        return PaywallStepHandle(id)
+        return PaywallStepHandle(id, removal: steps[id]?.removal)
     }
 
     private func add(_ request: RemoteScreenRequest?) -> Int {

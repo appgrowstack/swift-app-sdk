@@ -178,6 +178,7 @@ public struct RemoteScreenRequest: Sendable {
     public var paywall: RemoteScreenPaywallContext?
     public var surface: ScreenSurface?
     package var personTurn: Int?
+    package var removal: ScreenRemoval?
 
     public init(screen: RemoteScreenSpec, screens: [String: RemoteScreenSpec] = [:], placement: String, source: String? = nil, campaign: String? = nil,
                 priceTier: String? = nil, offering: String? = nil, setVersion: Int = 0,

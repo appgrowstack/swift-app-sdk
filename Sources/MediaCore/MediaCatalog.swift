@@ -2,7 +2,7 @@ import Foundation
 
 public enum MediaSDK {
     public static let name = "swift-app-media"
-    public static let version = "0.37.0"
+    public static let version = "0.37.1"
 }
 
 public enum MediaKind: String, Sendable, Hashable, Codable {

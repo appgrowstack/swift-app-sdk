@@ -435,6 +435,86 @@ struct PaywallTests {
         #expect(box.declinedScreens() == ["paywall_main"])
     }
 
+    private func expectNothingFollows(_ box: PaywallHarness, _ outcome: Task<PaywallOutcome, Never>, shown: Int, declined: [String] = [],
+                                      dismissed: [String] = []) async {
+        await box.waitShown(shown + 1)
+        #expect(box.presenter.shown.count == shown)
+        #expect(box.presenter.openHandles.isEmpty)
+        while !box.presenter.openHandles.isEmpty {
+            box.presenter.end(.restored)
+            await Task.yield()
+        }
+        #expect(await outcome.value == .closed)
+        #expect(box.declinedScreens() == declined)
+        #expect(box.campaigns("campaign_dismissed") == dismissed)
+        #expect(box.gate()?["feature_called"] == .bool(false))
+    }
+
+    @Test func aPaywallRemovedByTheAppShowsNoFollowUp() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.appRemoves(box.presenter.openHandles)
+        await expectNothingFollows(box, outcome, shown: 1)
+    }
+
+    @Test(arguments: [true, false]) func aFollowUpRemovedByTheAppDoesNotBringThePaywallBack(_ withThePaywall: Bool) async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.closed(.closeButton))
+        await box.waitShown(2)
+        let handles = box.presenter.openHandles
+        box.presenter.appRemoves(withThePaywall ? handles : [handles[1]])
+        await expectNothingFollows(box, outcome, shown: 2, declined: ["paywall_main"], dismissed: ["onboarding-hard"])
+    }
+
+    @Test(arguments: [true, false]) func anOfferFromTheBannerRemovedByTheAppDoesNotBringThePaywallBack(_ withThePaywall: Bool) async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        await box.windows.start(CampaignTimedOffer(id: "annual_first_year", offering: "annual_offer", windowMinutes: 15))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.openOffer)
+        await box.waitShown(2)
+        let handles = box.presenter.openHandles
+        box.presenter.appRemoves(withThePaywall ? handles : [handles[1]])
+        await expectNothingFollows(box, outcome, shown: 2)
+    }
+
+    @Test(arguments: [PaywallStepEnd.closed(.action), .next("back")])
+    func aFlowRemovedByTheAppShowsNoOtherStep(_ end: PaywallStepEnd) async {
+        let box = PaywallHarness()
+        let flow: [String: Any] = ["start": "plans", "steps": [
+            "plans": ["screen": "paywall_main", "next": ["confirm": "confirm", "close": "end"]],
+            "confirm": ["screen": "offer_confirm", "next": ["back": "plans", "close": "plans"]],
+        ]]
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("flow", placements: ["onboarding_end"], flow: flow, paywall: ["gate": "purchase", "close_button": "always"]),
+        ], placements: ["onboarding_end": ["fallback_gate": "purchase"]]))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.end(.next("confirm"))
+        await box.waitShown(2)
+        box.presenter.appRemoves(box.presenter.openHandles, end: end)
+        await expectNothingFollows(box, outcome, shown: 2)
+    }
+
+    @Test func aPurchaseThatEndsAfterTheRemovalIsStillAPurchase() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet(hardWithFollowUp))
+        let outcome = Task { await paywall.recommend("onboarding_end") }
+        await box.waitShown(1)
+        box.presenter.onPurchased?(StoreTransaction(store: .appStore, productID: "app_annual", originalID: "o1", purchasedAt: box.clock.now,
+                                                    environment: .xcode, signed: "s"))
+        box.presenter.appRemoves(box.presenter.openHandles, end: .purchased)
+        #expect(await outcome.value == .purchased(productID: "app_annual"))
+        #expect(box.gate()?["feature_called"] == .bool(true))
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+
     @Test func aHardPaywallMadeForAPersonClosesWithThemWithoutCallingTheFeature() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet(hardWithFollowUp, placements: ["onboarding_end": ["fallback_gate": "purchase"]]))

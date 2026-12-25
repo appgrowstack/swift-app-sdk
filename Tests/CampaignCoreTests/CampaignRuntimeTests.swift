@@ -34,6 +34,7 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
     private(set) var personTurn = 0
     var inlineAgain: (@MainActor (RemoteScreenRequest, [String: RemoteScreenFact]) async -> RemoteScreenRequest?)?
     var leftWithThePerson = false
+    var isRemovedByTheApp = false
 
     func changePerson() {
         personTurn += 1
@@ -75,6 +76,7 @@ final class FakeCampaignScreens: CampaignScreenPresenting {
         report(RemoteScreenPresented(screen: request.screen.id, render: .prepared, miss: .none, readyAtMs: at, presentAtMs: at,
                                      presentedAtMs: at))
         lastPaywallClose = closes[request.screen.id]
+        if isRemovedByTheApp { request.removal?.mark() }
         return results[request.screen.id] ?? result
     }
 

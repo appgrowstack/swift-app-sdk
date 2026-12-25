@@ -231,7 +231,7 @@ Main types.
 |---|---|
 | `CampaignRuntime`, `CampaignFacts`, `CampaignPricing`, `CampaignPlacementResult` | Runs a `screen` campaign from the tap; the facts by name; the person's pricing; what `register` answers |
 | `CampaignScreenPresenting` | The port the runtime shows screens through; `RemoteScreenHost` implements it |
-| `RemoteScreenHost` (`CampaignWebKit`) | Shows a remote screen in a web view and answers a `RemoteScreenResult` |
+| `RemoteScreenHost` (`CampaignWebKit`) | Shows a remote screen in a web view and answers a `RemoteScreenResult`. When the app removes the screen under it, the answer is `closed`, or the result of a purchase that was running. It is not a decline, and nothing opens after it |
 | `RemoteScreenRequest`, `RemoteScreenResult`, `RemoteScreenSpec` | What to show, how it ended, and a screen as the set describes it |
 | `RemoteScreenBundles`, `RemoteScreenBundleFetching`, `RemoteScreenBundleStore` | Bundles fetched by sha256 and kept on the device (`FileRemoteScreenBundleStore`) |
 | `RemoteScreenPurchasing` | The port the host buys and restores through; your purchase code implements it |

@@ -5,9 +5,21 @@ import RulesCore
 
 public struct PaywallStepHandle: Sendable, Hashable {
     public let id: Int
+    package let removal: ScreenRemoval?
 
     public init(_ id: Int) {
+        self.init(id, removal: nil)
+    }
+
+    package init(_ id: Int, removal: ScreenRemoval?) {
         self.id = id
+        self.removal = removal
+    }
+
+    public static func == (left: PaywallStepHandle, right: PaywallStepHandle) -> Bool { left.id == right.id }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
     }
 }
 
@@ -73,6 +85,7 @@ public final class MinimalPaywallModel {
     @ObservationIgnored public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     @ObservationIgnored private let purchases: ScreenPurchases
     @ObservationIgnored private let offering: OfferingID
+    @ObservationIgnored private var wasRemovedDuringStoreCall = false
 
     public init(appName: String, legal: CampaignLegal?, purchasing: any StorePurchasing, entitlements: EntitlementResolver? = nil,
                 offering: OfferingID = "default") {
@@ -98,10 +111,12 @@ public final class MinimalPaywallModel {
         case .purchased(let transaction):
             onPurchased?(transaction)
             onEnd?(.purchased)
+            return
         case .pending: notice = .pending
         case .failed: notice = .purchaseFailed
         case .cancelled: break
         }
+        if wasRemovedDuringStoreCall { screenWasRemoved() }
     }
 
     public func restore() async {
@@ -112,14 +127,23 @@ public final class MinimalPaywallModel {
         let outcome = await purchases.restore()
         phase = before
         switch outcome {
-        case .restored(let transactions) where !transactions.isEmpty: onEnd?(.restored)
+        case .restored(let transactions) where !transactions.isEmpty:
+            onEnd?(.restored)
+            return
         case .restored, .nothingToRestore: notice = .nothingToRestore
         case .failed: notice = .restoreFailed
         }
+        if wasRemovedDuringStoreCall { screenWasRemoved() }
     }
 
     public func entitled() {
         onEnd?(.entitled)
+    }
+
+    package func screenWasRemoved() {
+        wasRemovedDuringStoreCall = phase == .purchasing || phase == .restoring
+        guard !wasRemovedDuringStoreCall else { return }
+        onEnd?(.closed(.action))
     }
 
     public func close() {

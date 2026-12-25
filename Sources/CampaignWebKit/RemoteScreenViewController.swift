@@ -6,6 +6,7 @@ import WebKit
 @MainActor
 final class RemoteScreenViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
     private(set) var run: RemoteScreenRun
+    let goneWatch = RemoteScreenGoneWatch()
     private var webView: WKWebView
     private let closeButton = UIButton(type: .system)
     private var contentReady: Bool
@@ -71,6 +72,16 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         ])
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        goneWatch.appearing(self)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        goneWatch.disappeared(self)
+    }
+
     private func pin(_ webView: WKWebView) {
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(webView, at: 0)
@@ -117,6 +128,7 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        goneWatch.closedByHand()
         run.nativeClose(.swipe)
     }
 }

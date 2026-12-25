@@ -50,6 +50,19 @@ struct CampaignDeclineTests {
         #expect(harness.engine.paywallDeclines == 1)
     }
 
+    @Test func aPaywallRemovedByTheAppIsNotADeclineAndOpensNothing() async {
+        let harness = Harness(), screens = FakeCampaignScreens()
+        screens.results = ["paywall_a": .closed]
+        screens.closes = ["paywall_a": close("locked_feature", .declined, campaign: "paywall-locked", screen: "paywall_a")]
+        screens.isRemovedByTheApp = true
+        let runtime = await runtime(harness, screens)
+        #expect(await runtime.register("locked_feature") == .closed)
+        #expect(screens.presented.map(\.screen.id) == ["paywall_a"])
+        #expect(harness.count("paywall_declined") == 0)
+        #expect(harness.count("campaign_dismissed") == 0)
+        #expect(harness.engine.paywallDeclines == 0)
+    }
+
     @Test func aCancelledPurchaseSheetSendsAbandonedAndOpensAfterAbandon() async {
         let harness = Harness(), screens = FakeCampaignScreens()
         screens.results = ["paywall_a": .closed, "paywall_offer": .closed]

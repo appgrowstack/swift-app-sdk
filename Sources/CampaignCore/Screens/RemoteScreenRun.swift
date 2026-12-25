@@ -119,6 +119,8 @@ public final class RemoteScreenRun {
     public var onStepEnd: ((RemoteScreenStepEnd) -> Void)?
     public var onGone: (() -> Void)?
     package var onLeave: (() -> Void)?
+    package var onRemoved: (() -> Void)?
+    package private(set) var wasRemoved = false
     package private(set) var leftWithThePerson = false
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     public private(set) var paywallClose: CampaignPaywallClose?
@@ -155,6 +157,8 @@ public final class RemoteScreenRun {
     private var timeout: Task<Void, Never>?
     private var restored = false
     private var waitingForPurchase: [Int]?
+    private var storeCalls = 0
+    private var wasRemovedDuringStoreCall = false
 
     public convenience init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
                 entitlements: EntitlementResolver? = nil, packages: [PurchasePackage] = [],
@@ -355,6 +359,7 @@ public final class RemoteScreenRun {
         surface?.pause()
         held = []
         restored = false
+        wasRemovedDuringStoreCall = false
         paywallClose = nil
         answeredAtMs = nil
         applying = [:]
@@ -399,8 +404,17 @@ public final class RemoteScreenRun {
         handle(machine.step(.nativeClose(atMs: now, how: how)))
     }
 
+    package func screenWasRemoved() {
+        guard !leftWithThePerson, !wasRemoved, !phase.isDone else { return }
+        wasRemovedDuringStoreCall = storeCalls > 0
+        guard !wasRemovedDuringStoreCall else { return }
+        wasRemoved = true
+        onRemoved?()
+        tearDown()
+    }
+
     package func leaveWithThePerson() {
-        guard !leftWithThePerson, !phase.isDone else { return }
+        guard !leftWithThePerson, !wasRemoved, !phase.isDone else { return }
         leftWithThePerson = true
         onLeave?()
         tearDown()
@@ -473,7 +487,7 @@ public final class RemoteScreenRun {
     }
 
     private func handle(_ step: RemoteScreenHostStep) {
-        guard !leftWithThePerson else { return }
+        guard !leftWithThePerson, !wasRemoved else { return }
         if let push = step.push { self.push(push.json.text) }
         if step.state.phase == .shown, timings.readyAtMs == nil, step.effects.contains(where: { if case .show = $0 { true } else { false } }) {
             timings.readyAtMs = clock.nowMs()
@@ -495,6 +509,7 @@ public final class RemoteScreenRun {
             if waitingForPurchase != nil { waitingForPurchase?.append(id); return }
             waitingForPurchase = []
         }
+        storeCalls += 1
         Task { @MainActor in await self.answer(call) }
     }
 
@@ -545,10 +560,13 @@ public final class RemoteScreenRun {
             sameAnswer = waitingForPurchase ?? []
             waitingForPurchase = nil
         }
+        storeCalls -= 1
         handle(machine.settle(call, answer, at: now))
+        let wasRemoved = wasRemovedDuringStoreCall
+        if wasRemoved { screenWasRemoved() }
         guard case .purchase(let result) = answer else { return }
         for id in sameAnswer { surface?.deliver(RemoteScreenHostRules.reply(id, result: .string(result.rawValue))) }
-        if result == .failed, request.paywall?.step != nil { onStepEnd?(.failed) }
+        if result == .failed, !wasRemoved, request.paywall?.step != nil { onStepEnd?(.failed) }
     }
 
     public var wasRestored: Bool { restored }
