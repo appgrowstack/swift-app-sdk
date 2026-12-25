@@ -135,12 +135,18 @@ public final class RemoteScreenRun {
     private let purchases: ScreenPurchases?
     public private(set) var packages: [PurchasePackage]
     private let actions: [String: RemoteScreenAppAction]
+    private let applies: [String: RemoteScreenAppApply]
     private let platform: RemoteScreenPlatform
     private let clock: any RemoteScreenClock
     private let startedAtMs: Int
     private let record: @Sendable (RemoteScreenEvent) -> Void
     private let paywallCount: @MainActor () -> Int
     private let surfaceFeed: ScreenSurfaceFeed?
+    private let openTurn: (ScreenSurfaceAsk) -> ScreenSurfaceFeed?
+    private var turnFeeds: [Int: ScreenSurfaceFeed] = [:]
+    private var applying: [Int: [Int]] = [:]
+    private var showing = 0
+    private var answeredAtMs: Int?
     private var pushesBeforeTheFirstMessage: [String]?
     private var outcome: LoadOutcome?
     private var waiting: CheckedContinuation<LoadOutcome, Never>?
@@ -154,18 +160,22 @@ public final class RemoteScreenRun {
                 entitlements: EntitlementResolver? = nil, packages: [PurchasePackage] = [],
                 actions: [String: RemoteScreenAppAction], platform: RemoteScreenPlatform, clock: any RemoteScreenClock,
                 timings: RemoteScreenTimings, paywallCount: @escaping @MainActor () -> Int = { 1 }, held: [RemoteScreenEvent]? = nil,
-                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                applies: [String: RemoteScreenAppApply] = [:], record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.init(request: request, setup: setup, purchasing: purchasing, entitlements: entitlements, packages: packages, actions: actions,
-                  platform: platform, clock: clock, timings: timings, paywallCount: paywallCount, held: held, surfaceFeed: nil, record: record)
+                  platform: platform, clock: clock, timings: timings, paywallCount: paywallCount, held: held, surfaceFeed: nil, applies: applies,
+                  record: record)
     }
 
     init(request: RemoteScreenRequest, setup: RemoteScreenHostSetup, purchasing: (any StorePurchasing)?,
          entitlements: EntitlementResolver?, packages: [PurchasePackage], actions: [String: RemoteScreenAppAction],
          platform: RemoteScreenPlatform, clock: any RemoteScreenClock, timings: RemoteScreenTimings,
          paywallCount: @escaping @MainActor () -> Int, held: [RemoteScreenEvent]?, surfaceFeed: ScreenSurfaceFeed?,
+         applies: [String: RemoteScreenAppApply], openTurn: @escaping (ScreenSurfaceAsk) -> ScreenSurfaceFeed? = { _ in nil },
          record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.request = request
         self.surfaceFeed = surfaceFeed
+        self.applies = applies
+        self.openTurn = openTurn
         self.held = held
         self.paywallCount = paywallCount
         self.purchases = purchasing.map { ScreenPurchases(purchasing: $0, entitlements: entitlements) }
@@ -206,7 +216,40 @@ public final class RemoteScreenRun {
         handle(machine.step(.surface(atMs: now, arrived)))
     }
 
+    package var isAnswering: Bool {
+        guard let answeredAtMs, !phase.isDone else { return false }
+        return !applying.isEmpty || clock.nowMs() - answeredAtMs < RemoteScreenHostRules.answeringMs
+    }
+
+    private func turnArrived(_ arrived: ScreenSurface, _ n: Int) {
+        handle(machine.step(.surface(atMs: now, arrived, turn: n)))
+    }
+
+    private func ask(_ n: Int, step: String, answers: [String: JSONValue]) {
+        guard let surfaceFeed, let first = surfaceFeed.call, let feed = openTurn(surfaceFeed.ask.with(turn: ScreenSurfaceTurn(
+            step: step, answers: answers, thread: first, after: call(before: answers) ?? first))) else {
+            return turnArrived(ScreenSurface(state: .failed), n)
+        }
+        turnFeeds[n] = feed
+        feed.onArrival = { [weak self] arrived in self?.turnArrived(arrived, n) }
+    }
+
+    private func call(before answers: [String: JSONValue]) -> String? {
+        turnFeeds.values
+            .filter { feed in
+                guard let earlier = feed.ask.turn?.answers, feed.call != nil else { return false }
+                return earlier.count < answers.count && earlier.allSatisfy { answers[$0] == $1 }
+            }
+            .max { ($0.ask.turn?.answers.count ?? 0) < ($1.ask.turn?.answers.count ?? 0) }?.call
+    }
+
+    private func stopTurns() {
+        turnFeeds.values.forEach { $0.stop() }
+        turnFeeds = [:]
+    }
+
     private func stopSurface() {
+        stopTurns()
         guard let surfaceFeed, surfaceFeed.isOpen else { return }
         surfaceFeed.stop()
         surfaceArrived(ScreenSurface(state: .failed))
@@ -313,6 +356,9 @@ public final class RemoteScreenRun {
         held = []
         restored = false
         paywallClose = nil
+        answeredAtMs = nil
+        applying = [:]
+        showing += 1
         paywall = RemoteScreenPaywallRecorder(plan: machine.setup.plan)
         timings = RemoteScreenTimings(registeredAtMs: clock.nowMs())
         handle(machine.step(.reset(atMs: now)))
@@ -395,6 +441,10 @@ public final class RemoteScreenRun {
         event.name == "screen_action" && event.props["action"] == .string("plan_selected")
     }
 
+    static func isAnswer(_ event: RemoteScreenEvent) -> Bool {
+        event.name == "screen_action" && event.props["action"] == .string("surface_answer")
+    }
+
     public func markShown() {
         paywall.shown(at: Date(), nth: paywallCount).forEach(record)
     }
@@ -402,6 +452,7 @@ public final class RemoteScreenRun {
     public func tearDown() {
         timeout?.cancel()
         surfaceFeed?.stop()
+        stopTurns()
         surface?.tearDown()
         surface = nil
         resolve(.failed)
@@ -428,6 +479,7 @@ public final class RemoteScreenRun {
             timings.readyAtMs = clock.nowMs()
         }
         if step.events.contains(where: Self.isPlanSelection) { paywall.selectedPlan() }
+        if step.applying != nil || step.effects.contains(where: \.isTurn) || step.events.contains(where: Self.isAnswer) { answeredAtMs = clock.nowMs() }
         if held != nil {
             held?.append(contentsOf: step.events)
         } else {
@@ -437,12 +489,35 @@ public final class RemoteScreenRun {
         for effect in step.effects where held == nil || !effect.waitsForSight { perform(effect) }
         if step.state.phase == .shown { timeout?.cancel(); settleWaiters(true) }
         if step.state.phase == .failed { timeout?.cancel(); settleWaiters(false) }
+        if let call = step.applying { answer(call) }
         guard let call = step.waiting else { return }
         if case .purchase(let id, _) = call {
             if waitingForPurchase != nil { waitingForPurchase?.append(id); return }
             waitingForPurchase = []
         }
         Task { @MainActor in await self.answer(call) }
+    }
+
+    private func answer(_ call: RemoteScreenApplyCall) {
+        let tap = call.apply.tap
+        if applying[tap] != nil {
+            applying[tap]?.append(call.id)
+            return
+        }
+        guard held == nil, let app = applies[call.apply.name] else { return handle(machine.settle(call, .failed)) }
+        applying[tap] = []
+        let asked = showing
+        Task { @MainActor in
+            let result = await app.run(call.apply)
+            guard asked == showing else {
+                RemoteScreenHostRules.settle(machine.setup, machine.state, call, result).events.forEach(record)
+                return
+            }
+            let sameTap = applying.removeValue(forKey: tap) ?? []
+            answeredAtMs = clock.nowMs()
+            handle(machine.settle(call, result))
+            for id in sameTap { surface?.deliver(RemoteScreenHostRules.reply(id, result: .string(result.rawValue))) }
+        }
     }
 
     private func answer(_ call: RemoteScreenStoreCall) async {
@@ -496,9 +571,11 @@ public final class RemoteScreenRun {
             onStepEnd?(.next(name))
         case .openOffer:
             onStepEnd?(.openOffer)
-        case .report:
-            surfaceFeed?.report()
-        case .purchase, .restore:
+        case .report(let turn):
+            (turn.map { turnFeeds[$0] } ?? surfaceFeed)?.report()
+        case .turn(let n, let step, let answers):
+            ask(n, step: step, answers: answers)
+        case .purchase, .restore, .apply:
             break
         case .action(let name, let args):
             if let action = actions[name] { Task { @MainActor in await action.run(args) } }
@@ -523,6 +600,7 @@ public final class RemoteScreenOpener {
     private let entitlements: EntitlementResolver?
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     private let actions: [String: RemoteScreenAppAction]
+    private let applies: [String: RemoteScreenAppApply]
     private let urlHosts: Set<String>
     public let lang: String
     private let region: String
@@ -540,8 +618,10 @@ public final class RemoteScreenOpener {
                 actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String, region: String, platform: RemoteScreenPlatform = .init(),
                 clock: any RemoteScreenClock = SystemRemoteScreenClock(), paywallCount: (@MainActor () -> Int)? = nil,
-                surfaces: ScreenSurfaces? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                surfaces: ScreenSurfaces? = nil, applies: [RemoteScreenAppApply] = [],
+                record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         self.surfaces = surfaces
+        self.applies = Dictionary(applies.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         personID = surfaces?.person()
         let shownPaywalls = RemoteScreenShownPaywalls()
         self.paywallCount = paywallCount ?? { shownPaywalls.next() }
@@ -648,10 +728,12 @@ public final class RemoteScreenOpener {
             let setup = RemoteScreenHostSetup(
                 plan: RemoteScreenPlan(shown), lang: lang, region: region, actions: actions.mapValues(\.args), urlHosts: urlHosts,
                 products: products, screenFacts: spec.facts, facts: request.facts, step: request.paywall?.step, offer: request.paywall?.offer,
-                closable: request.paywall?.closable, surface: composed)
+                closable: request.paywall?.closable, surface: composed, applies: applies.mapValues(\.args))
             let run = RemoteScreenRun(request: shown, setup: setup, purchasing: purchasing, entitlements: entitlements, packages: packages,
                                       actions: actions, platform: platform, clock: clock, timings: timings, paywallCount: paywallCount,
-                                      held: held, surfaceFeed: surfaceFeed, record: record)
+                                      held: held, surfaceFeed: surfaceFeed, applies: applies,
+                                      openTurn: { [surfaces, person = surfaceFeed?.person] ask in surfaces?.open(ask, for: person) },
+                                      record: record)
             run.onPurchased = { [weak self] transaction in self?.onPurchased?(transaction) }
             let surface = makeSurface(shown, data, setup.context)
             guard waits else {

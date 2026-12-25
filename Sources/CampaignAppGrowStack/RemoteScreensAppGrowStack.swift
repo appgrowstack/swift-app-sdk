@@ -62,12 +62,14 @@ extension AppGrowStack {
     public func remoteScreenHost(purchases: AppGrowStackPurchases?, actions: [RemoteScreenAppAction] = [],
                                  urlHosts: Set<String> = [], store: any RemoteScreenBundleStore = FileRemoteScreenBundleStore(),
                                  paywallCount: (@MainActor () -> Int)? = nil, userToken: (@Sendable () async -> String?)? = nil,
+                                 applies: [RemoteScreenAppApply] = [],
                                  record: @escaping @Sendable (RemoteScreenEvent) -> Void) -> RemoteScreenHost {
         record(startEvent)
         if let misconfiguration { record(Self.misconfiguredEvent(misconfiguration)) }
         let host = RemoteScreenHost(bundles: screenBundles(store: store), purchasing: purchases?.purchasing, entitlements: purchases?.entitlements,
                                     actions: actions, urlHosts: urlHosts,
-                                    paywallCount: paywallCount, surfaces: userToken.map(screenSurfaces(userToken:)), record: record)
+                                    paywallCount: paywallCount, surfaces: userToken.map(screenSurfaces(userToken:)), applies: applies,
+                                    record: record)
         onPersonChange { [weak host] in
             guard Thread.isMainThread else {
                 Task { @MainActor in host?.personChanged() }

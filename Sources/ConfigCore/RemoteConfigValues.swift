@@ -3,7 +3,7 @@ import RulesCore
 
 public enum ConfigSDK {
     public static let name = "swift-app-config"
-    public static let version = "0.33.0"
+    public static let version = "0.34.0"
 }
 
 public final class RemoteConfigValues: @unchecked Sendable {

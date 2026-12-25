@@ -5,7 +5,7 @@ import StoreKit
 
 public enum AppGrowStackSDK {
     public static let name = "swift-appgrowstack"
-    public static let version = "0.33.0"
+    public static let version = "0.34.0"
 }
 
 public struct AppGrowStackAssignment: Sendable, Hashable {

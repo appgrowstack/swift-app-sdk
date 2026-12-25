@@ -52,7 +52,8 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
                 actions: [RemoteScreenAppAction] = [],
                 urlHosts: Set<String> = [], lang: String = Bundle.main.preferredLocalizations.first ?? "en",
                 region: String = Locale.current.region?.identifier ?? "US", clock: any RemoteScreenClock = SystemRemoteScreenClock(),
-                paywallCount: (@MainActor () -> Int)? = nil, surfaces: ScreenSurfaces? = nil, record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
+                paywallCount: (@MainActor () -> Int)? = nil, surfaces: ScreenSurfaces? = nil,
+                applies: [RemoteScreenAppApply] = [], record: @escaping @Sendable (RemoteScreenEvent) -> Void) {
         let platform = RemoteScreenPlatform(
             openURL: { url in
                 #if canImport(UIKit)
@@ -62,7 +63,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
             haptic: { RemoteScreenHaptics.play($0) })
         opener = RemoteScreenOpener(bundles: bundles, purchasing: purchasing, entitlements: entitlements, actions: actions, urlHosts: urlHosts,
                                     lang: lang, region: region, platform: platform, clock: clock, paywallCount: paywallCount,
-                                    surfaces: surfaces, record: record)
+                                    surfaces: surfaces, applies: applies, record: record)
         #if canImport(UIKit)
         memoryWarnings = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main

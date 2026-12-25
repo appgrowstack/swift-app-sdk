@@ -109,6 +109,40 @@ struct RemoteScreenSlotTests {
         #expect(await fetcher.asks.map(\.facts) == [["count": .int(5)], ["count": .int(6)]])
     }
 
+    private func answer(_ card: RemoteScreenCard) {
+        card.inline?.run.receive(#"{"id":9,"method":"track","args":{"name":"surface_answer","props":{"input":"want","option":"easier"}}}"#,
+                                 from: RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: sha))
+    }
+
+    @Test func aCardBeingAnsweredIsNotMadeAgainWhenItsFactsChange() async throws {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        let before = try #require(card.inline)
+        answer(card)
+        card.update(["count": .int(6)])
+        for _ in 0..<50 { runWebKitOnce(); await Task.yield() }
+        #expect(card.inline === before)
+        #expect(before.run.isUsable)
+        #expect(await fetcher.asks.count == 1)
+    }
+
+    @Test func aCardAnsweredWhileItIsMadeAgainStays() async throws {
+        resolve()
+        remake()
+        let card = RemoteScreenCard()
+        card.show(ask(host, facts: ["count": .int(5)]))
+        await until { card.inline != nil }
+        let before = try #require(card.inline)
+        card.update(["count": .int(6)])
+        answer(card)
+        await until { await fetcher.ended == 1 }
+        #expect(card.inline === before)
+        #expect(before.run.isUsable)
+    }
+
     private func pages(in view: NSView) -> [WKWebView] {
         ((view as? WKWebView).map { [$0] } ?? []) + view.subviews.flatMap(pages)
     }

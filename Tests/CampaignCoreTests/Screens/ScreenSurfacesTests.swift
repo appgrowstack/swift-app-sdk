@@ -450,3 +450,216 @@ struct RemoteScreenRunSurfaceTests {
         #expect(await fetcher.asks.isEmpty)
     }
 }
+
+@MainActor
+private final class AppSettings {
+    var applied: [RemoteScreenApply] = []
+    var result = RemoteScreenApplyResult.done
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func apply(_ apply: RemoteScreenApply) async -> RemoteScreenApplyResult {
+        applied.append(apply)
+        await withCheckedContinuation { waiting.append($0) }
+        return result
+    }
+
+    func answer() {
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct RemoteScreenRunDialogTests {
+    private let clock = SteppedRemoteScreenClock()
+    private let fetcher = FakeScreenSurfaceFetcher()
+    private let sink = RecordingRemoteScreenSink()
+    private let settings = AppSettings()
+
+    private func open(holding: Bool = false) async throws -> (run: RemoteScreenRun, page: FakeRemoteScreenSurface) {
+        let opener = RemoteScreenOpener(
+            bundles: RemoteScreenBundles(fetcher: FakeRemoteScreenBundleFetcher([:]), store: MemoryRemoteScreenBundleStore([sha: page])),
+            purchasing: nil, lang: "ja", region: "JP", clock: clock,
+            surfaces: ScreenSurfaces(fetcher: fetcher, store: MemoryScreenSurfaceStore(), clock: clock),
+            applies: [RemoteScreenAppApply("set_week_times", args: ["times": RemoteScreenActionArg(.int, required: true)], run: settings.apply)],
+            record: sink.record)
+        let request = RemoteScreenRequest(
+            screen: RemoteScreenSpec(id: "card", sha256: sha, kind: .card, minHost: ["ios": "0.1.0"], facts: ["count"],
+                                     surface: ScreenSurfaceSpec(task: "week_review", send: ["count"])),
+            placement: "home", facts: ["count": .int(5)])
+        let page = FakeRemoteScreenSurface(.ready(height: 200))
+        let run = try #require(await opener.open(request, holding: holding, waits: false) { _, _, _ in page })
+        return (run, page)
+    }
+
+    private func composed(_ run: RemoteScreenRun) async {
+        await until { await fetcher.asks.count == 1 }
+        await fetcher.send(whole)
+        await until { run.setup.surface?.state == .done }
+    }
+
+    private func send(_ run: RemoteScreenRun, _ text: String) {
+        run.receive(text, from: RemoteScreenOrigin(isMainFrame: true, scheme: RemoteScreenOrigin.scheme, host: sha))
+    }
+
+    private func turn(_ run: RemoteScreenRun, id: Int, n: Int, _ answers: String) {
+        send(run, #"{"id":\#(id),"method":"turn","args":{"n":\#(n),"step":"pace","answers":\#(answers)}}"#)
+    }
+
+    private func apply(_ run: RemoteScreenRun, id: Int, tap: Int = 1) {
+        send(run, #"{"id":\#(id),"method":"apply","args":{"name":"set_week_times","args":{"times":3},"before":{"times":5},"tap":\#(tap)}}"#)
+    }
+
+    private func result(_ page: FakeRemoteScreenSurface, id: Int) -> String? {
+        page.delivered.compactMap { JSONValue.parse($0)?.object }.first { $0["id"] == .int(id) }?["result"]?.string
+    }
+
+    private func finish(turn index: Int, call: String) async {
+        await until { await fetcher.asks.count == index + 1 }
+        await fetcher.send(whole.replacingOccurrences(of: "aic_A1b2C3d4E5f6G7h8I9j0", with: call), to: index)
+    }
+
+    @Test func aTurnIsComposedFromTheFirstCallAndReachesThePageWithItsNumber() async throws {
+        let (run, page) = try await open()
+        await composed(run)
+        turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
+        await finish(turn: 1, call: "aic_second00000000000000")
+        await until { run.setup.surface?.turns[1]?.state == .done }
+        #expect(await fetcher.asks[1].turn == ScreenSurfaceTurn(step: "pace", answers: ["want": .string("easier")], thread: call, after: call))
+        #expect(await fetcher.asks[1].facts == ["count": .int(5)])
+        let pushed = page.pushes.filter { $0.object?["turn"] == .int(1) }
+        #expect(pushed.flatMap { $0.object?["operations"]?.array ?? [] }.count == 2)
+        #expect(run.setup.surface?.operations.count == 2)
+    }
+
+    @Test func aTurnFollowsTheCallItsAnswersCameFrom() async throws {
+        let (run, _) = try await open()
+        await composed(run)
+        turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
+        await finish(turn: 1, call: "aic_second00000000000000")
+        await until { run.setup.surface?.turns[1]?.state == .done }
+        turn(run, id: 3, n: 2, #"{"want":"easier","times":3}"#)
+        await finish(turn: 2, call: "aic_third000000000000000")
+        turn(run, id: 4, n: 3, #"{"want":"more"}"#)
+        await finish(turn: 3, call: "aic_fourth00000000000000")
+        #expect(await fetcher.asks.map(\.turn?.after) == [nil, call, "aic_second00000000000000", call])
+        #expect(await fetcher.asks.dropFirst().allSatisfy { $0.turn?.thread == call })
+    }
+
+    @Test func aTurnWithoutAFirstCallFailsAtOnce() async throws {
+        let (run, page) = try await open()
+        turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
+        #expect(run.setup.surface?.turns[1]?.state == .failed)
+        #expect(page.pushes.last?.object?["state"] == .string("failed"))
+        run.tearDown()
+    }
+
+    @Test func aReportOfATurnIsForItsOwnCall() async throws {
+        let (run, _) = try await open()
+        await composed(run)
+        turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
+        await finish(turn: 1, call: "aic_second00000000000000")
+        await until { run.setup.surface?.turns[1]?.state == .done }
+        send(run, #"{"id":3,"method":"report","args":{"n":1}}"#)
+        await until { await fetcher.reports == ["aic_second00000000000000"] }
+    }
+
+    @Test func closingStopsReadingATurn() async throws {
+        let (run, _) = try await open()
+        await composed(run)
+        let ended = await fetcher.ended
+        turn(run, id: 2, n: 1, #"{"want":"easier"}"#)
+        await until { await fetcher.asks.count == 2 }
+        run.nativeClose(.closeButton)
+        await until { await fetcher.ended == ended + 1 }
+    }
+
+    @Test func theSameTapAsksTheAppOnceAndBothGetTheAnswer() async throws {
+        let (run, page) = try await open()
+        apply(run, id: 2)
+        apply(run, id: 3)
+        await until { settings.applied.count == 1 }
+        #expect(result(page, id: 2) == nil)
+        settings.answer()
+        await until { result(page, id: 3) != nil }
+        #expect(result(page, id: 2) == "done")
+        #expect(result(page, id: 3) == "done")
+        apply(run, id: 4)
+        #expect(result(page, id: 4) == "done")
+        #expect(settings.applied == [RemoteScreenApply(name: "set_week_times", args: ["times": .int(3)], before: ["times": .int(5)], tap: 1)])
+        #expect(sink.events.filter { $0.props["action"] == .string("apply") }.count == 1)
+        run.tearDown()
+    }
+
+    @Test func aRefusedTapAsksTheAppAgain() async throws {
+        settings.result = .refused
+        let (run, page) = try await open()
+        for id in 2...3 {
+            apply(run, id: id)
+            await until { settings.applied.count == id - 1 }
+            settings.answer()
+            await until { result(page, id: id) == "refused" }
+        }
+        run.tearDown()
+    }
+
+    @Test func theAppFinishesWhatItStartedWhenTheCardIsClosed() async throws {
+        let (run, page) = try await open()
+        apply(run, id: 2)
+        await until { settings.applied.count == 1 }
+        run.nativeClose(.closeButton)
+        #expect(run.phase == .closed)
+        settings.answer()
+        await until { result(page, id: 2) == "done" }
+        #expect(run.phase == .closed)
+    }
+
+    @Test func anAnswerForTheShowingBeforeIsRecordedButDoesNotCountForTheNext() async throws {
+        let (run, page) = try await open()
+        await composed(run)
+        apply(run, id: 2)
+        await until { settings.applied.count == 1 }
+        run.nativeClose(.closeButton)
+        run.reset()
+        run.reveal(registeredAtMs: 0)
+        settings.answer()
+        await until { sink.events.contains { $0.props["result"] == .string("done") } }
+        #expect(result(page, id: 2) == nil)
+        apply(run, id: 3)
+        await until { settings.applied.count == 2 }
+        settings.answer()
+        await until { result(page, id: 3) == "done" }
+        run.tearDown()
+    }
+
+    @Test func aScreenNobodySeesChangesNothingAndAsksNothing() async throws {
+        let (run, page) = try await open(holding: true)
+        await composed(run)
+        apply(run, id: 2)
+        turn(run, id: 3, n: 1, #"{"want":"easier"}"#)
+        #expect(result(page, id: 2) == "failed")
+        #expect(settings.applied.isEmpty)
+        #expect(await fetcher.asks.count == 1)
+        run.tearDown()
+    }
+
+    @Test func answeringLastsThirtyMinutesAfterTheLastAnswer() async throws {
+        let (run, _) = try await open()
+        #expect(!run.isAnswering)
+        send(run, #"{"id":2,"method":"track","args":{"name":"surface_answer","props":{"input":"want","option":"easier"}}}"#)
+        #expect(run.isAnswering)
+        clock.advance(ms: 20 * 60_000)
+        apply(run, id: 3)
+        await until { settings.applied.count == 1 }
+        clock.advance(ms: 40 * 60_000)
+        #expect(run.isAnswering)
+        settings.answer()
+        await until { sink.events.contains { $0.props["action"] == .string("apply") } }
+        clock.advance(ms: 29 * 60_000)
+        #expect(run.isAnswering)
+        clock.advance(ms: 60_000)
+        #expect(!run.isAnswering)
+        run.tearDown()
+    }
+}

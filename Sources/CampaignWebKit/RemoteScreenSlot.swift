@@ -11,6 +11,7 @@ public struct RemoteScreenSlot: View {
     private let facts: [String: RemoteScreenFact]
     private let height: ClosedRange<Double>
     @Environment(\.remoteScreenHost) private var host
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var card = RemoteScreenCard()
     @State private var width: Double?
 
@@ -26,6 +27,10 @@ public struct RemoteScreenSlot: View {
                 RemoteScreenWebViewRepresentable(webView: shown.webView)
                     .id(ObjectIdentifier(shown))
                     .frame(height: shown.height)
+                    .animation(nil, value: shown.height)
+                    .frame(height: shown.height, alignment: .top)
+                    .clipped()
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: shown.height)
                     .transition(.opacity)
             }
         }
@@ -142,7 +147,7 @@ final class RemoteScreenCard {
 
     private func composeAgainIfFactsChanged() {
         guard loading == nil, let inline, let ask, ask.personTurn == ask.host.personTurn else { return }
-        guard inline.run.request.screen.surface != nil, inline.reads(ask.facts, otherThan: shownFacts) else { return }
+        guard inline.run.request.screen.surface != nil, !inline.run.isAnswering, inline.reads(ask.facts, otherThan: shownFacts) else { return }
         again = inline.run.request
         load(replacing: inline)
     }
@@ -162,6 +167,10 @@ final class RemoteScreenCard {
     private func finish(_ loaded: RemoteScreenInline?, for asked: Ask) {
         loading = nil
         let replaced = inline
+        if let replaced, replaced.run.isAnswering, asked.personTurn == asked.host.personTurn {
+            loaded?.run.tearDown()
+            return
+        }
         guard let loaded else {
             if let replaced {
                 if let ask, ask.personTurn == ask.host.personTurn, replaced.reads(ask.facts, otherThan: asked.facts) {

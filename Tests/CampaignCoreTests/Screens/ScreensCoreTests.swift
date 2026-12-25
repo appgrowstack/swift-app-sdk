@@ -40,20 +40,20 @@ private func fact(_ json: JSONValue) -> RemoteScreenFact? {
     }
 }
 
+private func argsByName(_ declared: JSONValue?) throws -> [String: [String: RemoteScreenActionArg]] {
+    try (declared?.object ?? [:]).mapValues { action in
+        try (action.object?["args"]?.object ?? [:]).mapValues { value in
+            let kind = try #require(value.object?["type"]?.string.flatMap(RemoteScreenActionArg.Kind.init(rawValue:)))
+            return RemoteScreenActionArg(kind, required: value.object?["required"]?.bool ?? false)
+        }
+    }
+}
+
 private func setup(_ json: [String: JSONValue]) throws -> RemoteScreenHostSetup {
     let plan = try #require(json["plan"]?.object)
     let bounds = plan["inline_height"]?.object
     let height = bounds.flatMap { b in b["min"]?.number.flatMap { lo in b["max"]?.number.map { lo...$0 } } }
     let manifest = try #require(json["manifest"]?.object)
-    var actions: [String: [String: RemoteScreenActionArg]] = [:]
-    for (name, action) in manifest["actions"]?.object ?? [:] {
-        var args: [String: RemoteScreenActionArg] = [:]
-        for (arg, value) in action.object?["args"]?.object ?? [:] {
-            let kind = try #require(value.object?["type"]?.string.flatMap(RemoteScreenActionArg.Kind.init(rawValue:)))
-            args[arg] = RemoteScreenActionArg(kind, required: value.object?["required"]?.bool ?? false)
-        }
-        actions[name] = args
-    }
     var facts: [String: RemoteScreenFact] = [:]
     for (name, value) in json["facts"]?.object ?? [:] { facts[name] = fact(value) }
     return RemoteScreenHostSetup(
@@ -64,13 +64,13 @@ private func setup(_ json: [String: JSONValue]) throws -> RemoteScreenHostSetup 
             priceTier: plan["price_tier"]?.string,
             setVersion: try #require(plan["set_version"]?.int), inlineHeight: height),
         lang: try #require(json["lang"]?.string), region: try #require(json["region"]?.string),
-        actions: actions, urlHosts: Set(manifest["url_hosts"]?.array?.compactMap(\.string) ?? []),
+        actions: try argsByName(manifest["actions"]), urlHosts: Set(manifest["url_hosts"]?.array?.compactMap(\.string) ?? []),
         products: json["products"]?.array?.compactMap(RemoteScreenProduct.init(json:)) ?? [],
         screenFacts: json["screen_facts"]?.array?.compactMap(\.string) ?? [], facts: facts,
         step: json["step"]?.object.map { step in
             RemoteScreenFlowStep(next: Set(step["next"]?.array?.compactMap(\.string) ?? []), offerBanner: step["offer_banner"]?.bool ?? false)
         }, offer: RemoteScreenOffer(json: json["offer"]), closable: json["closable"]?.bool,
-        surface: json["surface"].flatMap(ScreenSurface.init(json:)))
+        surface: json["surface"].flatMap(ScreenSurface.init(json:)), applies: try argsByName(manifest["applies"]))
 }
 
 private func input(_ json: [String: JSONValue]) throws -> RemoteScreenHostInput {
@@ -79,7 +79,7 @@ private func input(_ json: [String: JSONValue]) throws -> RemoteScreenHostInput 
     case "message": return .message(atMs: at, try #require(json["message"]?.string))
     case "tick": return .tick(atMs: at)
     case "reset": return .reset(atMs: at)
-    case "surface": return .surface(atMs: at, try #require(ScreenSurface(json: .object(json))))
+    case "surface": return .surface(atMs: at, try #require(ScreenSurface(json: .object(json))), turn: json["turn"]?.int)
     case "update":
         var facts: [String: RemoteScreenFact] = [:]
         for (name, value) in json["facts"]?.object ?? [:] { facts[name] = fact(value) }
@@ -114,6 +114,12 @@ struct BridgeCaseTests {
                 let settled = machine.settle(call, answer, at: try #require(given["at_ms"]?.int))
                 out.reply = settled.reply
                 out.effects += settled.effects
+                out.events += settled.events
+            }
+            if let call = out.applying {
+                let applied = try #require(json["setup"]?.object?["applied"]?.string.flatMap(RemoteScreenApplyResult.init(rawValue:)))
+                let settled = machine.settle(call, applied)
+                out.reply = settled.reply
                 out.events += settled.events
             }
             let reply = try out.reply.map { try #require(JSONValue.parse($0)) } ?? .null

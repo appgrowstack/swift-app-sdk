@@ -186,6 +186,19 @@ await runtime.prepareSurface("week_review", source: "home")
 - **When facts change.** While a card with a `surface` is shown, changing one of the facts its screen reads composes it
   again. The card stays as it is until the new one is ready, then it is replaced. It is removed when there is nothing to show
   for the new values, and a card that the person closed stays closed. Each replacement counts as one more time shown
+- **While the person answers.** A page can ask a question, and compose the next contents from the option the person
+  tapped. From the first answer until 30 minutes after the last one, changed facts do not compose the card again
+- **Changing a setting.** Pass `applies:` to the host to let a page change a setting when the person taps its button. The
+  page can only use the names and arguments you declare. Return `.done` only when the change is saved. `apply.before` has
+  the values the page showed as current: return `.refused` when they no longer match. Undo arrives as another `apply` with
+  the values swapped. The SDK calls `run` once per tap and lets it finish when the card is closed. A page that is
+  prepared but not on screen cannot change anything
+
+  ```swift
+  applies: [RemoteScreenAppApply("set_week_times", args: ["habit": .init(.string, required: true), "times": .init(.int, required: true)]) { apply in
+      await habits.setWeekTimes(apply.args, expecting: apply.before)
+  }]
+  ```
 - **When the person changes.** Call `host.personChanged()` after the app's session has changed (`CampaignAppGrowStack` calls
   it for you). What was kept is removed, reading stops, prepared pages and open screens with a `surface` go away, and
   the cards on screen are composed again. The runtime forgets the facts from `provide(_:cached:)` at once and reads
