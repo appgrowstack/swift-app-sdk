@@ -181,10 +181,12 @@ those screens show their fixed contents.
 
 ```swift
 @MainActor let host = stack.remoteScreenHost(purchases: purchases,
-                                             userToken: { await session.userToken() },
+                                             userToken: { try? await session.userToken() },
                                              record: { event in analytics.track(event.name, event.props) })
 await runtime.prepareSurface("week_review", source: "home")
 ```
+
+`stack.talk(userToken:)` in `TalkAppGrowStack` uses the same token and endpoints for [Talk](talk.md).
 
 When the person signs out, switch the app's session and its own values first, then tell the connector. `forgetPerson()`
 forgets only the person: the price, the first launch and the assignments stay.

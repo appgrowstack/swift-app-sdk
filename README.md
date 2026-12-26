@@ -12,7 +12,7 @@ On-device SDK for iOS apps: analytics, in-app campaigns, remote config, remote s
 ## Installation
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.37.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.38.0")
 ```
 
 ```swift
@@ -32,6 +32,7 @@ Before you move to a new version, read "Before you update" of that version in [C
 | Preview | `PreviewCore`, `PreviewAppGrowStack` | [docs/preview.md](docs/preview.md) |
 | Session records | `SessionsCore`, `SessionsCapture`, `SessionsSwiftUI`, `SessionsTesting` | [docs/sessions.md](docs/sessions.md) |
 | Support | `SupportCore`, `SupportSwiftUI` | [docs/support.md](docs/support.md) |
+| Talk (answers as cards) | `TalkCore`, `TalkAppGrowStack` | [docs/talk.md](docs/talk.md) |
 | Links | `AppLinks` | [docs/links.md](docs/links.md) |
 | Notifications | `RemoteNotifications` | [docs/notifications.md](docs/notifications.md) |
 | Review prompts | `ReviewCore`, `ReviewSwiftUI` | [docs/review.md](docs/review.md) |
@@ -44,7 +45,7 @@ Before you move to a new version, read "Before you update" of that version in [C
 | Actions (one result per tap) | `ActionCore`, `ActionSwiftUI`, `ActionTesting` | [docs/actions.md](docs/actions.md) |
 | Launch order and startup stages | `AppLaunchCore` | [docs/launch.md](docs/launch.md) |
 | Build environment | `AppEnvironment` | [docs/environment.md](docs/environment.md) |
-| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `MediaAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `PurchasesAppGrowStack`, `DebugAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
+| AppGrowStack connectors | `AppGrowStackCore`, `CampaignAppGrowStack`, `ConfigAppGrowStack`, `LinksAppGrowStack`, `MediaAppGrowStack`, `NoticesAppGrowStack`, `NotificationsAppGrowStack`, `SessionsAppGrowStack`, `SupportAppGrowStack`, `TalkAppGrowStack`, `PurchasesAppGrowStack`, `DebugAppGrowStack`, `SetupAppGrowStack` | [docs/appgrowstack.md](docs/appgrowstack.md) |
 
 ## Requirements
 

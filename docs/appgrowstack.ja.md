@@ -140,10 +140,12 @@ await runtime.visible("locked_feature", source: "limit")
 
 ```swift
 @MainActor let host = stack.remoteScreenHost(purchases: purchases,
-                                             userToken: { await session.userToken() },
+                                             userToken: { try? await session.userToken() },
                                              record: { event in analytics.track(event.name, event.props) })
 await runtime.prepareSurface("week_review", source: "home")
 ```
+
+`TalkAppGrowStack` の `stack.talk(userToken:)` も、同じトークンと宛先を使う（[Talk](talk.ja.md)）。
 
 サインアウトの時は、先にアプリのセッションとアプリの値を切り替え、その後でつなぐ型に伝える。`forgetPerson()` が忘れるのは人だけで、価格・初回起動の時刻・割り当ては残る。
 

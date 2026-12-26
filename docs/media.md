@@ -39,7 +39,7 @@ import MediaSwiftUI
 import SwiftUI
 
 let media = stack.startMedia(
-    userToken: { await session.userToken() },
+    userToken: { try? await session.userToken() },
     record: { failure in analytics.track(name: failure.name, props: failure.props) }
 )
 

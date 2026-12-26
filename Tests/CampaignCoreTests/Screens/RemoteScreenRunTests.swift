@@ -4,6 +4,7 @@ import Foundation
 import PurchasesCore
 import PurchasesTesting
 import RulesCore
+import SurfaceCore
 import Testing
 
 private let pageA = Data("<html>a</html>".utf8)

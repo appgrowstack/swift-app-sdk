@@ -5,6 +5,7 @@ import CampaignTesting
 import Foundation
 import PreviewAppGrowStack
 import PreviewCore
+import SurfaceCore
 import Testing
 
 final class FakePreviewHTTP: AppGrowStackHTTP, @unchecked Sendable {

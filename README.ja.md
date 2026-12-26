@@ -12,7 +12,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 ## 入れ方
 
 ```swift
-.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.37.1")
+.package(url: "https://github.com/appgrowstack/swift-app-sdk.git", exact: "0.38.0")
 ```
 
 ```swift
@@ -32,6 +32,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | プレビュー | `PreviewCore`・`PreviewAppGrowStack` | [docs/preview.ja.md](docs/preview.ja.md) |
 | 行動の記録 | `SessionsCore`・`SessionsCapture`・`SessionsSwiftUI`・`SessionsTesting` | [docs/sessions.ja.md](docs/sessions.ja.md) |
 | 問い合わせ | `SupportCore`・`SupportSwiftUI` | [docs/support.ja.md](docs/support.ja.md) |
+| 相談にカードで答える | `TalkCore`・`TalkAppGrowStack` | [docs/talk.ja.md](docs/talk.ja.md) |
 | リンク | `AppLinks` | [docs/links.ja.md](docs/links.ja.md) |
 | 通知 | `RemoteNotifications` | [docs/notifications.ja.md](docs/notifications.ja.md) |
 | レビューの依頼 | `ReviewCore`・`ReviewSwiftUI` | [docs/review.ja.md](docs/review.ja.md) |
@@ -44,7 +45,7 @@ iOSアプリに入れるSDK。計測・アプリの中のキャンペーン・�
 | 操作（タップごとに結果を1つ） | `ActionCore`・`ActionSwiftUI`・`ActionTesting` | [docs/actions.ja.md](docs/actions.ja.md) |
 | 起動の順番と段階 | `AppLaunchCore` | [docs/launch.ja.md](docs/launch.ja.md) |
 | ビルドの環境 | `AppEnvironment` | [docs/environment.ja.md](docs/environment.ja.md) |
-| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`MediaAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`PurchasesAppGrowStack`・`DebugAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
+| AppGrowStackのコネクタ | `AppGrowStackCore`・`CampaignAppGrowStack`・`ConfigAppGrowStack`・`LinksAppGrowStack`・`MediaAppGrowStack`・`NoticesAppGrowStack`・`NotificationsAppGrowStack`・`SessionsAppGrowStack`・`SupportAppGrowStack`・`TalkAppGrowStack`・`PurchasesAppGrowStack`・`DebugAppGrowStack`・`SetupAppGrowStack` | [docs/appgrowstack.ja.md](docs/appgrowstack.ja.md) |
 
 ## 動く環境
 

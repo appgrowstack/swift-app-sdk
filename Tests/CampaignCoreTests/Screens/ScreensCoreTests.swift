@@ -3,6 +3,7 @@ import CampaignTesting
 import Foundation
 import PurchasesCore
 import RulesCore
+import SurfaceCore
 import Testing
 
 private let bundleA = Data("<html>a</html>".utf8)

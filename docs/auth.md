@@ -168,15 +168,18 @@ if await confirmReplace(pending.user) {
 
 ### The appgrowstack person
 
-When the app's server wires app-auth's `onSessionIssued` to appgrowstack, each session it issues carries the person (`appgrowstack` on the wire, `{ person_id, merged, merged_from }`) as `session.person`. Hand it to the connector so campaigns, experiments and holdouts follow the person rather than the install:
+When the app's server wires app-auth's `onSessionIssued` to appgrowstack, each session it issues carries the person (`appgrowstack` on the wire, `{ person_id, merged, merged_from, user_token, user_token_until }`). `authenticator.person()` reads it. Hand it to the connector so campaigns, experiments and holdouts follow the person rather than the install:
 
 ```swift
-if let person = session.person {
+if let person = await authenticator.person() {
     stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged, mergedFrom: person.mergedFrom))
 }
 ```
 
-A refreshed session does not carry it; the connector keeps the last one it was given. After signing out, call
+`authenticator.userToken()` gives the user token for AI calls. It renews the session when the token has less than five
+minutes left. Pass it where a connector asks for one: `stack.talk(userToken: { try await authenticator.userToken() })`. It is `nil` when nobody is signed in, and it throws when the token has ended and cannot be renewed now. A lost connection throws `URLError`, so Talk shows `offline` and not `signedOut`.
+
+When a refreshed session carries no person, the last one is kept. After signing out, call
 `stack.forgetPerson()`. Adopt the next person only after the new session is in place.
 
 ### Deleted accounts

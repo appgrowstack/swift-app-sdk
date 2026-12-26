@@ -43,6 +43,14 @@ public final class SessionAuthenticator: Authenticator {
         try? await deviceSession.current()?.user.authUser
     }
 
+    public func person() async -> AuthSession.Person? {
+        try? await deviceSession.current()?.person
+    }
+
+    public func userToken() async throws -> String? {
+        try await deviceSession.userToken()
+    }
+
     public func signIn(with credential: AuthCredential) async throws -> AuthUser {
         if credential.provider == .anonymous {
             return try await establishSession()

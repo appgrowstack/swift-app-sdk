@@ -167,15 +167,17 @@ if await confirmReplace(pending.user) {
 
 ### appgrowstackの人
 
-アプリのサーバーがapp-authの `onSessionIssued` をappgrowstackにつなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged, merged_from }`）が `session.person` として載る。これをつなぐ型に渡すと、キャンペーン・実験・holdoutがインストールでなく人に付いていく。
+アプリのサーバーがapp-authの `onSessionIssued` をappgrowstackにつなぐと、出すセッションに人（通信では `appgrowstack`、`{ person_id, merged, merged_from, user_token, user_token_until }`）が載る。`authenticator.person()` で読める。これをつなぐ型に渡すと、キャンペーン・実験・holdoutがインストールでなく人に付いていく。
 
 ```swift
-if let person = session.person {
+if let person = await authenticator.person() {
     stack.adopt(AppGrowStackIdentity(personID: person.personID, merged: person.merged, mergedFrom: person.mergedFrom))
 }
 ```
 
-更新したセッションには載らない。つなぐ型は最後に渡された物を持ち続ける。サインアウトした後は `stack.forgetPerson()` を呼ぶ。次の人を `adopt` するのは、新しいセッションに替わった後にする。
+`authenticator.userToken()` は、AIの呼び出しに付けるユーザーのトークンを返す。残りが5分を切っていたら、セッションごと更新する。つなぐ型がトークンを求める所に渡す（`stack.talk(userToken: { try await authenticator.userToken() })`）。サインインしていなければ `nil` を返し、期限が切れたトークンを今は更新できない時はエラーを投げる。通信が無い時は `URLError` なので、Talkは `signedOut` でなく `offline` を返す。
+
+更新したセッションに人が載っていない時は、最後の人を持ち続ける。サインアウトした後は `stack.forgetPerson()` を呼ぶ。次の人を `adopt` するのは、新しいセッションに替わった後にする。
 
 ### 消したアカウント
 

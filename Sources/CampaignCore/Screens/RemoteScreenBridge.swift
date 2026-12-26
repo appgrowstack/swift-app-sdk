@@ -1,5 +1,6 @@
 import Foundation
 import RulesCore
+import SurfaceCore
 
 public struct RemoteScreenIntroOffer: Sendable, Hashable {
     public enum Period: String, Sendable, Hashable {

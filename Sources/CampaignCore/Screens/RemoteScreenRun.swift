@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import PurchasesCore
 import RulesCore
+import SurfaceCore
 
 public protocol RemoteScreenClock: Sendable {
     func nowMs() -> Int

@@ -1,5 +1,6 @@
 import Foundation
 import RulesCore
+import SurfaceCore
 
 public protocol ScreenSurfaceFetching: Sendable {
     func person() -> String?

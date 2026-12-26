@@ -3,6 +3,7 @@ import PreviewCore
 import CampaignCore
 #if canImport(WebKit)
 import CampaignWebKit
+import SurfaceCore
 #endif
 
 public struct PreviewScreenOpening: Sendable {

@@ -2,6 +2,7 @@
 import CampaignTesting
 import Foundation
 import RulesCore
+import SurfaceCore
 import Testing
 
 @MainActor

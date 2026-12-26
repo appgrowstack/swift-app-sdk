@@ -21,6 +21,7 @@ final class FakeWorker: @unchecked Sendable {
 
     var accessTokenLifetime: TimeInterval = 24 * 60 * 60
     var refreshDelay: TimeInterval = 0
+    var userTokenLifetime: TimeInterval?
     var revokedRefreshTokens: Set<String> = []
     var failLegacyExchange = false
     var rejectedFirebaseRefreshTokens: Set<String> = []
@@ -161,12 +162,18 @@ final class FakeWorker: @unchecked Sendable {
         let refresh = refreshToken ?? "device-\(issued).secret"
         userIDByAccessToken[accessToken] = userID
         userIDByRefreshToken[refresh] = userID
-        let json: [String: Any] = [
+        var json: [String: Any] = [
             "user": userJSON(userID),
             "accessToken": accessToken,
             "accessTokenExpiresAt": Int64((Date().timeIntervalSince1970 + accessTokenLifetime) * 1000),
             "refreshToken": refresh
         ]
+        if let userTokenLifetime {
+            json["appgrowstack"] = [
+                "person_id": "uid:\(userID)", "merged": false, "merged_from": NSNull(), "user_token": "user-token-\(issued)",
+                "user_token_until": Int64((Date().timeIntervalSince1970 + userTokenLifetime) * 1000)
+            ]
+        }
         return (status, try! JSONSerialization.data(withJSONObject: json), delay)
     }
 

@@ -131,6 +131,110 @@ struct SessionAuthenticatorTests {
         #expect(worker.paths == ["POST /v1/auth/anonymous"])
     }
 
+    @Test("the user token is handed out while it has time left, and the person is readable")
+    func handsOutUserToken() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 24 * 60 * 60 }
+        let authenticator = make(worker)
+        let user = try await authenticator.establishSession()
+
+        #expect(try await authenticator.userToken() == "user-token-1")
+        #expect(await authenticator.person()?.personID == "uid:\(user.id)")
+        #expect(worker.paths == ["POST /v1/auth/anonymous"])
+    }
+
+    @Test("a user token about to end is renewed with the session")
+    func renewsUserToken() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 60 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        worker.update { $0.userTokenLifetime = 24 * 60 * 60 }
+
+        #expect(try await authenticator.userToken() == "user-token-2")
+        #expect(worker.paths.last == "POST /v1/auth/refresh")
+    }
+
+    @Test("without a connection, a user token that has not ended is still handed out")
+    func keepsUserTokenOffline() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 60 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        worker.update { $0.unreachablePaths = ["/v1/auth/refresh"] }
+
+        #expect(try await authenticator.userToken() == "user-token-1")
+    }
+
+    @Test("without a connection, an ended user token is a connection error, not a signed-out person")
+    func endedUserTokenOffline() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = -1 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        worker.update { $0.unreachablePaths = ["/v1/auth/refresh"] }
+
+        await #expect(throws: URLError.self) { try await authenticator.userToken() }
+    }
+
+    @Test("a person who signed out has no user token, even one that has not ended")
+    func signedOutUserToken() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 60 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        try await authenticator.signOut()
+
+        #expect(try await authenticator.userToken() == nil)
+    }
+
+    @Test("linking and unlinking keep the person")
+    func linkingKeepsPerson() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 24 * 60 * 60 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        worker.update { $0.userTokenLifetime = nil }
+
+        _ = try await authenticator.link(with: apple)
+        #expect(try await authenticator.userToken() == "user-token-1")
+        _ = try await authenticator.unlink(.apple)
+        #expect(try await authenticator.userToken() == "user-token-1")
+    }
+
+    @Test("a refresh that carries no person keeps the last one")
+    func refreshKeepsPerson() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = 24 * 60 * 60 }
+        let authenticator = make(worker)
+        try await authenticator.establishSession()
+        worker.update { $0.userTokenLifetime = nil }
+        _ = try await authenticator.tokenProvider.token(forceRefresh: true)
+
+        #expect(try await authenticator.userToken() == "user-token-1")
+    }
+
+    @Test("a server without appgrowstack has no user token, and an ended one is not handed out")
+    func noUserToken() async throws {
+        let without = make(FakeWorker())
+        try await without.establishSession()
+        #expect(try await without.userToken() == nil)
+
+        let worker = FakeWorker()
+        worker.update { $0.userTokenLifetime = -1 }
+        let ended = make(worker)
+        try await ended.establishSession()
+        #expect(try await ended.userToken() == nil)
+    }
+
+    @Test("the user token does not show in a printed session")
+    func redactsUserToken() {
+        let person = AuthSession.Person(personID: "uid:u1", merged: false, userToken: .init(value: "secret-value", expiresAt: .now))
+        var dumped = ""
+        dump(person, to: &dumped)
+        #expect(!"\(person)\(dumped)".contains("secret-value"))
+    }
+
     @Test("forceRefresh replaces a token that has not expired, once")
     func forceRefreshAfter401() async throws {
         let worker = FakeWorker()
@@ -575,6 +679,19 @@ struct SessionAuthenticatorTests {
         #expect(request.path == "/v1/account")
         #expect(request.body == ["appleAuthorizationCode": "apple-code"])
         #expect(request.authorization?.hasPrefix("Bearer ") == true)
+        #expect(try store.load() == nil)
+    }
+
+    @Test("deleting again after the answer was lost forgets the session")
+    func deletingAnAlreadyDeletedAccount() async throws {
+        let worker = FakeWorker()
+        let store = InMemorySessionStore()
+        let authenticator = make(worker, store: store)
+        let user = try await authenticator.establishSession()
+        worker.update { $0.deletedUserIDs = [user.id] }
+
+        try await authenticator.deleteAccount(appleAuthorizationCode: nil)
+
         #expect(try store.load() == nil)
     }
 

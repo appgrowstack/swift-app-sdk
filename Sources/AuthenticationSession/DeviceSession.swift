@@ -55,6 +55,27 @@ actor DeviceSession {
         }
     }
 
+    func userToken() async throws -> String? {
+        do {
+            guard let session = try await validSession(forceRefresh: false) else { return nil }
+            if let token = Self.userToken(of: session, lasting: Self.refreshMargin) { return token }
+            _ = try await validSession(forceRefresh: true)
+        } catch {
+            if let token = try Self.userToken(of: current(), lasting: 0) { return token }
+            switch error {
+            case let error as AuthError where error.code == .notAuthenticated || error.code == .accountDeleted: return nil
+            case SessionServerError.unreachable(let reason): throw reason
+            default: throw error
+            }
+        }
+        return try Self.userToken(of: current(), lasting: 0)
+    }
+
+    private static func userToken(of session: AuthSession?, lasting margin: TimeInterval) -> String? {
+        guard let token = session?.person?.userToken, token.expiresAt.timeIntervalSinceNow > margin else { return nil }
+        return token.value
+    }
+
     func establish() async throws -> AuthSession {
         if let establishing { return try await establishing.value }
         let task = Task { try await self.performEstablish() }
@@ -146,7 +167,8 @@ actor DeviceSession {
             user: user,
             accessToken: latest.accessToken,
             accessTokenExpiresAt: latest.accessTokenExpiresAt,
-            refreshToken: latest.refreshToken
+            refreshToken: latest.refreshToken,
+            person: latest.person
         )
         try replace(with: session)
         return session
@@ -158,6 +180,7 @@ actor DeviceSession {
         }
         let startedAt = generation
         let session = try await server.exchange(credential, mode: .linkOrSignIn, installID: installID(), bearer: valid.accessToken)
+            .keepingPerson(of: valid)
         guard generation == startedAt else { throw AuthError.notAuthenticated }
         try replace(with: session)
         return session
@@ -178,10 +201,14 @@ actor DeviceSession {
     }
 
     func deleteAccount(path: String, appleAuthorizationCode: String?) async throws {
-        guard let valid = try await validSession(forceRefresh: false) else {
-            throw AuthError.notAuthenticated
+        do {
+            guard let valid = try await validSession(forceRefresh: false) else {
+                throw AuthError.notAuthenticated
+            }
+            try await server.deleteAccount(path: path, bearer: valid.accessToken, appleAuthorizationCode: appleAuthorizationCode)
+        } catch let error as AuthError where error.code == .accountDeleted {
+        } catch let error as SessionServerError where error.isAccountDeleted {
         }
-        try await server.deleteAccount(path: path, bearer: valid.accessToken, appleAuthorizationCode: appleAuthorizationCode)
         try replace(with: nil)
         try? await legacySource?.discard()
     }
@@ -199,7 +226,7 @@ actor DeviceSession {
         let startedAt = generation
         let fresh: AuthSession
         do {
-            fresh = try await server.refresh(refreshToken: session.refreshToken)
+            fresh = try await server.refresh(refreshToken: session.refreshToken).keepingPerson(of: session)
         } catch let error as SessionServerError where error.status == 401 || error.isAccountDeleted {
             if generation == startedAt {
                 guard try storeStillHolds(session) else { return try latestOrSignedOut() }

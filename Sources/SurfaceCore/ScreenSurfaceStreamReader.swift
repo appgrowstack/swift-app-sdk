@@ -7,6 +7,7 @@ public struct ScreenSurfaceStreamReader: Sendable {
 
     public private(set) var call: String?
     public private(set) var state = ScreenSurfaceState.live
+    public private(set) var failure: String?
     private var received = 0
     private var line: [UInt8] = []
     private var data: [[UInt8]] = []
@@ -77,7 +78,9 @@ public struct ScreenSurfaceStreamReader: Sendable {
         guard let event = JSONValue.parse(text)?.object, let type = event["type"]?.string else { return nil }
         switch type {
         case "RUN_STARTED": return started(event)
-        case "RUN_ERROR": return nil
+        case "RUN_ERROR":
+            failure = event["code"]?.string
+            return nil
         case "RUN_FINISHED":
             guard described else { return nil }
             state = .done
