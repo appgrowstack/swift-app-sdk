@@ -141,20 +141,20 @@ do {
 }
 ```
 
-衝突は、衝突した資格情報そのものを持つ。サーバーはトークンを署名で検証するので、`signIn(resolving:)` はAppleのシートをもう一度出さずに、同じトークンでオーナーのアカウントにサインインする。その間にトークンの期限が切れていれば、ストアがプロバイダのシートを出して新しく取る。別の人に切り替えたら、前のセッションの端末をサーバーで無効にする。
+衝突は、衝突した資格情報そのものを持つ。サーバーはトークンを署名で検証するので、`signIn(resolving:)` はAppleのシートをもう一度出さずに、同じトークンでオーナーのアカウントにサインインする。`signInExisting` と同じく今のセッションを付けて送るので、サーバーは匿名の人をそのアカウントにまとめられる。資格情報を今の人につなぐことはない。その間にトークンの期限が切れていれば、ストアがプロバイダのシートを出して新しく取る。別の人に切り替えたら、前のセッションの端末をサーバーで無効にする。
 
 `unlink(_:)` はつないだ手段を外す（`DELETE /v1/auth/identities/:provider`）。ユーザーIDは変わらない。
 
 ### 持っているアカウントにサインインする
 
-「持っているアカウントに入る」画面では `signInExisting` を使う。`mode: "sign_in_existing"` を送り、その資格情報のアカウントがあればサインインする。無ければ何も作らず、何もつながず、今のセッションもそのまま。
+「持っているアカウントに入る」画面では `signInExisting` を使う。`mode: "sign_in_existing"` を送り、その資格情報のアカウントがあればサインインする。無ければ何も作らず、何もつながず、今のセッションもそのまま。今のセッションを付けて送るので、サーバーは匿名の人をそのアカウントにまとめられる。
 
 ```swift
 let found = try await store.signInExisting(using: .apple)
 if !found { /* No account uses this Apple ID yet. */ }
 ```
 
-切り替える前に本人に確認したいとき（アカウントがあると分かってから確認する）は `SessionAuthenticator.findExisting(with:)` を使う。`commit()` するまで端末のセッションは替わらない。
+切り替える前に本人に確認したいとき（アカウントがあると分かってから確認する）は `SessionAuthenticator.findExisting(with:)` を使う。`commit()` するまで端末のセッションは替わらない。本人が取り消せるように今のセッションは付けないので、匿名の人はまとめられない。
 
 ```swift
 guard let pending = try await authenticator.findExisting(with: credential) else { return /* not found */ }

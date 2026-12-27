@@ -110,7 +110,7 @@ public struct PurchaseCatalog: Sendable, Hashable {
 
     public func end(productID: String, basePlan: String? = nil, purchasedAt: Date?, expiresAt: Date?) -> PurchaseEnd {
         if let expiresAt { return .at(expiresAt) }
-        guard plan(productID: productID, basePlan: basePlan) == .pass else { return .never }
+        guard plan(productID: productID, basePlan: basePlan)?.needsKnownEnd == true else { return .never }
         guard let length = passLength(productID: productID), let purchasedAt else { return .unknown }
         return .at(length.end(from: purchasedAt))
     }
@@ -126,7 +126,7 @@ public struct PurchaseCatalog: Sendable, Hashable {
 
     public func dated(_ transactions: [StoreTransaction]) -> [StoreTransaction] {
         var seen: Set<String> = []
-        let owned = transactions.filter { seen.insert($0.key).inserted }
+        let owned = transactions.filter { seen.insert($0.key).inserted && !isConsumable($0) }
         let passes = owned.filter { $0.expiresAt == nil && plan(productID: $0.productID, basePlan: $0.basePlan) == .pass }
         let ends = PurchasedPass.ends(of: passes.map {
             PurchasedPass(id: $0.originalID, length: passLength(productID: $0.productID), purchasedAt: $0.purchasedAt, isRevoked: $0.revokedAt != nil)

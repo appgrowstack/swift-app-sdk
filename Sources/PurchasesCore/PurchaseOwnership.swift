@@ -44,6 +44,14 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
         rejected[transaction.key]?.isBlocked == true
     }
 
+    func isRefusedForGood(_ transaction: StoreTransaction) -> Bool {
+        rejected[transaction.key].map { Self.isFinal($0) } == true
+    }
+
+    private static func isFinal(_ rejection: PurchaseRejection) -> Bool {
+        PurchaseRejection.final.contains(rejection.reason)
+    }
+
     mutating func retry(_ version: String, sendsUnlinked: Bool) -> [StoreTransaction] {
         var sendable: [StoreTransaction] = []
         for (key, rejection) in rejected.sorted(by: { $0.key < $1.key }) where rejection.isDue(version) {
@@ -99,23 +107,36 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
     }
 
     func asksAccount(owned: [StoreTransaction], catalog: PurchaseCatalog) -> Bool {
-        missing(owned).contains { catalog.isPass($0) && accountIDs[$0.purchaseID] != nil }
+        (missing(owned).filter(catalog.isPass) + consumables(catalog)).contains { accountIDs[$0.purchaseID] != nil }
     }
 
     private func hasAnotherAccount(owned: [StoreTransaction], catalog: PurchaseCatalog, now: Date) -> Bool {
         let products = Set(owned.map(\.productID))
         let originals = Set(owned.map(\.originalID))
         return missing(owned).contains {
-            !catalog.isPass($0) && !products.contains($0.productID) && !originals.contains($0.originalID) && $0.isActive(at: now)
+            !catalog.isPass($0) && !catalog.isConsumable($0) && !products.contains($0.productID) && !originals.contains($0.originalID) && $0.isActive(at: now)
         }
     }
 
     func usedUp(owned: [StoreTransaction], catalog: PurchaseCatalog, now: Date, accountID: String?) -> [StoreTransaction] {
         let accountChanged = hasAnotherAccount(owned: owned, catalog: catalog, now: now)
-        return missing(owned).filter(catalog.isPass).filter { pass in
-            guard let accountID, let buyer = accountIDs[pass.purchaseID] else { return !accountChanged }
+        return (missing(owned).filter(catalog.isPass) + consumables(catalog)).filter { transaction in
+            guard let accountID, let buyer = accountIDs[transaction.purchaseID] else { return !accountChanged || catalog.isConsumable(transaction) }
             return buyer == accountID
         }
+    }
+
+    private func consumables(_ catalog: PurchaseCatalog) -> [StoreTransaction] {
+        person == nil ? [] : unlinked.filter(catalog.isConsumable)
+    }
+
+    func hasAccepted(_ transaction: StoreTransaction) -> Bool {
+        if linked.contains(transaction.purchaseID) { return true }
+        return person == nil && rejected[transaction.key] == nil && unlinked.contains { $0.purchaseID == transaction.purchaseID }
+    }
+
+    func waitsForAnotherPerson(_ transaction: StoreTransaction) -> Bool {
+        waiting.values.contains { $0.contains { $0.purchaseID == transaction.purchaseID } }
     }
 
     mutating func forgetEnded(owned: [StoreTransaction], catalog: PurchaseCatalog, now: Date) {
@@ -173,5 +194,13 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
 extension PurchaseCatalog {
     func isPass(_ transaction: StoreTransaction) -> Bool {
         plan(productID: transaction.productID, basePlan: transaction.basePlan) == .pass
+    }
+
+    var sellsConsumables: Bool {
+        allPackages.contains { $0.plan == .consumable }
+    }
+
+    func isConsumable(_ transaction: StoreTransaction) -> Bool {
+        plan(productID: transaction.productID, basePlan: transaction.basePlan) == .consumable
     }
 }

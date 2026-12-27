@@ -116,6 +116,7 @@ public struct StorePurchasingConformance: Sendable {
         found += await owned()
         found += await purchases()
         found += await passes()
+        found += await consumables()
         found += await productsOutsideTheCatalog()
         found += await updates()
         found += await settling()
@@ -140,6 +141,10 @@ public struct StorePurchasingConformance: Sendable {
             ],
         ], entitlement: "premium")
     }
+
+    static let seats = PurchaseCatalog(offerings: [
+        "default": [.init(id: "seat", plan: .consumable, ios: "app_seat", android: .init(product: "app_seat"))],
+    ], entitlement: "premium")
 
     static let twoPlans = PurchaseCatalog(offerings: [
         "default": [
@@ -244,6 +249,11 @@ public struct StorePurchasingConformance: Sendable {
             + check(await purchasing(owned: [current], catalog: Self.catalog).storeEntitlement() == nil, "pass_without_a_length_is_not_an_entitlement")
             + check(await purchasing(owned: [ended, transaction(annual, "owned-2")]).storeEntitlement()?.productID == annual,
                     "ended_pass_does_not_hide_a_subscription")
+    }
+
+    private func consumables() async -> [String] {
+        let seats = purchasing(owned: [transaction("app_seat", "seat-1", renews: false)], catalog: Self.seats)
+        return check(await seats.storeEntitlement() == nil, "consumable_is_not_an_entitlement")
     }
 
     private func productsOutsideTheCatalog() async -> [String] {

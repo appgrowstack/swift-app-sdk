@@ -51,7 +51,7 @@ Saved overrides are not read while the override group is hidden, so overrides ma
 
 ## Items
 
-The menu is laid out like the iOS Settings app: one line per item, a colored icon on the left, the current value on the right. The top line says what is changed ("Changed for testing: Premium · Date +3d" or "No changes"); nothing is drawn over the app. Items are ordered by how often they are used, and the ids and order are the same in Swift and Kotlin (`DebugItems`, `DebugSection`).
+The menu is laid out like the iOS Settings app: one line per item, a colored icon on the left, the current value on the right. The top line says what is changed ("Changed for testing: Premium · Date +3d" or "No changes"); nothing is drawn over the app. Items are ordered by how often they are used, and the ids and order are the same in Swift and Kotlin (`DebugItems`, `DebugSection`), except `debug.purchase.refund`, which is only on iOS.
 
 | Section | id | Label | Group | What it does |
 |---|---|---|---|---|
@@ -59,6 +59,7 @@ The menu is laid out like the iOS Settings app: one line per item, a colored ico
 |  | `debug.reset.onboarding` | Redo onboarding | override | Only when the app registers the onboarding reset; also erases `first_launch` and `campaign.counts` |
 |  | `debug.clock.offset` | Move the app's date | override | +1 hour, +1 day, +7 days, +30 days, a chosen date, back to today |
 |  | `debug.purchase.simulate` | Test purchases without paying | override | Buy and restore ask for the result instead of calling the store |
+|  | `debug.purchase.refund` | Ask for a sandbox refund | override | iOS only, after `connect(purchases:)`. Opens Apple's refund sheet for the latest sandbox purchase that is not refunded yet, and shows the answer: requested, cancelled, already requested, failed, or no purchase to refund. Whether Apple gives the refund is known later. A consumable that is already finished is found only with `SKIncludeConsumableInAppPurchaseHistory` in `Info.plist`. Erasing everything does not ask for a refund |
 |  | `debug.experiment.pin` | Choose A/B test variants | override | One variant per experiment |
 |  | `debug.reset.overrides` | Undo all test changes | override | Erases every change made in the menu |
 | Show a screen now (ignores conditions) | `debug.present.placement` | Show by placement | override | Shows the campaign a placement would pick, ignoring conditions and limits |

@@ -30,6 +30,8 @@ public final class FakePaywallPresenter: PaywallPresenting {
 
     public var onPurchased: (@MainActor (StoreTransaction) -> Void)?
     public var refusesOpen = false
+    public var refusesMinimal = false
+    public var beforeOpening: (@MainActor () async -> Void)?
     public var openTakesMs = 0
     public private(set) var shown: [Shown] = []
     public private(set) var closed: [Int] = []
@@ -70,6 +72,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
 
     public func openStep(_ request: RemoteScreenRequest, registeredAtMs: Int?,
                          presented: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> PaywallStepHandle? {
+        await beforeOpening?()
         guard !refusesOpen else { return nil }
         let id = add(request)
         note(id, request, how: .open)
@@ -82,7 +85,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
 
     public func replaceStep(_ handle: PaywallStepHandle, with request: RemoteScreenRequest,
                             presented: @escaping @MainActor (RemoteScreenPresented) -> Void) async -> PaywallStepHandle? {
-        guard let step = steps[handle.id] else { return nil }
+        guard !refusesOpen, let step = steps[handle.id] else { return nil }
         step.request = request
         step.pending = []
         note(handle.id, request, how: .replace)
@@ -147,6 +150,7 @@ public final class FakePaywallPresenter: PaywallPresenting {
     }
 
     public func openMinimal(_ model: MinimalPaywallModel) async -> PaywallStepHandle? {
+        guard !refusesMinimal else { return nil }
         let id = add(nil)
         minimal = model
         model.onEnd = { [weak self] end in

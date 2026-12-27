@@ -1,5 +1,8 @@
 import DebugCore
 import SwiftUI
+#if canImport(StoreKit) && os(iOS)
+import StoreKit
+#endif
 
 public struct DebugMenuView: View {
     @Bindable var menu: DebugMenu
@@ -61,6 +64,7 @@ struct DebugIcon: Hashable {
         case .entitlementOverride: DebugIcon("crown.fill", .orange)
         case .clock: DebugIcon("calendar", .red)
         case .purchaseSimulation: DebugIcon("cart.fill", .green)
+        case .sandboxRefund: DebugIcon("arrow.uturn.backward.circle.fill", .orange)
         case .experimentPin: DebugIcon("slider.horizontal.3", .purple)
         case .presentPlacement: DebugIcon("mappin", .indigo)
         case .presentScreen: DebugIcon("rectangle.stack.fill", .teal)
@@ -153,6 +157,8 @@ struct DebugItemRow: View {
             DebugEntitlementRows(menu: menu, label: label)
         case .purchaseSimulation:
             Toggle(isOn: Binding(get: { menu.overrides.purchaseSimulation }, set: { menu.setPurchaseSimulation($0) })) { label }
+        case .sandboxRefund:
+            DebugRefundRow(menu: menu, label: label)
         case .presentPlacement:
             NavigationLink {
                 DebugChoiceList(title: title, load: { await menu.connection.placements() }) { placement in
@@ -202,6 +208,38 @@ struct DebugItemRow: View {
                 Text(menu.text.cannotUndo)
             }
     }
+}
+
+struct DebugRefundRow: View {
+    let menu: DebugMenu
+    let label: DebugLabel
+
+    var body: some View {
+        Button {
+            Task { await menu.askForRefund() }
+        } label: {
+            LabeledContent { if let result = menu.refundResult { Text(menu.text.refund(result)) } } label: { label }
+        }
+        .tint(.primary)
+        .disabled(menu.isAskingForRefund)
+        #if canImport(StoreKit) && os(iOS)
+        .refundRequestSheet(for: menu.purchaseToRefund ?? 0,
+                            isPresented: Binding(get: { menu.purchaseToRefund != nil }, set: { if !$0 { menu.endRefund(nil) } })) { answer in
+            menu.endRefund(Self.result(answer))
+        }
+        #endif
+    }
+
+    #if canImport(StoreKit) && os(iOS)
+    private static func result(_ answer: Result<StoreKit.Transaction.RefundRequestStatus, StoreKit.Transaction.RefundRequestError>) -> DebugRefundResult {
+        switch answer {
+        case .success(.success): .requested
+        case .success: .cancelled
+        case .failure(.duplicateRequest): .alreadyRequested
+        case .failure: .failed
+        }
+    }
+    #endif
 }
 
 struct DebugEntitlementRows: View {

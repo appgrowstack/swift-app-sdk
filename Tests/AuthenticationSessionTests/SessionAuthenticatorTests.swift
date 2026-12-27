@@ -342,7 +342,7 @@ struct SessionAuthenticatorTests {
 
         #expect(owner.id == "owner-1")
         let resolving = try #require(worker.recorded.last { $0.path == "/v1/auth/apple" })
-        #expect(resolving.authorization == nil, "resolving signs in; it does not link")
+        #expect(resolving.authorization == "Bearer access-1", "the server can join the anonymous person to the owner")
         #expect(resolving.body["mode"] == "sign_in_existing")
         #expect(worker.paths.last == "POST /v1/auth/sign-out", "the previous user's device is revoked")
         #expect(worker.recorded.last?.authorization == "Bearer access-1")
@@ -371,15 +371,17 @@ struct SessionAuthenticatorTests {
     func signInExistingFound() async throws {
         let worker = FakeWorker()
         worker.seedAccount(userID: "owner-1", subject: "apple:apple-sub-1", provider: "apple")
-        let authenticator = make(worker)
+        let store = InMemorySessionStore()
+        let authenticator = make(worker, store: store)
         try await authenticator.establishSession()
+        let anonymous = try #require(try store.load())
 
         let user = try await authenticator.signInExisting(with: apple)
 
         #expect(user?.id == "owner-1")
         let request = try #require(worker.recorded.last { $0.path == "/v1/auth/apple" })
         #expect(request.body["mode"] == "sign_in_existing")
-        #expect(request.authorization == nil)
+        #expect(request.authorization == "Bearer \(anonymous.accessToken)")
     }
 
     @Test("signInExisting for a credential nobody uses returns nil and touches nothing")
@@ -396,6 +398,22 @@ struct SessionAuthenticatorTests {
         #expect(try store.load() == before)
         #expect(await authenticator.currentUser() == anonymous)
         #expect(!worker.paths.contains("POST /v1/auth/sign-out"))
+    }
+
+    @Test("signInExisting keeps a session whose refresh was refused")
+    func signInExistingKeepsARefusedSession() async throws {
+        let worker = FakeWorker()
+        worker.update { $0.accessTokenLifetime = 60 }
+        let store = InMemorySessionStore()
+        let authenticator = make(worker, store: store)
+        try await authenticator.establishSession()
+        let before = try #require(try store.load())
+        worker.update { $0.revokedRefreshTokens = [before.refreshToken] }
+
+        #expect(try await authenticator.signInExisting(with: apple) == nil)
+
+        #expect(worker.recorded.last { $0.path == "/v1/auth/apple" }?.authorization == "Bearer \(before.accessToken)")
+        #expect(try store.load() == before)
     }
 
     @Test("findExisting holds the switch until commit")
@@ -432,6 +450,7 @@ struct SessionAuthenticatorTests {
         let before = try store.load()
 
         let pending = try #require(try await authenticator.findExisting(with: apple))
+        #expect(worker.recorded.last { $0.path == "/v1/auth/apple" }?.authorization == nil)
         await pending.cancel()
 
         #expect(try store.load() == before)

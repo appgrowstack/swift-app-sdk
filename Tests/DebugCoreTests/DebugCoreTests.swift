@@ -39,7 +39,7 @@ struct DebugOverridesTests {
 
 struct DebugItemsTests {
     @Test func itemsFollowTheDesignOrder() {
-        let ids = DebugItems.all(resets: ["records", "onboarding"], scenarios: ["offer_step"], sessions: false).map(\.id)
+        let ids = DebugItems.all(resets: ["records", "onboarding"], scenarios: ["offer_step"], sessions: false, refunds: false).map(\.id)
         #expect(ids == [
             "debug.entitlement.override", "debug.reset.onboarding", "debug.clock.offset", "debug.purchase.simulate", "debug.experiment.pin",
             "debug.reset.overrides", "debug.present.placement", "debug.present.screen", "debug.present.campaign", "debug.present.link",
@@ -50,8 +50,14 @@ struct DebugItemsTests {
         ])
     }
 
+    @Test func theRefundIsUnderTheTestPurchasesOnlyWhereItCanBeAsked() {
+        let ids = DebugItems.all(resets: [], scenarios: [], sessions: false, refunds: true).map(\.id)
+        #expect(ids.firstIndex(of: "debug.purchase.refund") == ids.firstIndex(of: "debug.purchase.simulate")! + 1)
+        #expect(!DebugItems.all(resets: [], scenarios: [], sessions: false, refunds: false).map(\.id).contains("debug.purchase.refund"))
+    }
+
     @Test func sessionsBoardOnlyWithSessions() {
-        let ids = DebugItems.all(resets: [], scenarios: [], sessions: true).map(\.id)
+        let ids = DebugItems.all(resets: [], scenarios: [], sessions: true, refunds: false).map(\.id)
         #expect(ids.firstIndex(of: "debug.board.sessions") == ids.firstIndex(of: "debug.board.set")! + 1)
     }
 
@@ -63,7 +69,7 @@ struct DebugItemsTests {
         (.debugBuild, [], 30),
     ] as [(AppEnvironment.Reason, Set<String>, Int)])
     func visibleItemsByBuildAndMark(_ reason: AppEnvironment.Reason, _ marks: Set<String>, _ count: Int) {
-        let items = DebugItems.all(resets: ["onboarding"], scenarios: ["day_3"], sessions: false)
+        let items = DebugItems.all(resets: ["onboarding"], scenarios: ["day_3"], sessions: false, refunds: false)
         #expect(DebugItems.visible(items, for: .resolve(reason: reason, marks: marks)).count == count)
     }
 
@@ -167,7 +173,7 @@ struct DebugTextTests {
     }
 
     @Test func sectionsGroupTheItemsInOrder() {
-        let sections = DebugItems.all(resets: ["onboarding"], scenarios: [], sessions: true).map(\.section)
+        let sections = DebugItems.all(resets: ["onboarding"], scenarios: [], sessions: true, refunds: false).map(\.section)
         #expect(sections == sections.sorted { DebugSection.allCases.firstIndex(of: $0)! < DebugSection.allCases.firstIndex(of: $1)! })
     }
 

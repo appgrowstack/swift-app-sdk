@@ -101,6 +101,7 @@ package protocol StoreKitClient: Sendable {
     func purchase(productID: String, options: StoreKitPurchaseOptions) async throws(PurchaseFailure) -> StoreKitPurchaseResult
     func sync() async throws(PurchaseFailure)
     func currentEntitlements() async -> [StoreKitVerified]
+    func unfinished() async -> [StoreKitVerified]
     func latest(productID: String) async -> StoreKitVerified?
     func updates() -> AsyncStream<StoreKitVerified>
     func finish(_ transaction: StoreTransaction) async
@@ -217,6 +218,10 @@ public final class StoreKitPurchasing: StorePurchasing, @unchecked Sendable {
 
     public func currentTransactions() async -> [StoreTransaction] {
         await client.currentEntitlements().compactMap(\.transaction)
+    }
+
+    public func unfinishedTransactions() async -> [StoreTransaction] {
+        await client.unfinished().compactMap(\.transaction)
     }
 
     public func transactionUpdates() -> AsyncStream<StoreTransaction> {

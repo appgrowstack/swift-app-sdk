@@ -26,7 +26,7 @@ enum EntitlementDeadline {
 
     static func awaitedRenewal(from previous: Entitlement, to next: Entitlement, now: Date) -> Date? {
         guard previous.isPremium, !next.isPremium, previous.state == .active, previous.source == .store || previous.source == .local,
-              previous.plan != .pass, previous.willRenew != false, mayRenew(next), let end = previous.expiresAt, end <= now else { return nil }
+              previous.plan?.needsKnownEnd != true, previous.willRenew != false, mayRenew(next), let end = previous.expiresAt, end <= now else { return nil }
         return end
     }
 

@@ -6,6 +6,8 @@ package final class PurchaseGate: @unchecked Sendable {
 
     package init() {}
 
+    package var isBusy: Bool { lock.withLock { isBuying } }
+
     package func buy(_ purchase: () async -> PurchaseOutcome) async -> PurchaseOutcome {
         let entered = lock.withLock {
             defer { isBuying = true }

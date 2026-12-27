@@ -78,13 +78,42 @@ private func transaction(_ id: String, product: String = "single", at: Date = st
                      environment: .sandbox, signed: "jws.\(id)")
 }
 
+private final class SlowServer: EntitlementServer, @unchecked Sendable {
+    private let lock = NSLock()
+    private var finishedSending = false
+    let gate = Gate()
+
+    var hasSent: Bool { lock.withLock { finishedSending } }
+
+    func read() async -> ServerEntitlement? { none }
+
+    func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending {
+        await gate.wait()
+        lock.withLock { finishedSending = true }
+        return EntitlementSending(answer: answer(until: start + 30 * day))
+    }
+}
+
+private struct HeldServer: EntitlementServer {
+    let gate: Gate
+
+    func read() async -> ServerEntitlement? {
+        await gate.wait()
+        return none
+    }
+
+    func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending {
+        EntitlementSending(answer: await read())
+    }
+}
+
 struct EntitlementSafetyTests {
     private let clock = Clock()
 
     private func resolver(_ purchasing: any StorePurchasing = FakePurchasing(), server: any EntitlementServer = FakeEntitlementServer(answer: none),
-                          store: any EntitlementStore = MemoryEntitlementStore()) -> EntitlementResolver {
+                          store: any EntitlementStore = MemoryEntitlementStore(), app: (any AppEntitlementReading)? = nil) -> EntitlementResolver {
         let clock = clock
-        return EntitlementResolver(purchasing: purchasing, server: server, store: store, catalog: { catalog }, grace: 0, now: { clock.now })
+        return EntitlementResolver(purchasing: purchasing, server: server, store: store, catalog: { catalog }, app: app, grace: 0, now: { clock.now })
     }
 
     @Test func anAnswerReadAfterNowIsReadAgain() async {
@@ -122,6 +151,81 @@ struct EntitlementSafetyTests {
         await resolver.record([transaction("renewed")])
         #expect(fake.finished.map(\.originalID) == ["bought", "renewed"])
         #expect(store.record.unsent.map(\.originalID) == ["bought", "renewed"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPurchaseIsPremiumBeforeItIsSent() async {
+        let bought = transaction("bought", expires: start + 30 * day)
+        let fake = FakePurchasing(purchaseOutcome: .purchased(bought))
+        fake.onFinish = { [weak fake] _ in
+            fake?.transactions = [bought]
+            fake?.entitlement = StoreEntitlement(productID: "single", expiresAt: start + 30 * day)
+        }
+        let server = SlowServer()
+        let resolver = resolver(fake, server: server)
+        resolver.start(foregrounds: AsyncStream { $0.finish() })
+        _ = await resolver.ready()
+        #expect(resolver.current.isPremium == false)
+        #expect(await resolver.purchase(package) == .purchased(bought))
+        #expect(resolver.current.isPremium && !server.hasSent)
+        await server.gate.open()
+        #expect(await resolver.refresh().source == .store)
+        resolver.stop()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anAppEntitlementThatHasNotEndedIsTheFirstAnswer() async {
+        let grant = EntitlementGrant(kind: .app, reason: "family", until: start + day, by: nil)
+        let held = Gate()
+        for (until, first) in [(start + day, true as Bool?), (start - 1, nil)] {
+            let kept = AppEntitlementCache(grant: EntitlementGrant(kind: grant.kind, reason: grant.reason, until: until, by: nil), readAt: start - 3600)
+            let store = MemoryEntitlementStore(EntitlementRecord(cache: EntitlementCache(entitlement: none, readAt: start - 3600), app: kept))
+            let resolver = resolver(server: HeldServer(gate: held), store: store, app: FakeAppEntitlement(.unavailable))
+            let reading = Task { await resolver.foreground() }
+            #expect(await resolver.ready(timeout: .milliseconds(100))?.isPremium == first)
+            reading.cancel()
+        }
+        await held.open()
+    }
+
+    @Test func forgettingReturnsToTheInitialAnswerAndTellsIt() async {
+        let resolver = resolver(server: FakeEntitlementServer(answer: answer(until: start + day)))
+        var updates = resolver.updates.makeAsyncIterator()
+        await resolver.refresh()
+        await resolver.forget()
+        #expect(resolver.current == .initial)
+        #expect(await updates.next()?.isPremium == true)
+        #expect(await updates.next() == .initial)
+        #expect(await resolver.ready(timeout: .milliseconds(10)) == nil)
+        #expect(await resolver.refresh().isPremium)
+    }
+
+    @Test func anAppEntitlementOfAnAppThatNoLongerGivesOneIsNotUsed() async {
+        let kept = AppEntitlementCache(grant: EntitlementGrant(kind: .app, reason: "family", until: nil, by: nil), readAt: start - 3600)
+        let store = MemoryEntitlementStore(EntitlementRecord(cache: EntitlementCache(entitlement: none, readAt: start - 3600), app: kept))
+        let clock = clock
+        let resolver = EntitlementResolver(purchasing: FakePurchasing(), server: FakeEntitlementServer(answer: none), store: store, now: { clock.now })
+        var updates = resolver.updates.makeAsyncIterator()
+        await resolver.foreground()
+        #expect(await updates.next()?.isPremium == false)
+    }
+
+    @Test func forgettingWhileARequestRunsReturnsAtOnceAndDropsItsAnswer() async {
+        let server = SlowServer()
+        let store = MemoryEntitlementStore(EntitlementRecord(cache: EntitlementCache(entitlement: answer(until: start + day), readAt: start - 3600)))
+        let purchasing = FakePurchasing(transactions: [transaction("1", expires: start + day)])
+        purchasing.entitlement = StoreEntitlement(productID: "single", expiresAt: start + day)
+        let resolver = resolver(purchasing, server: server, store: store)
+        var updates = resolver.updates.makeAsyncIterator()
+        let reading = Task { await resolver.foreground() }
+        #expect(await updates.next()?.isPremium == true)
+        let forgetting = Task { await resolver.forget() }
+        #expect(await updates.next() == .initial)
+        await server.gate.open()
+        #expect(await reading.value == .initial)
+        await forgetting.value
+        #expect(resolver.current == .initial)
+        #expect(resolver.cachedAt == nil)
+        #expect(resolver.storeAnswer == nil)
+        #expect(resolver.nextCheck == nil)
     }
 
     @Test func aRefusedPurchaseIsRecordedAndNotSentAgain() async {

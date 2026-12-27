@@ -514,14 +514,19 @@ struct CommitmentTests {
         #expect(RemoteScreenProduct(json: product.json) == product)
     }
 
-    @Test func theStorePlanIsShownWithItsOwnPackageAndPrice() {
+    @Test func aConsumableIsNotAProductOfAPaywall() {
+        let seat = PurchasePackage(id: "seat", offering: "default", productID: "seat", plan: .consumable, price: "¥3,000")
+        #expect(RemoteScreenProduct(package: seat) == nil)
+    }
+
+    @Test func theStorePlanIsShownWithItsOwnPackageAndPrice() throws {
         let plan = PurchaseCommitment(packageID: "12mo_commitment", price: "¥500", priceAmountMicros: 500_000_000, installments: 12, totalPrice: "¥6,000")
         let annual = PurchasePackage(id: "$rc_annual", offering: "default", productID: "annual", plan: .annual, price: "¥5,000",
                                      priceAmountMicros: 5_000_000_000, currencyCode: "JPY", commitment: plan)
-        let product = RemoteScreenProduct(package: annual, locale: Locale(identifier: "ja_JP"))
+        let product = try #require(RemoteScreenProduct(package: annual, locale: Locale(identifier: "ja_JP")))
         #expect(product.commitment == monthly)
         #expect(product.sells("$rc_annual") && product.sells("12mo_commitment") && !product.sells("$rc_monthly"))
-        let committed = annual.committed.map { RemoteScreenProduct(package: $0, locale: Locale(identifier: "ja_JP")) }
+        let committed = annual.committed.flatMap { RemoteScreenProduct(package: $0, locale: Locale(identifier: "ja_JP")) }
         #expect(committed?.price == "¥500" && committed?.pricePerMonth?.contains("500") == true)
     }
 

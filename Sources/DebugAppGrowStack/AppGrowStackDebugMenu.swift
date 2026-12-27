@@ -109,7 +109,7 @@ struct DebugSimulatedPurchasing: StorePurchasing {
         guard simulating, let menu = box.menu else { return await base.purchase(package, option: option) }
         switch await menu.askPurchase(productID: package.productID) {
         case .success:
-            await menu.setEntitlement(DebugEntitlementOverride(kind: .premium, productID: package.productID))
+            if package.plan != .consumable { await menu.setEntitlement(DebugEntitlementOverride(kind: .premium, productID: package.productID)) }
             return .purchased(StoreTransaction(store: .appStore, productID: package.productID, originalID: "debug-\(UUID().uuidString.lowercased())",
                                                purchasedAt: now(), environment: .xcode, signed: ""))
         case .cancelled: return .cancelled
@@ -132,6 +132,10 @@ struct DebugSimulatedPurchasing: StorePurchasing {
 
     func currentTransactions() async -> [StoreTransaction] {
         await base.currentTransactions()
+    }
+
+    func unfinishedTransactions() async -> [StoreTransaction] {
+        await base.unfinishedTransactions()
     }
 
     func latestTransaction(productID: String) async -> StoreTransaction? {

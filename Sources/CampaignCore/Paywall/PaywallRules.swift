@@ -149,7 +149,7 @@ public enum PaywallRules {
         case .screenFailed:
             if gate == .none {
                 base.featureCalled = true
-                base.outcome = .closed
+                base.outcome = .skipped
                 return base
             }
             base.shown = .minimal

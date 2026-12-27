@@ -141,13 +141,13 @@ do {
 }
 ```
 
-The collision carries the credential that collided. The server verifies the token by its signature, so `signIn(resolving:)` signs in to the owning account with the same token without showing Apple's sheet again. When the token has expired in the meantime, the store runs the provider's sheet for a fresh one. Switching to another user revokes the previous session's device on the server.
+The collision carries the credential that collided. The server verifies the token by its signature, so `signIn(resolving:)` signs in to the owning account with the same token without showing Apple's sheet again. Like `signInExisting`, it carries the current session, so your server can join an anonymous person to that account; it does not link the credential to the current user. When the token has expired in the meantime, the store runs the provider's sheet for a fresh one. Switching to another user revokes the previous session's device on the server.
 
 `unlink(_:)` removes a provider again (`DELETE /v1/auth/identities/:provider`) and keeps the user id.
 
 ### Signing in to an existing account
 
-For a "sign in to my existing account" screen, `signInExisting` sends `mode: "sign_in_existing"`: it signs in to the account the credential belongs to, and when there is none it creates nothing, links nothing and leaves the session alone.
+For a "sign in to my existing account" screen, `signInExisting` sends `mode: "sign_in_existing"`: it signs in to the account the credential belongs to, and when there is none it creates nothing, links nothing and leaves the session alone. The request carries the current session, so your server can join an anonymous person to the account.
 
 ```swift
 let found = try await store.signInExisting(using: .apple)
@@ -155,7 +155,9 @@ if !found { /* No account uses this Apple ID yet. */ }
 ```
 
 To ask the person before the switch — and only when there is an account to switch to — use
-`SessionAuthenticator.findExisting(with:)`. The device keeps its session until you commit:
+`SessionAuthenticator.findExisting(with:)`. The device keeps its session until you commit.
+This request does not carry the current session, because the person can still cancel, so the server does not join
+an anonymous person to the account:
 
 ```swift
 guard let pending = try await authenticator.findExisting(with: credential) else { return /* not found */ }

@@ -32,14 +32,16 @@ extension RemoteScreenPassLength {
 }
 
 extension RemoteScreenProduct {
-    public init(package: PurchasePackage, locale: Locale = .current) {
-        let period: Period = switch package.plan {
+    public init?(package: PurchasePackage, locale: Locale = .current) {
+        let period: Period? = switch package.plan {
         case .annual: .year
         case .monthly: .month
         case .weekly: .week
         case .lifetime: .lifetime
         case .pass: .pass
+        case .consumable: nil
         }
+        guard let period else { return nil }
         let passLength = package.passLength.map(RemoteScreenPassLength.init)
         let payments = package.isCommitment ? package.commitment?.installments ?? 1 : 1
         let amount = package.priceAmountMicros.map { Decimal($0) / 1_000_000 * Decimal(payments) }
@@ -89,7 +91,7 @@ struct ScreenPurchases: Sendable {
     }
 
     func packages(_ offering: OfferingID) async -> [PurchasePackage] {
-        (try? await purchasing.offering(offering).packages) ?? []
+        ((try? await purchasing.offering(offering).packages) ?? []).filter { $0.plan != .consumable }
     }
 
     func purchase(_ package: PurchasePackage, option asked: PurchaseOption?) async -> PurchaseOutcome {

@@ -94,6 +94,10 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
         entitlements
     }
 
+    var left: [StoreKitVerified] = []
+
+    func unfinished() async -> [StoreKitVerified] { left }
+
     func updates() -> AsyncStream<StoreKitVerified> {
         let items = streamed
         return AsyncStream { continuation in
@@ -208,6 +212,14 @@ struct StoreKitPurchasingTests {
         #expect(await purchasing.restore() == .restored([retired]))
         fake.syncFailure = .network
         #expect(await purchasing.restore() == .failed(.network))
+    }
+
+    @Test func onlyVerifiedUnfinishedTransactionsAreReturned() async {
+        let fake = client()
+        let purchasing = StoreKitPurchasing(catalog: { catalog }, client: fake, now: { now })
+        let seat = transaction("t1", product: "seat")
+        fake.left = [.verified(seat), .unverified(transaction("t2", product: "seat"))]
+        #expect(await purchasing.unfinishedTransactions() == [seat])
     }
 
     @Test func theStoreAnswerUsesOnlyActiveCatalogTransactions() async {

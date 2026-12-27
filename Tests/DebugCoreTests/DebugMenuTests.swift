@@ -18,6 +18,9 @@ final class FakeDebugConnection: DebugConnection {
     var presented: [String] = []
     var previews: [String] = []
     var claimOK = true
+    var asksForRefunds = true
+    var refunds = 0
+    var refundable: UInt64? = 7
     var cleared: [Bool] = []
 
     init(reason: AppEnvironment.Reason, marks: Set<String> = []) {
@@ -37,6 +40,11 @@ final class FakeDebugConnection: DebugConnection {
                     appVersion: "1.0", build: "1", installID: "install-1", personID: nil, device: nil, marks: marks.sorted(), segments: [],
                     priceTier: nil, entitlement: .none, set: nil, overrides: overrides, readsOverrides: readsOverrides, offers: [], traces: [],
                     events: [])
+    }
+
+    func sandboxPurchaseToRefund() async -> UInt64? {
+        refunds += 1
+        return refundable
     }
 
     func products() -> [String] { ["annual", "monthly"] }
@@ -113,6 +121,43 @@ struct DebugMenuTests {
         #expect(connection.events.last == .overrideChanged(.entitlement, value: "premium:annual"))
         #expect(menu.summary == "テスト用に変更中: Premium（annual）")
         #expect(menu.isChanged)
+    }
+
+    @Test(arguments: [
+        (AppEnvironment.Reason.debugBuild, Set<String>(), true), (.testFlight, ["internal_tester"], true),
+        (.testFlight, [], false), (.appStore, ["internal_owner"], false),
+    ] as [(AppEnvironment.Reason, Set<String>, Bool)])
+    func aRefundIsAskedOnlyWhereTheMenuOverrides(_ reason: AppEnvironment.Reason, _ marks: Set<String>, _ asks: Bool) async {
+        let connection = FakeDebugConnection(reason: reason, marks: marks)
+        let menu = makeMenu(connection)
+        #expect(menu.items.contains { $0.id == "debug.purchase.refund" } == asks)
+        await menu.askForRefund()
+        #expect(menu.purchaseToRefund == (asks ? 7 : nil))
+        #expect(connection.refunds == (asks ? 1 : 0))
+        await menu.resetEverything()
+        #expect(connection.refunds == (asks ? 1 : 0))
+    }
+
+    @Test func theRefundKeepsItsAnswerAndIsAskedOnceAtATime() async {
+        let connection = FakeDebugConnection(reason: .debugBuild)
+        let menu = makeMenu(connection)
+        await menu.askForRefund()
+        await menu.askForRefund()
+        #expect(connection.refunds == 1)
+        menu.endRefund(nil)
+        menu.endRefund(.requested)
+        #expect(menu.refundResult == .requested)
+        #expect(!menu.isAskingForRefund && menu.purchaseToRefund == nil)
+        connection.refundable = nil
+        await menu.askForRefund()
+        #expect(menu.refundResult == .nothing)
+        #expect(!menu.isAskingForRefund)
+        connection.refundable = 8
+        await menu.askForRefund()
+        #expect(menu.refundResult == nil)
+        menu.close()
+        #expect(!menu.isAskingForRefund && menu.purchaseToRefund == nil)
+        #expect(Set(DebugRefundResult.allCases.map(menu.text.refund)).count == DebugRefundResult.allCases.count)
     }
 
     @Test func losingTheMarkStopsReadingButKeepsTheSaved() {

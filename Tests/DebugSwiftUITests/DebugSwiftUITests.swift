@@ -15,6 +15,7 @@ final class PreviewConnection: DebugConnection {
     var reason: AppEnvironment.Reason
     var marks: Set<String>
     var hasSessions = true
+    var asksForRefunds = true
     var isInternalDevice = false
 
     init(reason: AppEnvironment.Reason, marks: Set<String> = []) {
@@ -29,6 +30,7 @@ final class PreviewConnection: DebugConnection {
                     appVersion: "1.0", build: "1", installID: "install-1", personID: nil, device: nil, marks: [], segments: [], priceTier: nil,
                     entitlement: .none, set: nil, overrides: overrides, readsOverrides: readsOverrides, offers: [], traces: [], events: [])
     }
+    func sandboxPurchaseToRefund() async -> UInt64? { nil }
     func products() -> [String] { ["app_premium_annual", "app_premium_monthly"] }
     func experiments() -> [DebugExperiment] { [DebugExperiment(id: "paywall_layout", variants: ["a", "b"])] }
     func campaigns() -> [DebugCampaign] { [DebugCampaign(id: "trial-2nd", type: "screen", status: "active", placement: "onboarding_end")] }

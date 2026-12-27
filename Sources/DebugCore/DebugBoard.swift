@@ -47,6 +47,10 @@ public enum DebugRestoreChoice: String, Sendable, Hashable, CaseIterable {
     case found, nothing, failed
 }
 
+public enum DebugRefundResult: String, Sendable, Hashable, CaseIterable {
+    case requested, cancelled, alreadyRequested, failed, nothing
+}
+
 public enum DebugQuestion: Sendable, Hashable, Identifiable {
     case purchase(productID: String)
     case restore
@@ -77,12 +81,14 @@ public protocol DebugConnection: AnyObject {
     var reason: AppEnvironment.Reason { get }
     var marks: Set<String> { get }
     var hasSessions: Bool { get }
+    var asksForRefunds: Bool { get }
     var isInternalDevice: Bool { get }
 
     func refresh() async
     func board(_ id: String) async -> [DebugRow]
     func export(overrides: DebugOverrides, readsOverrides: Bool) async -> DebugExport
     func products() -> [String]
+    func sandboxPurchaseToRefund() async -> UInt64?
     func experiments() -> [DebugExperiment]
     func campaigns() -> [DebugCampaign]
     func present(campaign: String) async

@@ -39,9 +39,9 @@ func grantJSON(_ grant: EntitlementGrant?) -> NSDictionary? {
 
 struct EntitlementCaseTests {
     @Test func everyCaseIsRead() {
-        #expect(EntitlementCases.names.count == 45)
+        #expect(EntitlementCases.names.count == 49)
         #expect(EntitlementCases.names(in: "pass-stack").count == 11)
-        #expect(EntitlementCases.names(in: "purchase-end").count == 10)
+        #expect(EntitlementCases.names(in: "purchase-end").count == 11)
     }
 
     @Test(arguments: EntitlementCases.names)

@@ -25,7 +25,9 @@ public struct OfferingID: RawRepresentable, Sendable, Hashable, Codable, Express
 }
 
 public enum PurchasePlan: String, Sendable, Hashable, Codable, CaseIterable {
-    case annual, monthly, weekly, lifetime, pass
+    case annual, monthly, weekly, lifetime, pass, consumable
+
+    var needsKnownEnd: Bool { self == .pass || self == .consumable }
 }
 
 public struct PurchasePeriod: Sendable, Hashable, Codable {
@@ -317,6 +319,7 @@ public protocol StorePurchasing: Sendable {
     func purchase(_ package: PurchasePackage, option: PurchaseOption?) async -> PurchaseOutcome
     func restore() async -> RestoreOutcome
     func currentTransactions() async -> [StoreTransaction]
+    func unfinishedTransactions() async -> [StoreTransaction]
     func latestTransaction(productID: String) async -> StoreTransaction?
     func transactionUpdates() -> AsyncStream<StoreTransaction>
     func finish(_ transaction: StoreTransaction) async
@@ -325,6 +328,7 @@ public protocol StorePurchasing: Sendable {
 }
 
 extension StorePurchasing {
+    public func unfinishedTransactions() async -> [StoreTransaction] { [] }
     public func latestTransaction(productID: String) async -> StoreTransaction? { nil }
     public func accountID() async -> String? { nil }
 }

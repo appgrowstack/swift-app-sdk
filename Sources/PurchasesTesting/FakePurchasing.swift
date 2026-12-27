@@ -12,6 +12,7 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     private var storedPurchaseOutcome: PurchaseOutcome?
     private var storedRestoreOutcome: RestoreOutcome
     private var storedTransactions: [StoreTransaction]
+    private var storedUnfinished: [StoreTransaction] = []
     private var storedEntitlement: StoreEntitlement?
     private var storedAccountID: String?
     private var storedLatest: [String: StoreTransaction] = [:]
@@ -51,6 +52,11 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     public var transactions: [StoreTransaction] {
         get { lock.withLock { storedTransactions } }
         set { lock.withLock { storedTransactions = newValue } }
+    }
+
+    public var unfinished: [StoreTransaction] {
+        get { lock.withLock { storedUnfinished } }
+        set { lock.withLock { storedUnfinished = newValue } }
     }
 
     public var entitlement: StoreEntitlement? {
@@ -110,8 +116,10 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
         await ready()
         return lock.withLock {
             if let storedPurchaseOutcome { return storedPurchaseOutcome }
+            if let left = storedUnfinished.first(where: { $0.productID == package.productID }) { return .purchased(left) }
             let transaction = StoreTransaction(store: .appStore, productID: package.productID, originalID: "fake-\(storedPurchases.count)",
                                                purchasedAt: Date(), environment: .xcode, signed: "fake.\(package.productID).\(storedPurchases.count)")
+            if package.plan == .consumable { storedUnfinished.append(transaction) }
             return .purchased(transaction)
         }
     }
@@ -125,6 +133,10 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
 
     public func currentTransactions() async -> [StoreTransaction] {
         transactions
+    }
+
+    public func unfinishedTransactions() async -> [StoreTransaction] {
+        unfinished
     }
 
     public func latestTransaction(productID: String) async -> StoreTransaction? {
@@ -145,6 +157,7 @@ public final class FakePurchasing: StorePurchasing, @unchecked Sendable {
     public func finish(_ transaction: StoreTransaction) async {
         let finishing = lock.withLock {
             storedFinished.append(transaction)
+            storedUnfinished.removeAll { $0.originalID == transaction.originalID && $0.purchasedAt == transaction.purchasedAt }
             return storedOnFinish
         }
         finishing(transaction)

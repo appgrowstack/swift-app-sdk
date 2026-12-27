@@ -130,13 +130,51 @@ public final class Paywall {
     @discardableResult
     public func open(_ placement: String, signal: [String: CampaignValue] = [:], tappedAt: ContinuousClock.Instant? = nil) async -> PaywallOpenOutcome {
         guard !busy else { return .unavailable }
-        let chosen = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: nil).outcome
-        guard chosen == .skipped else { return PaywallOpenOutcome(chosen) }
-        let forced = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: .campaign(nil), closableMinimal: true).outcome
-        guard forced == .skipped else { return PaywallOpenOutcome(forced) }
+        var resolution = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: nil, isOpening: true)
+        if resolution.outcome == .skipped, !resolution.failedToShow, !needsNoPaywall(placement) {
+            resolution = await resolve(placement, signal: signal, tappedAt: tappedAt, forced: .campaign(nil), isOpening: true,
+                                       alreadyPremium: resolution.alreadyPremium)
+        }
+        guard resolution.failedToShow || resolution.outcome == .skipped else { return PaywallOpenOutcome(resolution.outcome) }
+        guard !needsNoPaywall(placement) else { return .entitled(entitlements.current.source) }
         busy = true
         defer { busy = false }
-        return PaywallOpenOutcome(await showMinimal(placement, closable: true))
+        let started = ContinuousClock.now
+        guard let outcome = await showMinimal(placement, closable: true, alreadyPremium: resolution.alreadyPremium) else {
+            return .unavailable
+        }
+        _ = finish(placement, campaign: nil, outcome: outcome, featureCalled: outcome != .closed, started: started)
+        return PaywallOpenOutcome(outcome)
+    }
+
+    private func needsNoPaywall(_ placement: String) -> Bool {
+        entitlements.current.isPremium && !forEntitled.contains(placement)
+    }
+
+    public func prepare(_ placement: String) async {
+        guard !needsNoPaywall(placement), let request = await requestToOpen(placement),
+              !request.screen.kind.isInline else { return }
+        await runtime.screens.hold(request)
+    }
+
+    private func requestToOpen(_ placement: String) async -> RemoteScreenRequest? {
+        let file = bundled()
+        if let set = runtime.engine.set, let peeked = await runtime.peekChoice(placement, source: nil) { return await firstRequest(peeked.choice, set: set) }
+        guard (runtime.engine.set ?? file?.set)?.fallbackGate(placement) == .purchase else {
+            guard let choice = await runtime.engine.forcedScreen(placement: placement), let set = runtime.engine.set else { return nil }
+            return await firstRequest(choice, set: set)
+        }
+        guard let file, let choice = file.choice(placement, params: runtime.engine.campaignParams) else { return nil }
+        await presenter.seed(file.bundles)
+        return await firstRequest(choice, set: file.set)
+    }
+
+    private func firstRequest(_ choice: CampaignScreenChoice, set: CampaignSet) async -> RemoteScreenRequest? {
+        guard let flow = choice.flow else { return await runtime.request(choice, source: nil, set: set) }
+        let first = PaywallRules.flowStep(ScreenFlowStepRequest(flow: flow, kinds: [:], windows: offerWindows.states)).to
+        guard let step = first.flatMap({ flow.steps[$0] }),
+              let (screen, params) = CampaignRules.screen(step.screen, set: set, params: runtime.engine.campaignParams) else { return nil }
+        return await runtime.request(choice.with(screen: screen, params: params), source: nil, set: set, offering: step.sells(in: choice, set: set))
     }
 
     @discardableResult
@@ -190,6 +228,8 @@ public final class Paywall {
     struct Resolution {
         let outcome: PaywallOutcome
         let featureCalled: Bool
+        var failedToShow = false
+        var alreadyPremium = false
     }
 
     private struct Shown {
@@ -200,7 +240,7 @@ public final class Paywall {
     }
 
     func resolve(_ placement: String, signal: [String: CampaignValue], tappedAt: ContinuousClock.Instant?, forced: PaywallForce?,
-                 closableMinimal: Bool = false) async -> Resolution {
+                 isOpening: Bool = false, alreadyPremium known: Bool? = nil) async -> Resolution {
         guard !busy else { return Resolution(outcome: .skipped, featureCalled: false) }
         busy = true
         defer { busy = false }
@@ -208,6 +248,8 @@ public final class Paywall {
         let registeredAtMs = runtime.screens.clock.nowMs()
         let sinceTapMs = tappedAt.map { CampaignRuntime.milliseconds(started - $0) } ?? 0
         let entitlement = forced == nil ? await currentEntitlement() : Entitlement.initial
+        let alreadyPremium = known ?? (forced == nil ? entitlement.isPremium : entitlements.current.isPremium)
+        let closable = isOpening || closableMinimalPlacements.contains(placement)
         let file = bundled()
         let fallbackGate = (runtime.engine.set ?? file?.set)?.fallbackGate(placement) ?? .none
         let skipsEntitled = entitlement.isPremium && !forEntitled.contains(placement)
@@ -241,20 +283,26 @@ public final class Paywall {
             shown = Shown(choice: choice, request: request, set: file.set, recording: .presentation)
         }
         guard let shown else {
-            if fallbackGate == .none { return finish(placement, campaign: nil, outcome: .skipped, featureCalled: true, started: started) }
-            let outcome = await showMinimal(placement, closable: closableMinimal ? true : nil)
-            return finish(placement, campaign: nil, outcome: outcome, featureCalled: outcome != .closed, started: started)
+            if fallbackGate == .none {
+                return finish(placement, campaign: nil, outcome: .skipped, featureCalled: true, alreadyPremium: alreadyPremium, started: started)
+            }
+            let outcome = await showMinimal(placement, closable: closable, alreadyPremium: alreadyPremium)
+            return finish(placement, campaign: nil, outcome: outcome ?? .closed, featureCalled: outcome.map { $0 != .closed } ?? false,
+                          failedToShow: outcome == nil, alreadyPremium: alreadyPremium, started: started)
         }
-        let watcher = watchEntitlement()
+        let watcher = watchEntitlement(alreadyPremium: alreadyPremium)
         defer { watcher.cancel() }
         let timing = PaywallSession.Timing(tappedAtMs: registeredAtMs - sinceTapMs, sinceTapMs: sinceTapMs, decidedAtMs: runtime.screens.clock.nowMs())
-        let outcome = await showPaywall(shown, placement: placement, timing: timing)
+        let outcome = await showPaywall(shown, placement: placement, closableMinimal: closable, alreadyPremium: alreadyPremium, timing: timing)
         let gate = (shown.choice.paywall ?? CampaignPaywall()).resolvedGate
-        return finish(placement, campaign: shown.choice.campaign, outcome: outcome,
-                      featureCalled: PaywallRules.featureCalled(gate: gate, outcome: outcome.name), started: started)
+        let answered = outcome ?? (gate == .none ? .skipped : .closed)
+        return finish(placement, campaign: shown.choice.campaign, outcome: answered,
+                      featureCalled: PaywallRules.featureCalled(gate: gate, outcome: answered.name), failedToShow: outcome == nil,
+                      alreadyPremium: alreadyPremium, started: started)
     }
 
-    private func showPaywall(_ shown: Shown, placement: String, timing: PaywallSession.Timing) async -> PaywallOutcome {
+    private func showPaywall(_ shown: Shown, placement: String, closableMinimal: Bool, alreadyPremium: Bool,
+                             timing: PaywallSession.Timing) async -> PaywallOutcome? {
         let values = shown.choice.paywall ?? CampaignPaywall()
         let gate = values.resolvedGate
         let followUpPossible = values.resolvedCloseButton == .ifFollowUp ? await hasFollowUp(placement, choice: shown.choice) : false
@@ -265,8 +313,8 @@ public final class Paywall {
         while true {
             switch end {
             case .notShown:
-                if gate == .none { return .closed }
-                return await showMinimal(placement)
+                if gate == .none { return nil }
+                return await showMinimal(placement, closable: closableMinimal, alreadyPremium: alreadyPremium)
             case .purchased: return .purchased(productID: lastTransaction?.productID)
             case .restored: return .restored
             case .entitled: return .entitled(entitlements.current.source)
@@ -388,13 +436,14 @@ public final class Paywall {
         return await runtime.peekChoice(signal.placement, source: nil, signal: signal.props) != nil
     }
 
-    private func showMinimal(_ placement: String, closable: Bool? = nil) async -> PaywallOutcome {
+    private func showMinimal(_ placement: String, closable: Bool, alreadyPremium: Bool) async -> PaywallOutcome? {
+        if !alreadyPremium, entitlements.current.isPremium { return .entitled(entitlements.current.source) }
         let model = MinimalPaywallModel(appName: appName, legal: campaignSet?.legal, purchasing: purchasing,
                                         entitlements: entitlements)
-        model.closable = closable ?? closableMinimalPlacements.contains(placement)
+        model.closable = closable
         model.onPurchased = { [weak self] transaction in self?.purchased(transaction) }
-        guard let handle = await presenter.openMinimal(model) else { return .closed }
-        let watcher = watchEntitlement()
+        guard let handle = await presenter.openMinimal(model) else { return nil }
+        let watcher = watchEntitlement(alreadyPremium: alreadyPremium)
         defer { watcher.cancel() }
         let end = await presenter.waitStep(handle)
         await presenter.closeStep(handle)
@@ -414,16 +463,24 @@ public final class Paywall {
         return entitlements.current
     }
 
-    private func watchEntitlement() -> Task<Void, Never> {
+    private func watchEntitlement(alreadyPremium: Bool) -> Task<Void, Never> {
+        guard !alreadyPremium else { return Task {} }
         let updates = entitlements.updates
         let purchasesBefore = purchaseCount
         return Task { @MainActor [weak self] in
+            await self?.interruptWhilePremium(purchasesBefore: purchasesBefore)
             for await entitlement in updates where entitlement.isPremium {
-                try? await Task.sleep(for: Self.entitledSettle)
-                guard !Task.isCancelled, let self, self.purchaseCount == purchasesBefore else { return }
-                self.presenter.interruptSteps(.entitled)
-                return
+                await self?.interruptWhilePremium(purchasesBefore: purchasesBefore)
             }
+        }
+    }
+
+    private func interruptWhilePremium(purchasesBefore: Int) async {
+        while entitlements.current.isPremium {
+            try? await Task.sleep(for: Self.entitledSettle)
+            guard !Task.isCancelled, purchaseCount == purchasesBefore else { return }
+            if entitlements.isPurchasing { continue }
+            presenter.interruptSteps(.entitled)
         }
     }
 
@@ -447,14 +504,21 @@ public final class Paywall {
         }
     }
 
-    private func finish(_ placement: String, campaign: String?, outcome: PaywallOutcome, featureCalled: Bool, started: ContinuousClock.Instant) -> Resolution {
+    private func finish(_ placement: String, campaign: String?, outcome: PaywallOutcome, featureCalled: Bool, failedToShow: Bool = false,
+                        alreadyPremium: Bool = false, started: ContinuousClock.Instant) -> Resolution {
         var props: [String: JSONValue] = [
             "placement": .string(placement), "outcome": .string(outcome.name.rawValue), "feature_called": .bool(featureCalled),
             "ms": .int(CampaignRuntime.milliseconds(ContinuousClock.now - started)),
         ]
         props["campaign"] = campaign.map(JSONValue.string)
         record(RemoteScreenEvent(name: "paywall_gate_resolved", props: props))
-        return Resolution(outcome: outcome, featureCalled: featureCalled)
+        return Resolution(outcome: outcome, featureCalled: featureCalled, failedToShow: failedToShow, alreadyPremium: alreadyPremium)
+    }
+}
+
+private extension ScreenFlowStep {
+    func sells(in choice: CampaignScreenChoice, set: CampaignSet) -> String? {
+        (offer.flatMap(set.offer)?.offering ?? offering ?? choice.paywall?.offering)?.rawValue
     }
 }
 
@@ -696,7 +760,7 @@ final class PaywallSession {
                 ]))
             }
         }
-        let offering = offer?.offering?.rawValue ?? step.offering?.rawValue ?? choice.paywall?.offering?.rawValue
+        let offering = step.sells(in: choice, set: set)
         let stepChoice = choice.with(screen: screen, params: params)
         guard var request = await paywall.runtime.request(stepChoice, source: nil, set: set, offering: offering) else { return false }
         let next = Set(step.next.keys).subtracting(ScreenFlowResult.allCases.map(\.rawValue))

@@ -21,6 +21,9 @@ public final class DebugMenu {
     public private(set) var question: DebugQuestion?
     public private(set) var unknownScenario: String?
     public private(set) var isInternalDevice: Bool
+    public private(set) var isAskingForRefund = false
+    public private(set) var purchaseToRefund: UInt64?
+    public private(set) var refundResult: DebugRefundResult?
 
     public init(connection: any DebugConnection, store: any DebugOverrideStore, resets: [DebugReset] = [], scenarios: [DebugScenario] = [],
                 records: DebugRecords = DebugRecords(), text: DebugText = .current, deviceNow: @escaping @Sendable () -> Date = { Date() },
@@ -46,7 +49,8 @@ public final class DebugMenu {
     }
 
     public var items: [DebugItem] {
-        DebugItems.visible(DebugItems.all(resets: resets.map(\.id), scenarios: scenarios.map(\.id), sessions: connection.hasSessions),
+        DebugItems.visible(DebugItems.all(resets: resets.map(\.id), scenarios: scenarios.map(\.id), sessions: connection.hasSessions,
+                                          refunds: connection.asksForRefunds),
                            for: visibility)
     }
 
@@ -100,6 +104,7 @@ public final class DebugMenu {
 
     public func close() {
         isOpen = false
+        endRefund(nil)
     }
 
     @discardableResult
@@ -240,6 +245,21 @@ public final class DebugMenu {
     public func open(link raw: String) -> Bool {
         guard canOverride, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return handle(url)
+    }
+
+    public func askForRefund() async {
+        guard canOverride, connection.asksForRefunds, !isAskingForRefund else { return }
+        isAskingForRefund = true
+        refundResult = nil
+        let purchase = await connection.sandboxPurchaseToRefund()
+        guard isAskingForRefund else { return }
+        if let purchase { purchaseToRefund = purchase } else { endRefund(.nothing) }
+    }
+
+    public func endRefund(_ result: DebugRefundResult?) {
+        purchaseToRefund = nil
+        isAskingForRefund = false
+        if let result { refundResult = result }
     }
 
     public func clearOffers() async {

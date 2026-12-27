@@ -576,7 +576,7 @@ public struct RemoteScreenHostStep: Sendable {
 }
 
 package enum RemoteScreenHostRules {
-    public static let readyTimeoutMs = 1500
+    public static let readyTimeoutMs = 3000
     public static let answeringMs = 30 * 60 * 1000
     public static let trackMaxProps = 5
     public static let trackMaxPropBytes = 64

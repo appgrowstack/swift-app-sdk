@@ -88,6 +88,16 @@ public struct DebugText: Sendable, Hashable {
         }
     }
 
+    public func refund(_ result: DebugRefundResult) -> String {
+        switch result {
+        case .requested: pick("Refund requested", "返金を頼みました")
+        case .cancelled: pick("Cancelled", "やめました")
+        case .alreadyRequested: pick("Already requested for this purchase", "この購入の返金はもう頼んであります")
+        case .failed: pick("Failed", "失敗しました")
+        case .nothing: pick("No sandbox purchase to refund", "サンドボックスで買った、返金できる購入がありません")
+        }
+    }
+
     public func entitlement(_ kind: DebugEntitlementOverride.Kind?) -> String {
         switch kind {
         case nil: actual
@@ -137,6 +147,7 @@ public struct DebugText: Sendable, Hashable {
         case DebugItemID.entitlementOverride: pick("Subscription status", "課金の状態")
         case DebugItemID.clockOffset: pick("Move the app's date", "アプリの日付を進める")
         case DebugItemID.purchaseSimulate: pick("Test purchases without paying", "お金を払わずに購入を試す")
+        case DebugItemID.purchaseRefund: pick("Ask for a sandbox refund", "サンドボックスの返金を頼む")
         case DebugItemID.experimentPin: pick("Choose A/B test variants", "A/Bテストの案を選ぶ")
         case DebugItemID.presentPlacement: pick("Show by placement", "場面を選んで出す")
         case DebugItemID.presentScreen: pick("Show a screen", "画面を選んで出す")

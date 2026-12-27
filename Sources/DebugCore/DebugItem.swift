@@ -5,6 +5,7 @@ public struct DebugItem: Sendable, Hashable, Identifiable {
         case internalDevice
         case entitlementOverride
         case purchaseSimulation
+        case sandboxRefund
         case presentPlacement
         case presentCampaign
         case presentScreen
@@ -49,6 +50,7 @@ public enum DebugItemID {
     public static let internalDevice = "debug.internal_device"
     public static let entitlementOverride = "debug.entitlement.override"
     public static let purchaseSimulate = "debug.purchase.simulate"
+    public static let purchaseRefund = "debug.purchase.refund"
     public static let presentPlacement = "debug.present.placement"
     public static let presentCampaign = "debug.present.campaign"
     public static let presentScreen = "debug.present.screen"
@@ -67,7 +69,7 @@ public enum DebugItems {
     public static let erasedInMenu = [DebugResets.campaignCounts, DebugResets.firstLaunch, DebugResets.campaignSides, DebugResets.offers,
                                       DebugResets.entitlementCache, DebugResets.campaignSet]
 
-    public static func all(resets: [String], scenarios: [String], sessions: Bool) -> [DebugItem] {
+    public static func all(resets: [String], scenarios: [String], sessions: Bool, refunds: Bool) -> [DebugItem] {
         var items: [DebugItem] = [DebugItem(id: DebugItemID.entitlementOverride, group: .override, section: .main, kind: .entitlementOverride)]
         if resets.contains(DebugReset.onboarding) {
             items.append(DebugItem(id: DebugItemID.reset(DebugReset.onboarding), group: .override, section: .main, kind: .reset(DebugReset.onboarding)))
@@ -75,6 +77,9 @@ public enum DebugItems {
         items += [
             DebugItem(id: DebugItemID.clockOffset, group: .override, section: .main, kind: .clock),
             DebugItem(id: DebugItemID.purchaseSimulate, group: .override, section: .main, kind: .purchaseSimulation),
+        ]
+        if refunds { items.append(DebugItem(id: DebugItemID.purchaseRefund, group: .override, section: .main, kind: .sandboxRefund)) }
+        items += [
             DebugItem(id: DebugItemID.experimentPin, group: .override, section: .main, kind: .experimentPin),
             DebugItem(id: DebugItemID.reset(DebugResets.overrides), group: .override, section: .main, kind: .reset(DebugResets.overrides)),
             DebugItem(id: DebugItemID.presentPlacement, group: .override, section: .show, kind: .presentPlacement),

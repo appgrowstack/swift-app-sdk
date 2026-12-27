@@ -39,6 +39,20 @@ let offering = try await purchasing.offering("annual_offer")
 
 デバッグのビルドでは、長さの無いパスが一覧にあると `Purchasing.storeKit` がアプリを止める。`Purchasing.revenueCat` は、iOSのパスが1つでもあれば止める。RevenueCatはパスの終わりを返さないから。止まった時の文に商品の名前が出る。リリースのビルドは止めない。
 
+### 使い切りの商品
+
+席のように何度でも買う商品は、`plan` を `consumable` にする。
+
+```json
+{ "id": "seat", "plan": "consumable", "ios": "app_seat", "android": { "product": "app_seat" } }
+```
+
+買ってもPremiumにならず、ペイウォールにも出ない。自分の画面で `offering(_:)` を読み、`EntitlementResolver` の `purchase(_:)` で売る。`finish(_:)` を呼ぶのは、サーバーが購入を受け取った後だけ。送れなかった購入は端末に残し、次に始めた時・前面に戻った時・同じ商品をもう一度買う前に送る。サーバーが断った購入は終えずに残し、アプリの次のバージョンでもう一度送る。ストアが取り消した購入（`purchase_gone`）と、サーバーが受け取らないテストの購入（`test_store`）は終える。
+
+終えていない購入がある商品をもう一度買うと、`purchase` は `.failed(.alreadyOwned)` を返す。App Storeが、課金せずに同じ購入をもう一度渡すため。同じ端末を使った別の人の購入が残っている時も同じで、その購入は買った人の分としてだけ送る。この時は、前の購入を処理中だと画面で伝える。`forget()` を呼んだ後は、残っている購入をその時の人の分として送る。
+
+アプリのサーバーは、RPC `purchases` で購入を1件ずつ数える。買った `StoreTransaction` の `originalID` が、そこの `original_transaction_id` になる。`purchase` は、送り終わるか送れなかった後に返る。その後にサーバーに聞き、まだ無ければ後でもう一度聞く。`StoreKitPurchasing` を使う。`RevenueCatPurchasing` では、RevenueCatが自分で購入を終える。
+
 ### 年額の月払い
 
 App Store Connectで年額の商品に12か月の約束の月払いのプランがあると、年額の商品に `commitment` が入る。1回の値段・回数・合計を持つ。`commitment.packageID`（`12mo_commitment`）の商品で買う。
@@ -69,7 +83,7 @@ let restored = await entitlements.restore()
 | `RestoreOutcome` | `restored([StoreTransaction])`・`nothingToRestore`・`failed(PurchaseFailure)` |
 | `PurchaseFailure` | `storeUnavailable`・`productNotFound`・`notAllowed`・`network`・`verification`・`alreadyOwned`・`store(code:)` |
 
-`StoreKitPurchasing` はinstall_idを `appAccountToken` に入れ、確認できた取引だけを買えた事にし（ほかは `failed(.verification)`）。`EntitlementResolver` は、取引を端末に保存し、`finish(_:)` で終えてから送る。使わずに買う時は、買った物を渡した後に `finish(_:)` を呼ぶ。購入の途中の2回目の購入は、画面を出さずに `cancelled` を返す。`PurchaseOption.promotional` はサーバーにオファーの署名を頼む。`winBack` はiOS 18から戻ってきた人向けのオファーを使う。復元は `AppStore.sync()` を呼ぶので、ボタンのタップの時だけ呼ぶ。
+`StoreKitPurchasing` はinstall_idを `appAccountToken` に入れ、確認できた取引だけを買えた事にし（ほかは `failed(.verification)`）。`EntitlementResolver` は、取引を端末に保存し、`finish(_:)` で終えてから送る。使い切りの商品だけは、サーバーが受け取った後に終える。使わずに買う時は、買った物を渡した後に `finish(_:)` を呼ぶ。購入の途中の2回目の購入は、画面を出さずに `cancelled` を返す。`PurchaseOption.promotional` はサーバーにオファーの署名を頼む。`winBack` はiOS 18から戻ってきた人向けのオファーを使う。復元は `AppStore.sync()` を呼ぶので、ボタンのタップの時だけ呼ぶ。
 
 復元は、一覧から外した商品も含めてApple Accountの取引を全部送り、答えがPremiumなら `restored` を返す。送れない物が残った時は `failed(.network)` を返す。
 
@@ -92,7 +106,7 @@ for await next in entitlements.updates { render(next) }
 4. サーバーに届かない時は、保存した答えをその期限まで使う。購読は、その後も`grace`の長さだけ使う
 5. どの場合も、ストアだけの答え（`Transaction.currentEntitlements`）がPremiumなら、答えをPremiumにする
 
-読み直すのは、始めた時・保存した答えが15分より古い状態で前面に戻った時・購入と復元の後・取引が届いた時。送れなかった取引は端末に溜め、次に始めた時・前面に戻った時・読み直す時に送る。サーバーは1件ごとに答える。断られた物は理由と一緒に `purchase_rejected` として記録し、復元するまで送らない。ただし、アプリかSDKのバージョンが変わった時は、買った人の購入として1回だけ再送する。理由が `purchase_gone` か `test_store` の物は再送しない。サインインした人が替わっても同じ。1つの購入を記録するのは1回だけ。支払いの途中などで、サーバーが後でと答えた物は残し、アプリを開くたびに1回送る。これが残っていても復元は失敗にしない。サーバーがストアに届かなかった時だけ失敗にする。取引は20件ずつ送る。1つのリクエストが失敗しても残りは送り、失敗した分だけを残す。通信できない時は全部を残す。`updates` と `entitlement_changed` のイベントは、答えが変わった時だけ出る。ストアがPremiumと答えた時は、それを最初の答えにし、サーバーの答えで直す。返金された後は、先にサーバーに聞く。最初の答えが出るまで、`current` はPremiumでなく、`state` は `none`・`source` は `local`・`checkedAt` は `nil`。`ready(timeout:)` は最初の答えを待ち、時間が過ぎたら `nil` を返す。`forget()` は保存した答えと送れなかった取引を消す。
+読み直すのは、始めた時・保存した答えが15分より古い状態で前面に戻った時・購入と復元の後・取引が届いた時。送れなかった取引は端末に溜め、次に始めた時・前面に戻った時・読み直す時に送る。サーバーは1件ごとに答える。断られた物は理由と一緒に `purchase_rejected` として記録し、復元するまで送らない。ただし、アプリかSDKのバージョンが変わった時は、買った人の購入として1回だけ再送する。理由が `purchase_gone` か `test_store` の物は再送しない。サインインした人が替わっても同じ。1つの購入を記録するのは1回だけ。支払いの途中などで、サーバーが後でと答えた物は残し、アプリを開くたびに1回送る。これが残っていても復元は失敗にしない。サーバーがストアに届かなかった時だけ失敗にする。取引は20件ずつ送る。1つのリクエストが失敗しても残りは送り、失敗した分だけを残す。通信できない時は全部を残す。`updates` と `entitlement_changed` のイベントは、答えが変わった時だけ出る。ストアがPremiumと答えた時と、期限の残っている保存した答え（サーバーかアプリの権利）がPremiumの時は、それを最初の答えにし、サーバーの答えで直す。保存した答えが返金なら、先にサーバーに聞く。Premiumでなかった人が買った時は、購入を送る前にPremiumにし、`start()` の後の `purchase` はその時に返る。`refresh()` は送り終わるまで待つ。購入の前から通信が続いていた時は、`purchase` はその通信を待つ。最初の答えが出るまで、`current` はPremiumでなく、`state` は `none`・`source` は `local`・`checkedAt` は `nil`。`ready(timeout:)` は最初の答えを待ち、時間が過ぎたら `nil` を返す。`forget()` は保存した答えと送れなかった取引を消し、`current` と `updates` を最初の答えが出る前に戻す。`ready(timeout:)` はもう一度待つので、次の答えは `foreground()` で読む。通信の途中でもすぐに戻し、その通信の答えは捨てる。別の人がサインインした時は、サーバーに聞く前に前の人のPremiumを終える。端末のストアがPremiumと答える時は続ける。
 
 `start()` の後は、アプリを開いたままでも、答えの期限と猶予の終わりにストアとサーバーを読み直す。新しい答えが届くまでPremiumのままにする。購読の更新がまだ届いていなければ、期限の30秒後にもう一度読んでから決める。それまでは`foreground()`・`refresh()`・取引の後もPremiumのままにする。そこで終わり、まだ更新がありうる時は、15分後に1回だけ読み直す。返金・人の替わり・起動した時の最初の答えは待たない。期限が過ぎたままの答えが続く間は、15分に1回だけ読む。`stop()` で予約を消す。
 

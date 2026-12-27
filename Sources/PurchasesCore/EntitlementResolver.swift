@@ -129,7 +129,10 @@ public final class EntitlementResolver: @unchecked Sendable {
     private var personChanges: AsyncStream<Void>.Continuation?
     private var dueAt: Date?
     private var forgotAnswers = false
+    private var showsAnotherPerson = false
+    private var forgetting = 0
     private var refunds: [String: StoreTransaction] = [:]
+    private var acceptedNow: [StoreTransaction] = []
     private var alarm: Task<Void, Never>?
     private var ring: (@Sendable () -> Void)?
     private var wait: @Sendable (TimeInterval) async throws -> Void = EntitlementResolver.sleep
@@ -176,6 +179,8 @@ public final class EntitlementResolver: @unchecked Sendable {
         lock.withLock { streams[id] = continuation }
         return stream
     }
+
+    package var isPurchasing: Bool { gate.isBusy }
 
     package var nextCheck: Date? {
         lock.withLock { dueAt }
@@ -300,41 +305,83 @@ public final class EntitlementResolver: @unchecked Sendable {
         await record(transactions, isAsked: false)
     }
 
-    private func record(_ transactions: [StoreTransaction], isAsked: Bool) async -> Entitlement {
+    private func recordBought(_ transaction: StoreTransaction, wasPremium: Bool) async {
+        guard !wasPremium, lock.withLock({ !listening.isEmpty }) else {
+            _ = await record([transaction], isAsked: true)
+            return
+        }
+        let updates = updates
+        let (ends, continuation) = AsyncStream<Void>.makeStream()
+        Task {
+            _ = await self.record([transaction], isAsked: true)
+            continuation.finish()
+        }
+        let premium = Task {
+            if !self.current.isPremium {
+                for await answer in updates where answer.isPremium { break }
+            }
+            continuation.finish()
+        }
+        for await _ in ends {}
+        premium.cancel()
+    }
+
+    private func record(_ arrived: [StoreTransaction], isAsked: Bool) async -> Entitlement {
         await turn.run {
             self.followPerson()
+            let products = self.catalog()
+            let ownership = self.store.record.ownership
+            let transactions = arrived.filter { transaction in
+                guard products.isConsumable(transaction) else { return true }
+                return !ownership.waitsForAnotherPerson(transaction) && !(isAsked && ownership.hasAccepted(transaction))
+            }
             let account = await self.account(of: transactions)
             self.save { record in
                 if isAsked { record.ownership.ask(transactions) }
                 record.unsent = Self.merged(record.unsent + transactions.filter { isAsked || !record.ownership.isBlocked($0) })
-                if let account { record.ownership.bought(account.passes, accountID: account.id) }
+                if let account { record.ownership.bought(account.transactions, accountID: account.id) }
             }
             self.lock.withLock {
                 transactions.forEach { self.postponed[$0.key] = nil }
                 transactions.forEach { self.refunds[$0.originalID] = $0.revokedAt == nil ? nil : $0 }
             }
-            for transaction in transactions { await self.purchasing.finish(transaction) }
-            return await self.resolve(force: false, delivery: .undelivered)
+            for transaction in transactions where !products.isConsumable(transaction) { await self.purchasing.finish(transaction) }
+            return await self.resolve(force: isAsked && transactions.isEmpty, delivery: .undelivered)
         }
     }
 
-    private func account(of transactions: [StoreTransaction]) async -> (id: String, passes: [StoreTransaction])? {
+    private func account(of transactions: [StoreTransaction]) async -> (id: String, transactions: [StoreTransaction])? {
         let products = catalog()
-        let passes = transactions.filter { products.isPass($0) }
-        guard store.record.ownership.person == nil, !passes.isEmpty, let id = await purchasing.accountID() else { return nil }
-        return (id, passes)
+        let leavingTheStore = transactions.filter { products.isPass($0) || products.isConsumable($0) }
+        guard store.record.ownership.person == nil, !leavingTheStore.isEmpty, let id = await purchasing.accountID() else { return nil }
+        return (id, leavingTheStore)
     }
 
     public func purchase(_ package: PurchasePackage, option: PurchaseOption? = nil) async -> PurchaseOutcome {
         await gate.buy {
+            if package.plan == .consumable {
+                if await self.isStillKept(package.productID) { await self.foreground() }
+                if await self.isStillOwned(package.productID) { return .failed(.alreadyOwned) }
+            }
+            let wasPremium = self.current.isPremium
             let outcome = await self.purchasing.purchase(package, option: option)
             switch outcome {
-            case .purchased(let transaction): _ = await self.record([transaction], isAsked: true)
+            case .purchased(let transaction): await self.recordBought(transaction, wasPremium: wasPremium)
             case .pending: await self.refresh(force: true)
             case .cancelled, .failed: break
             }
             return outcome
         }
+    }
+
+    private func isStillKept(_ productID: String) async -> Bool {
+        if store.record.unsent.contains(where: { $0.productID == productID }) { return true }
+        return await isStillOwned(productID)
+    }
+
+    private func isStillOwned(_ productID: String) async -> Bool {
+        let owned = await purchasing.currentTransactions() + purchasing.unfinishedTransactions()
+        return owned.contains { $0.productID == productID }
     }
 
     public func restore() async -> RestoreOutcome {
@@ -377,6 +424,9 @@ public final class EntitlementResolver: @unchecked Sendable {
     }
 
     public func forget() async {
+        lock.withLock { forgetting += 1 }
+        defer { lock.withLock { forgetting -= 1 } }
+        returnToInitial()
         await turn.run {
             self.lock.withLock { self.forgotAnswers = true }
             self.server.forget()
@@ -385,7 +435,20 @@ public final class EntitlementResolver: @unchecked Sendable {
                 $0.unsent = []
                 $0.ownership.forgetPurchases()
             }
+            self.schedule(nil)
+            self.returnToInitial()
         }
+    }
+
+    private func returnToInitial() {
+        let (previous, continuations) = lock.withLock {
+            let previous = answer
+            answer = .initial
+            answered = false
+            lastStoreAnswer = nil
+            return (previous, Array(streams.values))
+        }
+        report(from: previous, to: .initial, continuations)
     }
 
     private func followPerson() {
@@ -396,7 +459,9 @@ public final class EntitlementResolver: @unchecked Sendable {
         let person = server.person
         let before = store.record.ownership.person
         let sendsUnlinked = !server.readsPurchases
-        let forgetsAnswers = told || (before != nil && before != person)
+        let isAnotherPerson = before != nil && before != person
+        let forgetsAnswers = told || isAnotherPerson
+        if isAnotherPerson { lock.withLock { showsAnotherPerson = true } }
         if forgetsAnswers {
             lock.withLock { forgotAnswers = true }
             server.forget()
@@ -511,6 +576,7 @@ public final class EntitlementResolver: @unchecked Sendable {
         }
         let refused = left.union(sending.rejected.map(\.transaction.key))
         let accepted = all.filter { !refused.contains($0.key) }
+        lock.withLock { acceptedNow = accepted }
         let alreadyRejected = store.record.ownership.rejected
         let cache = sending.answer.map { answer in
             readSeesOwned
@@ -548,9 +614,32 @@ public final class EntitlementResolver: @unchecked Sendable {
     }
 
     private func answerEarly(_ storeOnly: StoreEntitlement?, override: EntitlementOverride?) {
-        guard !lock.withLock({ answered }), override != nil || (storeOnly != nil && store.record.cache?.entitlement.state != .revoked) else { return }
-        let answer = decide(at: now(), override: override, fetched: nil, storeOnly: storeOnly, force: false, refunded: nil).answer
-        if override != nil || answer.isPremium { publish(answer) }
+        let person = server.person
+        let (replacesAnswer, hasChanged, showsPremium) = lock.withLock {
+            defer { showsAnotherPerson = false }
+            return (showsAnotherPerson, personHasChanged, answered && answer.isPremium)
+        }
+        guard !hasChanged, person == store.record.ownership.person else {
+            if replacesAnswer { returnToInitial() }
+            return
+        }
+        guard replacesAnswer || !showsPremium else { return }
+        let now = now()
+        let known = store.record.cache?.entitlement
+        let believed = override == nil && known?.state == .revoked ? nil : storeOnly
+        let decided = decide(at: now, override: override, fetched: nil, storeOnly: believed, force: false, refunded: nil).answer
+        guard override == nil else {
+            publish(decided)
+            return
+        }
+        let early = EntitlementRules.granted(decided, by: app == nil ? nil : store.record.app?.grant, now: now)
+        let lasts = believed != nil || known.map { $0.active && !$0.hasEnded(at: now) } == true
+        let isFirst = replacesAnswer || lock.withLock { !answered }
+        if early.isPremium && (early.state == .active || (isFirst && lasts)) {
+            publish(early)
+        } else if replacesAnswer {
+            returnToInitial()
+        }
     }
 
     private func decide(at: Date, override: EntitlementOverride?, fetched: ServerEntitlement?, storeOnly: StoreEntitlement?, force: Bool,
@@ -618,7 +707,9 @@ public final class EntitlementResolver: @unchecked Sendable {
         let ownership = store.record.ownership
         let accountID = ownership.asksAccount(owned: returned, catalog: products) ? await purchasing.accountID() : nil
         var remembered = ownership.usedUp(owned: returned, catalog: products, now: now(), accountID: accountID)
-        let owned = returned.filter { !ownership.isBlocked($0) }
+        let unfinished = products.sellsConsumables ? await purchasing.unfinishedTransactions() : []
+        let consumables = Self.merged(returned + unfinished).filter(products.isConsumable)
+        let owned = returned.filter { !ownership.isBlocked($0) && !products.isConsumable($0) }
         if store.record.ownership.person != nil, !remembered.isEmpty {
             save { record in
                 record.ownership.claim(remembered)
@@ -626,12 +717,14 @@ public final class EntitlementResolver: @unchecked Sendable {
             }
             remembered = []
         }
+        keepUndelivered(consumables)
         let readSeesOwned = (owned.isEmpty && remembered.isEmpty) || (server.readsPurchases && owned.allSatisfy { products.owns($0.productID) })
         if let latest = server.latest, latest != store.record.cache, isBelieved(latest.entitlement, readSeesOwned: readSeesOwned) { save { $0.cache = latest } }
         let readsServer = delivery != .none
         let isOld = store.record.cache.map { !EntitlementRules.isFresh($0, now: now()) } ?? true
         let needsAnswer = readsServer && override == nil && (force || isOld)
         let answered = readsServer ? await deliver(delivery, owned: owned, remembered: remembered, needsAnswer: needsAnswer, readSeesOwned: readSeesOwned) : false
+        await finishAccepted(consumables, catalog: products)
         var fetched: ServerEntitlement?
         if needsAnswer, !answered, let read = await server.read(), isBelieved(read, readSeesOwned: readSeesOwned) { fetched = read }
         let at = now()
@@ -646,6 +739,24 @@ public final class EntitlementResolver: @unchecked Sendable {
         return settle(answer, storeOnly: storeOnly, now: at)
     }
 
+    private func keepUndelivered(_ consumables: [StoreTransaction]) {
+        let ownership = store.record.ownership
+        let kept = Set(store.record.unsent.map(\.key))
+        let undelivered = consumables.filter { !kept.contains($0.key) && !ownership.isBlocked($0) && !ownership.hasAccepted($0) && !ownership.waitsForAnotherPerson($0) }
+        if !undelivered.isEmpty { save { $0.unsent = Self.merged($0.unsent + undelivered) } }
+    }
+
+    private func finishAccepted(_ consumables: [StoreTransaction], catalog: PurchaseCatalog) async {
+        let ownership = store.record.ownership
+        let left = Set(store.record.unsent.map(\.key))
+        let known = consumables.filter { !left.contains($0.key) && (ownership.hasAccepted($0) || ownership.isRefusedForGood($0)) }
+        let accepted = lock.withLock {
+            defer { acceptedNow = [] }
+            return acceptedNow
+        }
+        for transaction in Self.merged(known + accepted.filter(catalog.isConsumable)) { await purchasing.finish(transaction) }
+    }
+
     private func settle(_ answer: Entitlement, storeOnly: StoreEntitlement?, now: Date) -> Entitlement {
         let previous = current
         let isSamePerson = lock.withLock {
@@ -657,7 +768,7 @@ public final class EntitlementResolver: @unchecked Sendable {
             schedule(settled)
             return previous
         }
-        publish(answer)
+        guard publish(answer) else { return current }
         if answer.isPremium {
             schedule(EntitlementDeadline.next(after: answer, record: store.record, store: storeOnly, grace: grace, now: now))
         } else if awaited != nil {
@@ -713,8 +824,10 @@ public final class EntitlementResolver: @unchecked Sendable {
         }
     }
 
-    private func publish(_ next: Entitlement) {
-        let (previous, continuations, ready) = lock.withLock {
+    @discardableResult
+    private func publish(_ next: Entitlement) -> Bool {
+        let published: (Entitlement, [AsyncStream<Entitlement>.Continuation], [UUID: CheckedContinuation<Entitlement?, Never>])? = lock.withLock {
+            guard forgetting == 0 else { return nil }
             let previous = answer
             answer = next
             answered = true
@@ -722,7 +835,13 @@ public final class EntitlementResolver: @unchecked Sendable {
             waiters = [:]
             return (previous, Array(streams.values), ready)
         }
+        guard let (previous, continuations, ready) = published else { return false }
         ready.values.forEach { $0.resume(returning: next) }
+        report(from: previous, to: next, continuations)
+        return true
+    }
+
+    private func report(from previous: Entitlement, to next: Entitlement, _ continuations: [AsyncStream<Entitlement>.Continuation]) {
         guard previous.isPremium != next.isPremium || previous.state != next.state || previous.source != next.source
             || previous.productID != next.productID else { return }
         continuations.forEach { $0.yield(next) }

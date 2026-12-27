@@ -67,6 +67,7 @@ public final class AppGrowStackDebug: DebugConnection {
     public var reason: AppEnvironment.Reason { stack.app.environment.reason }
     public var marks: Set<String> { stack.segments.intersection(DebugVisibility.marks) }
     public var hasSessions: Bool { sessions != nil }
+    public var asksForRefunds: Bool { SandboxPurchase.canBeRefunded && purchases != nil }
     public var isInternalDevice: Bool { AnalyticsInternalDevice.isInternal(defaults: defaults) }
 
     public func refresh() async {
@@ -76,6 +77,10 @@ public final class AppGrowStackDebug: DebugConnection {
 
     public func products() -> [String] {
         catalog.map { $0().iosProducts.sorted() } ?? []
+    }
+
+    public func sandboxPurchaseToRefund() async -> UInt64? {
+        await SandboxPurchase.latestToRefund(SandboxPurchase.all())
     }
 
     public func experiments() -> [DebugExperiment] {

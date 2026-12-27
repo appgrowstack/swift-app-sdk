@@ -111,6 +111,12 @@ private final class PaywallHarness {
                        bundled: { bundled }, appName: "ごほうび習慣", now: { clock.now }, record: sink.record)
     }
 
+    func becomePremium() async {
+        server.answer = ServerEntitlement(active: true, source: .store, productID: "app_annual", state: .active, expiresAt: nil, willRenew: true,
+                                          grant: nil)
+        _ = await entitlements.refresh()
+    }
+
     func expectNoMinimal() async {
         for _ in 0..<500 where presenter.minimal == nil { await Task.yield() }
         #expect(presenter.minimal == nil)
@@ -275,6 +281,130 @@ struct PaywallTests {
         box.presenter.end(.closed(.closeButton))
         await shown.value
         #expect(box.harness.recorder.names.filter { $0.hasPrefix("campaign_") } == [])
+    }
+
+    @Test func aScreenThatCannotOpenIsNotAScreenThePersonClosed() async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["settings"], screen: "paywall_main")]))
+        #expect(await paywall.recommend("settings") == .skipped)
+        #expect(box.gate()?["outcome"] == .string("skipped"))
+        #expect(box.gate()?["feature_called"] == .bool(true))
+        let opened = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        #expect(box.presenter.top?.how == .minimal)
+        #expect(box.presenter.top?.closeButton == true)
+        box.presenter.minimal?.close()
+        #expect(await opened.value == .closed)
+    }
+
+    @Test(arguments: ["none", "purchase"]) func openingSaysThatNothingCouldBeShown(_ gate: String) async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        box.presenter.refusesMinimal = true
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["settings"], screen: "paywall_main", paywall: ["gate": gate])]))
+        #expect(await paywall.open("settings") == .unavailable)
+        #expect(await paywall.recommend("settings") == (gate == "none" ? .skipped : .closed))
+        #expect(box.gate()?["feature_called"] == .bool(gate == "none"))
+    }
+
+    @Test func preparingMakesTheScreenThatOpeningShowsEvenWhenTheConditionsDoNotMatch() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("limited", placements: ["settings"], screen: "paywall_main", extra: ["audience": ["fact": "days_since_first_seen", "gte": 900]]),
+        ]))
+        await paywall.prepare("settings")
+        #expect((paywall.runtime.screens as? FakeCampaignScreens)?.held.map(\.screen.id) == ["paywall_main"])
+    }
+
+    @Test func preparingMakesNothingWhenOpeningShowsTheMinimalPaywall() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([
+            screenCampaign("limited", placements: ["settings"], screen: "paywall_main", extra: ["audience": ["fact": "days_since_first_seen", "gte": 900]]),
+        ], placements: ["settings": ["fallback_gate": "purchase"]]))
+        await paywall.prepare("settings")
+        #expect((paywall.runtime.screens as? FakeCampaignScreens)?.held.isEmpty == true)
+    }
+
+    @Test func preparingAFlowAsksForWhatItsFirstStepSells() async {
+        let box = PaywallHarness()
+        let flow: [String: Any] = ["start": "offer", "steps": ["offer": ["screen": "annual_offer", "offering": "annual_offer", "next": ["close": "end"]]]]
+        let paywall = await box.paywall(paywallSet([screenCampaign("flow", placements: ["settings"], flow: flow)]))
+        await paywall.prepare("settings")
+        let held = (paywall.runtime.screens as? FakeCampaignScreens)?.held
+        #expect(held?.map(\.screen.id) == ["annual_offer"])
+        #expect(held?.map(\.offering) == ["annual_offer"])
+    }
+
+    @Test(arguments: ["none", "purchase"]) func becomingPremiumWhileTheScreenIsMadeShowsNoMinimalPaywall(_ gate: String) async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["settings"], screen: "paywall_main", paywall: ["gate": gate])]))
+        box.presenter.beforeOpening = {
+            await box.becomePremium()
+        }
+        #expect(await paywall.open("settings") == .entitled(.store))
+        #expect(box.presenter.shown.isEmpty)
+    }
+
+    @Test func becomingPremiumWhileTheScreenIsMadeClosesItWhenItOpens() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["settings"], screen: "paywall_main")]))
+        box.presenter.beforeOpening = {
+            await box.becomePremium()
+            try? await Task.sleep(for: Paywall.entitledSettle * 2)
+        }
+        #expect(await paywall.open("settings") == .entitled(.store))
+        #expect(box.presenter.openHandles.isEmpty)
+    }
+
+    @Test func aPaywallForPremiumPeopleStaysOpenWhenTheirEntitlementIsReadAgain() async {
+        let box = PaywallHarness()
+        await box.becomePremium()
+        let paywall = await box.paywall(paywallSet([screenCampaign("upgrade", placements: ["subscriber_monthly"], screen: "paywall_main")]))
+        let outcome = Task { await paywall.open("subscriber_monthly") }
+        await box.waitShown(1)
+        _ = await box.entitlements.refresh(force: true)
+        try? await Task.sleep(for: Paywall.entitledSettle * 2)
+        #expect(box.presenter.openHandles.count == 1)
+        box.presenter.end(.closed(.closeButton))
+        #expect(await outcome.value == .closed)
+    }
+
+    @Test(arguments: [true, false]) func theMinimalPaywallThatOpeningShowsCanAlwaysBeClosed(_ hasCampaign: Bool) async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        let hard = screenCampaign("hard", placements: ["settings"], screen: "paywall_main", paywall: ["gate": "purchase", "close_button": "never"])
+        let paywall = await box.paywall(paywallSet(hasCampaign ? [hard] : [], placements: ["settings": ["fallback_gate": "purchase"]]))
+        let outcome = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        #expect(box.presenter.minimal?.closable == true)
+        #expect(await paywall.open("settings") == .unavailable)
+        box.presenter.minimal?.close()
+        #expect(await outcome.value == .closed)
+    }
+
+    @Test func aLaterStepThatCannotOpenAnswersClosed() async {
+        let box = PaywallHarness()
+        let paywall = await box.paywall(paywallSet([screenCampaign("flow", placements: ["settings"], flow: offerFlow)]))
+        let outcome = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        box.presenter.refusesOpen = true
+        box.presenter.end(.next("open"))
+        #expect(await outcome.value == .closed)
+        #expect(box.presenter.minimal == nil)
+        #expect(box.sink.names.filter { $0 == "paywall_gate_resolved" }.count == 1)
+    }
+
+    @Test func everyPaywallThatOpeningTriesIsRecorded() async {
+        let box = PaywallHarness()
+        box.presenter.refusesOpen = true
+        let paywall = await box.paywall(paywallSet([screenCampaign("soft", placements: ["settings"], screen: "paywall_main")]))
+        let outcome = Task { await paywall.open("settings") }
+        await box.waitShown(1)
+        box.presenter.minimal?.close()
+        #expect(await outcome.value == .closed)
+        #expect(box.sink.events.filter { $0.name == "paywall_gate_resolved" }.map { $0.props["outcome"]?.string } == ["skipped", "closed"])
     }
 
     @Test func theOfferBannerOpensTheOfferStepAgainWhileTheWindowIsOpen() async {

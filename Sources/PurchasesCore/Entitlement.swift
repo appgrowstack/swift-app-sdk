@@ -211,7 +211,7 @@ public enum EntitlementRules {
                 if let cache {
                     let answer = fromServer(cache.entitlement, readAt: cache.readAt, plan: plan)
                     if let end = cache.entitlement.graceUntil ?? answer.expiresAt, end <= now {
-                        if answer.isPremium, answer.source == .store, answer.plan != .pass, answer.willRenew != false, inGrace(end) { base = answer.inGrace }
+                        if answer.isPremium, answer.source == .store, answer.plan?.needsKnownEnd != true, answer.willRenew != false, inGrace(end) { base = answer.inGrace }
                     } else {
                         base = answer
                     }
@@ -221,14 +221,14 @@ public enum EntitlementRules {
         if let base, base.isPremium {
             return EntitlementResolution(answer: base, readsServer: readsServer, writesCache: writesCache)
         }
-        if let store, let state = state(of: store, now: now, isPass: plan(store.productID, store.basePlan) == .pass) {
+        if let store, let state = state(of: store, now: now, needsKnownEnd: plan(store.productID, store.basePlan)?.needsKnownEnd == true) {
             let answer = Entitlement(isPremium: true, state: state, productID: store.productID, plan: plan(store.productID, store.basePlan),
                                      expiresAt: store.expiresAt, source: .local, checkedAt: base?.checkedAt)
             return EntitlementResolution(answer: answer, readsServer: readsServer, writesCache: writesCache)
         }
         if let lastStore, let end = lastStore.end, inGrace(end), unanswered || base?.state == EntitlementState.none {
             let bought = plan(lastStore.productID, lastStore.basePlan)
-            if bought != .pass {
+            if bought?.needsKnownEnd != true {
                 let answer = Entitlement(isPremium: true, state: .grace, productID: lastStore.productID, plan: bought, expiresAt: lastStore.expiresAt, source: .local,
                                          checkedAt: base?.checkedAt)
                 return EntitlementResolution(answer: answer, readsServer: readsServer, writesCache: writesCache)
@@ -237,8 +237,8 @@ public enum EntitlementRules {
         return EntitlementResolution(answer: base ?? .initial, readsServer: readsServer, writesCache: writesCache)
     }
 
-    private static func state(of store: StoreEntitlement, now: Date, isPass: Bool) -> EntitlementState? {
-        guard let end = store.expiresAt else { return isPass ? nil : .active }
+    private static func state(of store: StoreEntitlement, now: Date, needsKnownEnd: Bool) -> EntitlementState? {
+        guard let end = store.expiresAt else { return needsKnownEnd ? nil : .active }
         if end > now { return .active }
         return store.graceUntil.map { $0 > now } == true ? .grace : nil
     }
@@ -261,7 +261,7 @@ public enum EntitlementRules {
 
     static func fromServer(_ entitlement: ServerEntitlement, readAt: Date, plan: (String, String?) -> PurchasePlan?) -> Entitlement {
         let plan = entitlement.productID.flatMap { plan($0, entitlement.basePlan) }
-        let endless = entitlement.active && entitlement.source != .grant && plan == .pass && entitlement.expiresAt == nil
+        let endless = entitlement.active && entitlement.source != .grant && plan?.needsKnownEnd == true && entitlement.expiresAt == nil
         return Entitlement(isPremium: entitlement.active && !endless, state: endless ? .none : entitlement.state, productID: entitlement.productID,
                            plan: plan, expiresAt: entitlement.expiresAt, willRenew: entitlement.willRenew,
                            source: entitlement.source == .grant ? .grant : .store, grant: entitlement.source == .grant ? entitlement.grant : nil,

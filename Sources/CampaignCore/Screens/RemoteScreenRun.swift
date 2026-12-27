@@ -320,7 +320,7 @@ public final class RemoteScreenRun {
 
     public func update(facts: [String: RemoteScreenFact], packages: [PurchasePackage]) {
         self.packages = packages
-        update(facts: facts, products: packages.map { RemoteScreenProduct(package: $0) })
+        update(facts: facts, products: packages.compactMap { RemoteScreenProduct(package: $0) })
     }
 
     public func restep(_ step: RemoteScreenFlowStep?, facts: [String: RemoteScreenFact]) {
@@ -723,7 +723,7 @@ public final class RemoteScreenOpener {
         var screens = request.screens
         screens[request.screen.id] = request.screen
         let packages = await packages(for: request)
-        let products = packages.map { RemoteScreenProduct(package: $0) }
+        let products = packages.compactMap { RemoteScreenProduct(package: $0) }
         var tried: Set<String> = []
         var next = request.screen.id
         while next != "skip", tried.insert(next).inserted, let spec = screens[next] {

@@ -19,7 +19,7 @@ view that feels native: the close button, the presentation, the purchase sheet a
 - **Close button side.** The screen's `close` puts the native close button at the top of the start side (`start`:
   top left in left-to-right languages, top right in right-to-left ones such as Arabic or Hebrew) or the end side
   (`end`). Without `close` it stays at the top right
-- **Fallbacks.** A host too old, a missing bundle, a hash mismatch or no `ready` within 1.5 seconds moves to the
+- **Fallbacks.** A host too old, a missing bundle, a hash mismatch or no `ready` within 3 seconds moves to the
   screen's fallback, then to your own screen (`skipped`)
 - **Native purchases.** The bundle asks to buy a package; only packages of the Offering given to the person, once
   the store's prices are loaded. Prices are the store's strings, never written in the bundle. A placement listed in

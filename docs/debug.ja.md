@@ -51,7 +51,7 @@ Text(appVersion)
 
 ## 項目
 
-メニューはiOSの設定アプリと同じ作りにした。1項目1行で、左に色の付いたアイコン、右に今の値を出す。一番上の行に今変えている物を出し（「テスト用に変更中: Premium・日付 +3日」か「変更なし」）、アプリの画面の上には何も出さない。並びは使う頻度の順で、idと並びはSwiftとKotlinで同じ（`DebugItems`・`DebugSection`）。
+メニューはiOSの設定アプリと同じ作りにした。1項目1行で、左に色の付いたアイコン、右に今の値を出す。一番上の行に今変えている物を出し（「テスト用に変更中: Premium・日付 +3日」か「変更なし」）、アプリの画面の上には何も出さない。並びは使う頻度の順で、idと並びはSwiftとKotlinで同じ（`DebugItems`・`DebugSection`）。`debug.purchase.refund` だけはiOSにしか無い。
 
 | 区切り | id | 出る文言（日本語・英語） | 組 | 中身 |
 |---|---|---|---|---|
@@ -59,6 +59,7 @@ Text(appVersion)
 |  | `debug.reset.onboarding` | オンボーディングをやり直す・Redo onboarding | 上書き | アプリがオンボーディングの消す項目を登録した時だけ。`first_launch`と`campaign.counts`も消す |
 |  | `debug.clock.offset` | アプリの日付を進める・Move the app's date | 上書き | +1時間・+1日・+7日・+30日・日時を選ぶ・今日に戻す |
 |  | `debug.purchase.simulate` | お金を払わずに購入を試す・Test purchases without paying | 上書き | 購入と復元はストアを呼ばずに結果を聞く |
+|  | `debug.purchase.refund` | サンドボックスの返金を頼む・Ask for a sandbox refund | 上書き | iOSだけ。`connect(purchases:)` の後に出る。サンドボックスで買い、まだ返金していない一番新しい購入について、Appleの返金の画面を開く。答え（頼んだ・やめた・もう頼んである・失敗した・返金できる購入が無い）を右に出す。Appleが返金したかは、後で分かる。終えた使い切りの商品は、`Info.plist`の`SKIncludeConsumableInAppPurchaseHistory`を入れていなければ見つからない。全部消しても返金は頼まない |
 |  | `debug.experiment.pin` | A/Bテストの案を選ぶ・Choose A/B test variants | 上書き | 実験ごとに案を1つ選ぶ |
 |  | `debug.reset.overrides` | テスト用の変更を全部戻す・Undo all test changes | 上書き | メニューで変えた物を全部消す |
 | 条件を無視して画面を出す | `debug.present.placement` | 場面を選んで出す・Show by placement | 上書き | 条件と上限を無視して、その場所で選ばれる件を出す |

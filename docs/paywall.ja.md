@@ -27,7 +27,7 @@ let opened = await paywall.open("settings")
 let preview = await paywall.presentationResult("onboarding_end")
 ```
 
-`register`はgateが許す時に続きを呼ぶ。`recommend` はアプリから勧めるペイウォール（オンボーディングの終わり・上限に来た時）に使う。キャンペーンの条件と上限に従い、`PaywallOutcome`（`entitled`・`purchased`・`restored`・`closed`・`skipped`）を返す。`skipped` は何も出さなかったこと。`open` は本人がタップして開くペイウォール（「プランを見る」・ロックした機能）に使い、何も出さずに終わらない。条件で何も選ばれない時は、そのプレースメントの件を条件なしで出し、それも無ければ閉じられる最小のペイウォールを出す。返すのは `PaywallOpenOutcome`（`entitled`・`purchased`・`restored`・`closed`・`unavailable`）で、`skipped` は無い。ボタンの後ろは全部 `open`、それ以外は `recommend` にする。Premiumの人には出さない（`Paywall.forEntitledPlacements` のプレースメントを除く）。`gate: purchase` は買うか復元した時だけ続きを呼び、`gate: none` は閉じた時も呼ぶ。`close_button: never` は×を出さず、`if_follow_up` は閉じた後の件（`after_decline`）が当たる時だけ×を出す。出している間に権利が付いたら閉じる。自前のペイウォールを持つアプリは `reportClosed(_:)` で閉じたことを知らせる。
+`register`はgateが許す時に続きを呼ぶ。`recommend` はアプリから勧めるペイウォール（オンボーディングの終わり・上限に来た時）に使う。キャンペーンの条件と上限に従い、`PaywallOutcome`（`entitled`・`purchased`・`restored`・`closed`・`skipped`）を返す。`skipped` は何も出さなかったこと（当たる件が無い時と、画面を時間のうちに出せなかった時）。`open` は本人がタップして開くペイウォール（「プランを見る」・ロックした機能）に使い、何も出さずに終わらない。条件で何も選ばれない時は、そのプレースメントの件を条件なしで出し、それも無ければ閉じられる最小のペイウォールを出す。返すのは `PaywallOpenOutcome`（`entitled`・`purchased`・`restored`・`closed`・`unavailable`）で、`skipped` は無い。選んだ画面を時間のうちに出せない時も最小のペイウォールを出し、それも出せなければ`unavailable`を返す。`open` が出す最小のペイウォールには、いつも×が付く。`closed`は、画面が1度出て、終わった事を表す。人が閉じた時のほか、別の人に替わった時と、流れの次の画面を出せなかった時も返す。ボタンが見えた時に`prepare("settings")`を呼ぶと、`open`が出す画面を先に作る。条件に当たらない人の分も作る。ボタンの後ろは全部 `open`、それ以外は `recommend` にする。Premiumの人には出さない（`Paywall.forEntitledPlacements` のプレースメントを除く）。`gate: purchase` は買うか復元した時だけ続きを呼び、`gate: none` は閉じた時も呼ぶ。`close_button: never` は×を出さず、`if_follow_up` は閉じた後の件（`after_decline`）が当たる時だけ×を出す。出している間に権利が付いたら閉じる。自前のペイウォールを持つアプリは `reportClosed(_:)` で閉じたことを知らせる。
 
 ## 流れとオファーの期間
 
@@ -37,7 +37,7 @@ let preview = await paywall.presentationResult("onboarding_end")
 
 ## 何も読めない時
 
-前に読んだ組 → 同梱のファイル `appgrowstack-campaigns.json` → `MinimalPaywall` の順に使う。同梱のファイルの形は `{"set": <署名した組>, "bundles": {"<sha256>": "<HTML>"}}`。組の署名をアプリの公開キーで検証し、バンドルはハッシュで検証する。`MinimalPaywall` はアプリ名・Offering `default` の商品・購入・復元・組の `legal` のリンクだけを出し、`gate: purchase` の時と `fallback_gate` が `purchase` のプレースメントの時だけ出す。
+前に読んだ組 → 同梱のファイル `appgrowstack-campaigns.json` → `MinimalPaywall` の順に使う。同梱のファイルの形は `{"set": <署名した組>, "bundles": {"<sha256>": "<HTML>"}}`。組の署名をアプリの公開キーで検証し、バンドルはハッシュで検証する。`MinimalPaywall` はアプリ名・Offering `default` の商品・購入・復元・組の `legal` のリンクだけを出し、`gate: purchase` の時と `fallback_gate` が `purchase` のプレースメントの時と、`open` でほかに出せる画面が無い時に出す。
 
 `MinimalPaywall` は、指定しなければ閉じられない。買わなくても使えるアプリは、閉じられるプレースメントの名前を渡す。
 

@@ -127,14 +127,26 @@ actor DeviceSession {
     }
 
     func signInExisting(with credential: AuthCredential) async throws -> AuthSession? {
-        guard let session = try await findExisting(with: credential) else { return nil }
+        guard let session = try await existing(credential, bearer: await bearerToJoin()) else { return nil }
         try await commitSwitch(to: session)
         return session
     }
 
+    private func bearerToJoin() async -> String? {
+        guard let session = try? current() else { return nil }
+        let remaining = session.accessTokenExpiresAt.timeIntervalSinceNow
+        if remaining > Self.refreshMargin { return session.accessToken }
+        if let fresh = try? await refreshed(keepingRejected: true) { return fresh.accessToken }
+        return remaining > 0 ? session.accessToken : nil
+    }
+
     func findExisting(with credential: AuthCredential) async throws -> AuthSession? {
+        try await existing(credential, bearer: nil)
+    }
+
+    private func existing(_ credential: AuthCredential, bearer: String?) async throws -> AuthSession? {
         do {
-            return try await server.exchange(credential, mode: .signInExisting, installID: installID(), bearer: nil)
+            return try await server.exchange(credential, mode: .signInExisting, installID: installID(), bearer: bearer)
         } catch let error as SessionServerError where error.status == 404 {
             return nil
         }
@@ -213,22 +225,22 @@ actor DeviceSession {
         try? await legacySource?.discard()
     }
 
-    private func refreshed() async throws -> AuthSession {
+    private func refreshed(keepingRejected: Bool = false) async throws -> AuthSession {
         if let refreshing { return try await refreshing.value }
-        let task = Task { try await self.performRefresh() }
+        let task = Task { try await self.performRefresh(keepingRejected: keepingRejected) }
         refreshing = task
         defer { refreshing = nil }
         return try await task.value
     }
 
-    private func performRefresh() async throws -> AuthSession {
+    private func performRefresh(keepingRejected: Bool) async throws -> AuthSession {
         guard let session = try current() else { throw AuthError.notAuthenticated }
         let startedAt = generation
         let fresh: AuthSession
         do {
             fresh = try await server.refresh(refreshToken: session.refreshToken).keepingPerson(of: session)
         } catch let error as SessionServerError where error.status == 401 || error.isAccountDeleted {
-            if generation == startedAt {
+            if generation == startedAt, !keepingRejected {
                 guard try storeStillHolds(session) else { return try latestOrSignedOut() }
                 try replace(with: nil)
             }

@@ -77,6 +77,12 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         return out
     }
 
+    func unfinished() async -> [StoreKitVerified] {
+        var out: [StoreKitVerified] = []
+        for await verification in Transaction.unfinished { out.append(await Self.verified(verification)) }
+        return out
+    }
+
     func latest(productID: String) async -> StoreKitVerified? {
         guard let verification = await Transaction.latest(for: productID), case .verified(let transaction) = verification else { return nil }
         return .verified(Self.storeTransaction(transaction, graceUntil: nil, signed: verification.jwsRepresentation))
@@ -88,7 +94,11 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
     }
 
     func finish(_ transaction: StoreTransaction) async {
-        await lock.withLock { unfinished.removeValue(forKey: transaction.signed) }?.finish()
+        if let kept = lock.withLock({ unfinished.removeValue(forKey: transaction.signed) }) { return await kept.finish() }
+        for await case .verified(let left) in Transaction.unfinished
+        where left.productType == .consumable && left.productID == transaction.productID && String(left.originalID) == transaction.originalID && left.purchaseDate == transaction.purchasedAt {
+            await left.finish()
+        }
     }
 
     private func keep(_ verification: VerificationResult<Transaction>) async -> StoreKitVerified {

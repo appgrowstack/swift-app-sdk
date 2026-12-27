@@ -225,7 +225,8 @@ extension RemoteScreenHost: PaywallPresenting {
         let key = key(request)
         let lent = await lend(request, registeredAtMs: registeredAtMs, size: presentedSize())
         guard let run = lent.run, let surface = run.surface as? RemoteScreenWebSurface else {
-            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss, fallbackReason: .failed))
+            presented(RemoteScreenPresented(screen: request.screen.id, render: .fallback, miss: lent.miss,
+                                            fallbackReason: building[key] == nil ? .failed : .notReady))
             return nil
         }
         let ready = run.isReady ? true : await run.waitReady(untilMs: clock.nowMs() + RemoteScreenHostRules.readyTimeoutMs)

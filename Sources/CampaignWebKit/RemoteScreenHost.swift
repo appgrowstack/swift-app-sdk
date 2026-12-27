@@ -20,7 +20,7 @@ public final class RemoteScreenHost: CampaignScreenPresenting {
     var presenting: RemoteScreenRun?
     var overlay: RemoteScreenRun?
     private var held = RemoteScreenHeld<RemoteScreenRun>()
-    private var building: [RemoteScreenHeldKey: Task<Void, Never>] = [:]
+    var building: [RemoteScreenHeldKey: Task<Void, Never>] = [:]
     private var wanted: [RemoteScreenHeldKey: RemoteScreenRequest] = [:]
     private var cards: [WeakRemoteScreenInline] = []
     private var overlayFit: RemoteScreenFit?

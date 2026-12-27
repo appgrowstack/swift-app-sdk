@@ -937,6 +937,20 @@ struct MergedPersonTests {
 }
 
 struct EarlyAnswerTests {
+    @Test(.timeLimit(.minutes(1))) func anotherPersonDoesNotSeeThePremiumOfThePersonBeforeWhileTheServerIsAsked() async {
+        let device = Device()
+        device.signIn("uid:a")
+        device.backend.read = Backend.active("annual")
+        #expect(await device.entitlements.foreground().isPremium)
+        device.backend.isHeld = true
+        device.signIn("uid:b")
+        let reading = Task { await device.entitlements.foreground() }
+        while device.entitlements.current.isPremium { await Task.yield() }
+        #expect(await device.entitlements.ready(timeout: .milliseconds(50)) == nil)
+        device.backend.release()
+        #expect(await reading.value.isPremium)
+    }
+
     private func cached(_ state: EntitlementState) -> EntitlementCache {
         let answer = ServerEntitlement(active: state == .active, source: .store, productID: "annual", state: state, expiresAt: start + day, willRenew: true, grant: nil)
         return EntitlementCache(entitlement: answer, readAt: start - 60 * minute)
@@ -958,12 +972,12 @@ struct EarlyAnswerTests {
         #expect(await device.entitlements.refresh(force: true).state == .revoked)
     }
 
-    @Test(arguments: [EntitlementState.revoked, .active]) func aRefundOrAStoreWithoutPremiumWaitsForTheServer(_ state: EntitlementState) async {
+    @Test(arguments: [EntitlementState.revoked, .active]) func aRefundWaitsForTheServerAndAKeptPremiumDoesNot(_ state: EntitlementState) async {
         let device = Device(cache: cached(state))
         device.backend.isHeld = true
         if state == .revoked { device.purchasing.entitlement = StoreEntitlement(productID: "annual", expiresAt: start + day) }
         let reading = Task { await device.entitlements.foreground() }
-        #expect(await device.entitlements.ready(timeout: .milliseconds(50)) == nil)
+        #expect(await device.entitlements.ready(timeout: .milliseconds(50))?.isPremium == (state == .active ? true : nil))
         device.backend.release()
         _ = await reading.value
     }
