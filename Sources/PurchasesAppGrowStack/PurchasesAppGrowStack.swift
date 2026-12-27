@@ -75,13 +75,13 @@ public struct AppGrowStackEntitlementServer: EntitlementServer {
         (json.foundation as? [String: Any]).flatMap(ServerEntitlement.init(json:))
     }
 
-    public func send(_ transactions: [StoreTransaction], person: String?, taken: [StoreTransaction]) async -> EntitlementSending {
+    public func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending {
         let header = stack.personHeader
-        guard stack.adoptedPerson == person else { return EntitlementSending(answer: nil, unsent: transactions + taken) }
-        let batches = Self.batches(transactions, isRefresh: false) + Self.batches(taken, isRefresh: true)
+        guard stack.adoptedPerson == person else { return EntitlementSending(answer: nil, unsent: asked + refreshing) }
+        let batches = Self.batches(asked, isRefresh: false) + Self.batches(refreshing, isRefresh: true)
         if batches.isEmpty {
             let answer = await read()
-            return EntitlementSending(answer: answer, unsent: answer == nil ? transactions + taken : [])
+            return EntitlementSending(answer: answer, unsent: answer == nil ? asked + refreshing : [])
         }
         var received: [JSONValue] = []
         var postponed: [PostponedTransaction] = []
@@ -108,7 +108,7 @@ public struct AppGrowStackEntitlementServer: EntitlementServer {
                 }
             }
         }
-        let decisive = header == nil ? received.last : Self.strongest(received)
+        let decisive = Self.strongest(received)
         if let decisive, header == stack.personHeader { stack.me.put(entitlement: decisive) }
         return EntitlementSending(answer: decisive.flatMap(Self.entitlement), unsent: later, postponed: postponed, rejected: rejected)
     }

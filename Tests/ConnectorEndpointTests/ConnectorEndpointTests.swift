@@ -131,8 +131,8 @@ private let calls: [ConnectorCall] = [
     ConnectorCall("createOfferSignature") { stack, _ in
         _ = try? await AppGrowStackOfferSigner(stack: stack).signature(productID: "p", offerID: "o", appAccountToken: nil)
     },
-    ConnectorCall("postEntitlementTransactions") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.appStore)], person: stack.adoptedPerson, taken: []) },
-    ConnectorCall("recordGooglePurchases") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.playStore)], person: stack.adoptedPerson, taken: []) },
+    ConnectorCall("postEntitlementTransactions") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.appStore)], person: stack.adoptedPerson, refreshing: []) },
+    ConnectorCall("recordGooglePurchases") { stack, _ in _ = await AppGrowStackEntitlementServer(stack: stack).send([transaction(.playStore)], person: stack.adoptedPerson, refreshing: []) },
     ConnectorCall("findMergedPeople") { stack, _ in
         stack.adopt(AppGrowStackIdentity(personID: "uid:a", merged: false))
         _ = await AppGrowStackEntitlementServer(stack: stack).mergedPeople(from: ["uid:b"])

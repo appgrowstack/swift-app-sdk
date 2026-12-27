@@ -159,15 +159,7 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         StoreTransaction(
             store: .appStore, productID: transaction.productID, originalID: String(transaction.originalID), purchasedAt: transaction.purchaseDate,
             expiresAt: transaction.expirationDate, graceUntil: graceUntil, revokedAt: transaction.revocationDate,
-            environment: environment(transaction.environment), signed: signed, reason: reason(transaction.reason))
-    }
-
-    static func reason(_ reason: Transaction.Reason) -> StoreTransactionReason? {
-        switch reason {
-        case .purchase: .purchase
-        case .renewal: .renewal
-        default: nil
-        }
+            environment: environment(transaction.environment), signed: signed)
     }
 
     static func environment(_ environment: AppStore.Environment) -> StoreEnvironment {

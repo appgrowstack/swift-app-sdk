@@ -20,6 +20,8 @@ public struct CampaignAnalyticsEvent: AnalyticsEvent {
 }
 
 public struct RemoteScreenAnalyticsEvent: AnalyticsEvent {
+    private static let occurrenceEdges = Array(1...11)
+
     public let name: String
     public let parameters: [String: AnalyticsValue]
 
@@ -28,6 +30,9 @@ public struct RemoteScreenAnalyticsEvent: AnalyticsEvent {
         var parameters: [String: AnalyticsValue] = [:]
         for (key, value) in event.props {
             if let mapped = AnalyticsValue(value) { parameters[key] = mapped }
+        }
+        if case .count(let nth)? = parameters["nth"] {
+            parameters["nth"] = .bucket(nth, edges: Self.occurrenceEdges)
         }
         self.parameters = parameters
     }

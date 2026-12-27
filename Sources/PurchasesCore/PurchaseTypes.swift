@@ -217,10 +217,6 @@ public enum StoreEnvironment: String, Sendable, Hashable, Codable {
     case production, sandbox, xcode
 }
 
-public enum StoreTransactionReason: String, Sendable, Hashable, Codable {
-    case purchase, renewal
-}
-
 public struct StoreTransaction: Sendable, Hashable, Codable {
     public let store: StoreName
     public let productID: String
@@ -232,10 +228,9 @@ public struct StoreTransaction: Sendable, Hashable, Codable {
     public let environment: StoreEnvironment
     public let signed: String
     public let basePlan: String?
-    public let reason: StoreTransactionReason?
 
     public init(store: StoreName, productID: String, originalID: String, purchasedAt: Date, expiresAt: Date? = nil, graceUntil: Date? = nil,
-                revokedAt: Date? = nil, environment: StoreEnvironment, signed: String, basePlan: String? = nil, reason: StoreTransactionReason? = nil) {
+                revokedAt: Date? = nil, environment: StoreEnvironment, signed: String, basePlan: String? = nil) {
         self.store = store
         self.productID = productID
         self.originalID = originalID
@@ -246,12 +241,11 @@ public struct StoreTransaction: Sendable, Hashable, Codable {
         self.environment = environment
         self.signed = signed
         self.basePlan = basePlan
-        self.reason = reason
     }
 
     public func expiring(at date: Date) -> StoreTransaction {
         StoreTransaction(store: store, productID: productID, originalID: originalID, purchasedAt: purchasedAt, expiresAt: date, graceUntil: graceUntil,
-                         revokedAt: revokedAt, environment: environment, signed: signed, basePlan: basePlan, reason: reason)
+                         revokedAt: revokedAt, environment: environment, signed: signed, basePlan: basePlan)
     }
 
     public func isActive(at now: Date) -> Bool {

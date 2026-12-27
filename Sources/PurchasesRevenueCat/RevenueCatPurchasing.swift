@@ -123,8 +123,7 @@ public final class RevenueCatPurchasing: StorePurchasing, @unchecked Sendable {
             return .failed(error)
         }
         guard active(entitlements) != nil else { return .nothingToRestore }
-        let restored = await transactions.currentTransactions().filter { catalog().owns($0.productID) }
-        return .restored(restored)
+        return .restored(await transactions.currentTransactions())
     }
 
     public func currentTransactions() async -> [StoreTransaction] {

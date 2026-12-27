@@ -215,10 +215,10 @@ public final class FakeEntitlementServer: EntitlementServer, @unchecked Sendable
         }
     }
 
-    public func send(_ transactions: [StoreTransaction], person: String?, taken: [StoreTransaction]) async -> EntitlementSending {
+    public func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending {
         lock.withLock {
-            guard let storedAnswer else { return EntitlementSending(answer: nil, unsent: transactions + taken) }
-            storedSent.append(transactions + taken)
+            guard let storedAnswer else { return EntitlementSending(answer: nil, unsent: asked + refreshing) }
+            storedSent.append(asked + refreshing)
             return EntitlementSending(answer: storedAnswer)
         }
     }

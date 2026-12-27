@@ -5,7 +5,7 @@ import UIKit
 
 public protocol EntitlementServer: Sendable {
     func read() async -> ServerEntitlement?
-    func send(_ transactions: [StoreTransaction], person: String?, taken: [StoreTransaction]) async -> EntitlementSending
+    func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending
     var person: String? { get }
     var readsPurchases: Bool { get }
     func mergedPeople(from: Set<String>) async -> Set<String>
@@ -403,10 +403,7 @@ public final class EntitlementResolver: @unchecked Sendable {
         }
         save { record in
             if forgetsAnswers { record.forgetAnswers() }
-            if told || before != person {
-                record.sentKey = nil
-                record.ownership.forgetTaken()
-            }
+            if told || before != person { record.sentKey = nil }
             let unsent = record.ownership.become(person, unsent: record.unsent)
             record.unsent = Self.merged(unsent + record.ownership.retry(version, sendsUnlinked: sendsUnlinked))
         }
@@ -463,7 +460,8 @@ public final class EntitlementResolver: @unchecked Sendable {
     private func keepLinked(_ transactions: [StoreTransaction]) {
         guard !transactions.isEmpty, store.record.sentKey == Self.sentKey(transactions), store.record.ownership.person != nil else { return }
         let known = Set(store.record.ownership.linked)
-        let missing = transactions.filter { !known.contains($0.purchaseID) }
+        let unsent = Set(store.record.unsent.map(\.key))
+        let missing = transactions.filter { !known.contains($0.purchaseID) && !unsent.contains($0.key) }
         if !missing.isEmpty { save { $0.ownership.accept(missing) } }
     }
 
@@ -472,20 +470,20 @@ public final class EntitlementResolver: @unchecked Sendable {
         return store.record.unsent.filter { postponed[$0.key] == nil }
     }
 
-    private func deliver(_ delivery: Delivery, owned: [StoreTransaction], remembered: [StoreTransaction], needsAnswer: Bool) async -> Bool {
+    private func deliver(_ delivery: Delivery, owned: [StoreTransaction], remembered: [StoreTransaction], needsAnswer: Bool, readSeesOwned: Bool) async -> Bool {
         let key = Self.sentKey(owned)
         let isNew = delivery == .everything && !owned.isEmpty && key != store.record.sentKey
         let waiting = delivery == .everything ? store.record.unsent : undelivered()
-        let asksAgain = needsAnswer && !server.readsPurchases && !(owned.isEmpty && remembered.isEmpty)
+        let asksAgain = needsAnswer && !readSeesOwned && !(owned.isEmpty && remembered.isEmpty)
         if delivery == .everything, !isNew { keepLinked(owned) }
         guard isNew || asksAgain || !waiting.isEmpty else { return false }
-        if server.readsPurchases {
-            return await send(waiting + (isNew ? owned : []), taken: [], marking: isNew ? owned : [])
+        if readSeesOwned {
+            return await send(waiting + (isNew ? owned : []), taken: [], marking: isNew ? owned : [], readSeesOwned: true)
         }
         let sentKeys = Set((store.record.sentKey ?? "").components(separatedBy: Self.separator))
         let sent = owned.filter { sentKeys.contains($0.key) }
         let fresh = owned.filter { !sentKeys.contains($0.key) }
-        return await send(store.record.unsent + fresh, taken: remembered + sent, marking: owned)
+        return await send(store.record.unsent + fresh, taken: remembered + sent, marking: owned, readSeesOwned: false)
     }
 
     private func sentKey(of owned: [StoreTransaction], in record: EntitlementRecord) -> String? {
@@ -495,17 +493,15 @@ public final class EntitlementResolver: @unchecked Sendable {
         return received.isEmpty || received.contains { left.contains($0.key) } ? record.sentKey : Self.sentKey(received)
     }
 
-    private func send(_ transactions: [StoreTransaction], taken: [StoreTransaction], marking owned: [StoreTransaction]) async -> Bool {
+    private func send(_ transactions: [StoreTransaction], taken: [StoreTransaction], marking owned: [StoreTransaction], readSeesOwned: Bool) async -> Bool {
         let inOrder = Self.merged(store.record.unsent + transactions)
         let fresh = Self.merged(transactions)
         let freshKeys = Set(fresh.map(\.key))
         let known = Self.merged(taken).filter { !freshKeys.contains($0.key) }
         let all = fresh + known
         save { $0.unsent = inOrder }
-        let takenIDs = store.record.ownership.taken
-        let renewed = server.readsPurchases ? [] : fresh.filter { $0.reason == .renewal && takenIDs.contains($0.purchaseID) }
-        let asked = fresh.filter { !renewed.contains($0) }
-        let sending = await server.send(asked, person: store.record.ownership.person, taken: renewed + known)
+        let ownership = store.record.ownership
+        let sending = await server.send(all.filter(ownership.isAsked), person: ownership.person, refreshing: all.filter { !ownership.isAsked($0) })
         let later = sending.postponed.map(\.transaction)
         let sent = Set(all.map(\.key))
         let left = Set((sending.unsent + later).map(\.key))
@@ -517,7 +513,7 @@ public final class EntitlementResolver: @unchecked Sendable {
         let accepted = all.filter { !refused.contains($0.key) }
         let alreadyRejected = store.record.ownership.rejected
         let cache = sending.answer.map { answer in
-            server.readsPurchases
+            readSeesOwned
                 ? server.latest ?? EntitlementCache(entitlement: answer, readAt: now())
                 : EntitlementCache(entitlement: lasting(answer, without: later), readAt: now())
         }
@@ -545,8 +541,8 @@ public final class EntitlementResolver: @unchecked Sendable {
         }
     }
 
-    private func isBelieved(_ read: ServerEntitlement, ownsNothing: Bool) -> Bool {
-        if server.readsPurchases || ownsNothing { return true }
+    private func isBelieved(_ read: ServerEntitlement, readSeesOwned: Bool) -> Bool {
+        if readSeesOwned { return true }
         let isPremium = store.record.cache.map { $0.entitlement.active && !$0.entitlement.hasEnded(at: now()) } ?? false
         return read.active && !isPremium
     }
@@ -630,14 +626,14 @@ public final class EntitlementResolver: @unchecked Sendable {
             }
             remembered = []
         }
-        let ownsNothing = owned.isEmpty && remembered.isEmpty
-        if let latest = server.latest, latest != store.record.cache, isBelieved(latest.entitlement, ownsNothing: ownsNothing) { save { $0.cache = latest } }
+        let readSeesOwned = (owned.isEmpty && remembered.isEmpty) || (server.readsPurchases && owned.allSatisfy { products.owns($0.productID) })
+        if let latest = server.latest, latest != store.record.cache, isBelieved(latest.entitlement, readSeesOwned: readSeesOwned) { save { $0.cache = latest } }
         let readsServer = delivery != .none
         let isOld = store.record.cache.map { !EntitlementRules.isFresh($0, now: now()) } ?? true
         let needsAnswer = readsServer && override == nil && (force || isOld)
-        let answered = readsServer ? await deliver(delivery, owned: owned, remembered: remembered, needsAnswer: needsAnswer) : false
+        let answered = readsServer ? await deliver(delivery, owned: owned, remembered: remembered, needsAnswer: needsAnswer, readSeesOwned: readSeesOwned) : false
         var fetched: ServerEntitlement?
-        if needsAnswer, !answered, let read = await server.read(), isBelieved(read, ownsNothing: ownsNothing) { fetched = read }
+        if needsAnswer, !answered, let read = await server.read(), isBelieved(read, readSeesOwned: readSeesOwned) { fetched = read }
         let at = now()
         var resolution = decide(at: at, override: override, fetched: fetched, storeOnly: storeOnly, force: force && !answered, refunded: nil)
         if override == nil, resolution.answer.state == .grace {

@@ -51,7 +51,8 @@ private final class RefusingServer: EntitlementServer, @unchecked Sendable {
 
     func read() async -> ServerEntitlement? { none }
 
-    func send(_ transactions: [StoreTransaction], person: String?, taken: [StoreTransaction]) async -> EntitlementSending {
+    func send(_ asked: [StoreTransaction], person: String?, refreshing: [StoreTransaction]) async -> EntitlementSending {
+        let transactions = asked + refreshing
         lock.withLock { stored.append(transactions.map(\.originalID)) }
         return EntitlementSending(answer: none, rejected: transactions.filter { $0.originalID == refused }.map { RejectedTransaction(transaction: $0, reason: "bad_signature") })
     }

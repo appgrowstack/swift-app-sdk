@@ -68,8 +68,15 @@ struct AppGrowStackSetupTests {
         let tracked = Tracked()
         let record = setup().remoteScreenRecord(tracked.track)
         record(RemoteScreenEvent(name: "paywall_shown", props: ["nth": .int(2), "screen": .string("a"), "extra": .null]))
-        #expect(tracked.all.first?.parameters == ["nth": .count(2), "screen": .text("a")])
+        #expect(tracked.all.first?.parameters == ["nth": .text("2_2"), "screen": .text("a")])
         #expect(tracked.all.first?.kind == .impression)
+    }
+
+    @Test(arguments: [(0, "0"), (1, "1_1"), (10, "10_10"), (11, "11_plus"), (40, "11_plus")])
+    func thePaywallCountIsSentAsTheBandOfTheCommonCatalog(nth: Int, label: String) {
+        let tracked = Tracked()
+        setup().remoteScreenRecord(tracked.track)(RemoteScreenEvent(name: "paywall_shown", props: ["nth": .int(nth)]))
+        #expect(tracked.all.first?.parameters == ["nth": .text(label)])
     }
 
     @Test func theTapPassesAppEventsToCampaignsAndActivityButNotTheSDKsOwn() {

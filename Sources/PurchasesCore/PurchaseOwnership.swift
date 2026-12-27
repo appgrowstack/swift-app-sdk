@@ -22,10 +22,23 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
     public private(set) var linked: [String] = []
     public private(set) var waiting: [String: [StoreTransaction]] = [:]
     public private(set) var accountIDs: [String: String] = [:]
-    public private(set) var taken: Set<String> = []
+    public private(set) var asked: Set<String> = []
+    public private(set) var askedWaiting: [String: Set<String>] = [:]
     public private(set) var rejected: [String: PurchaseRejection] = [:]
 
     public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        person = try? values.decode(String.self, forKey: .person)
+        unlinked = (try? values.decode([StoreTransaction].self, forKey: .unlinked)) ?? []
+        linked = (try? values.decode([String].self, forKey: .linked)) ?? []
+        waiting = (try? values.decode([String: [StoreTransaction]].self, forKey: .waiting)) ?? [:]
+        accountIDs = (try? values.decode([String: String].self, forKey: .accountIDs)) ?? [:]
+        asked = (try? values.decode(Set<String>.self, forKey: .asked)) ?? []
+        askedWaiting = (try? values.decode([String: Set<String>].self, forKey: .askedWaiting)) ?? [:]
+        rejected = (try? values.decode([String: PurchaseRejection].self, forKey: .rejected)) ?? [:]
+    }
 
     func isBlocked(_ transaction: StoreTransaction) -> Bool {
         rejected[transaction.key]?.isBlocked == true
@@ -51,6 +64,7 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
     mutating func join(_ merged: Set<String>) -> [StoreTransaction] {
         let joined = waiting.filter { merged.contains($0.key) }
         waiting = waiting.filter { !merged.contains($0.key) }
+        for person in merged { asked.formUnion(askedWaiting.removeValue(forKey: person) ?? []) }
         return joined.sorted { $0.key < $1.key }.flatMap(\.value)
     }
 
@@ -59,8 +73,10 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
         var sendable = unsent
         if let person {
             waiting[person] = unsent.isEmpty ? nil : EntitlementResolver.merged((waiting[person] ?? []) + unsent)
+            askedWaiting[person] = asked.isEmpty ? nil : asked
             sendable = []
         }
+        asked = next.flatMap { askedWaiting.removeValue(forKey: $0) } ?? []
         if let next {
             let signed = sendable.filter { !$0.signed.isEmpty }
             let ids = Set(signed.map(\.purchaseID))
@@ -113,11 +129,11 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
     }
 
     mutating func ask(_ transactions: [StoreTransaction]) {
-        taken.subtract(transactions.map(\.purchaseID))
+        asked.formUnion(transactions.map(\.key))
     }
 
-    mutating func forgetTaken() {
-        taken = []
+    func isAsked(_ transaction: StoreTransaction) -> Bool {
+        asked.contains(transaction.key)
     }
 
     mutating func reject(_ rejections: [RejectedTransaction], version: String) {
@@ -126,12 +142,13 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
             rejected[transaction.key] = PurchaseRejection(transaction: transaction, reason: rejection.reason, person: person,
                                                           accountID: accountIDs[transaction.purchaseID], version: version)
         }
+        asked.subtract(rejections.map(\.transaction.key))
         claim(rejections.map(\.transaction))
     }
 
     mutating func accept(_ transactions: [StoreTransaction]) {
         let ids = Set(transactions.map(\.purchaseID))
-        taken.formUnion(ids)
+        asked.subtract(transactions.map(\.key))
         for transaction in transactions { rejected[transaction.key] = nil }
         if person == nil {
             let known = Set(linked)
@@ -147,7 +164,8 @@ public struct PurchaseOwnership: Sendable, Hashable, Codable {
         unlinked = []
         waiting = [:]
         accountIDs = [:]
-        taken = []
+        asked = []
+        askedWaiting = [:]
         rejected = [:]
     }
 }

@@ -311,12 +311,6 @@ struct StoreKitPurchasingTests {
     }
 
     #if canImport(StoreKit)
-    @Test func theReasonOfATransactionIsReadFromStoreKit() {
-        #expect(LiveStoreKitClient.reason(.purchase) == .purchase)
-        #expect(LiveStoreKitClient.reason(.renewal) == .renewal)
-        #expect(LiveStoreKitClient.reason(Transaction.Reason(rawValue: "LATER")) == nil)
-    }
-
     @Test func storeKitErrorsAreReadAsPurchaseFailures() {
         #expect(StoreKitFailures.failure(StoreKitError.userCancelled) == nil)
         #expect(StoreKitFailures.failure(StoreKitError.networkError(URLError(.notConnectedToInternet))) == .network)

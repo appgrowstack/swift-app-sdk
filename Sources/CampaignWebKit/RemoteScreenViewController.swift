@@ -62,14 +62,20 @@ final class RemoteScreenViewController: UIViewController, UIAdaptivePresentation
         closeButton.addAction(UIAction { [weak self] _ in self?.closeTapped() }, for: .primaryActionTriggered)
         closeButton.isHidden = !closeButtonShown
         view.addSubview(closeButton)
+        let besideWindowControls = layoutGuideBesideWindowControls()
         NSLayoutConstraint.activate([
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
             closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
             run.closeCorner == .topLeft
-                ? closeButton.leftAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leftAnchor, constant: 4)
-                : closeButton.rightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.rightAnchor, constant: -4),
+                ? closeButton.leftAnchor.constraint(equalTo: besideWindowControls.leftAnchor, constant: 4)
+                : closeButton.rightAnchor.constraint(equalTo: besideWindowControls.rightAnchor, constant: -4),
         ])
+    }
+
+    private func layoutGuideBesideWindowControls() -> UILayoutGuide {
+        guard #available(iOS 26, *) else { return view.safeAreaLayoutGuide }
+        return view.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
     }
 
     override func viewIsAppearing(_ animated: Bool) {

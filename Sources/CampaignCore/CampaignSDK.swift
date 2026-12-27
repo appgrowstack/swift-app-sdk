@@ -2,6 +2,6 @@ import Foundation
 
 public enum CampaignSDK {
     public static let name = "swift-app-campaign"
-    public static let version = "0.38.0"
+    public static let version = "0.39.0"
     public static let platform = "ios"
 }

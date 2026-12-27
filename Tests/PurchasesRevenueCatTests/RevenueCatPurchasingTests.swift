@@ -131,7 +131,7 @@ struct RevenueCatPurchasingTests {
         let purchasing = RevenueCatPurchasing(catalog: { catalog }, client: fake, transactions: reader, now: { now })
         #expect(await purchasing.restore() == .nothingToRestore)
         fake.restored = .success(["premium": RevenueCatEntitlementInfo(isActive: true, productID: "app_premium_monthly", expiresAt: nil)])
-        #expect(await purchasing.restore() == .restored([reader.transactions[0]]))
+        #expect(await purchasing.restore() == .restored(reader.transactions))
         fake.restored = .failure(.network)
         #expect(await purchasing.restore() == .failed(.network))
         #expect(await purchasing.storeEntitlement() == nil)

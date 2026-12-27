@@ -120,9 +120,9 @@ private func bought(_ id: String, _ product: String = "annual", expires: Date? =
                      environment: .sandbox, signed: "jws.\(id)")
 }
 
-private func renewed(_ id: String, month: Double, reason: StoreTransactionReason? = .renewal) -> StoreTransaction {
+private func renewed(_ id: String, month: Double) -> StoreTransaction {
     StoreTransaction(store: .appStore, productID: "annual", originalID: id, purchasedAt: start + month * 30 * day, expiresAt: start + (month + 1) * 30 * day,
-                     environment: .sandbox, signed: "jws.\(id)", reason: reason)
+                     environment: .sandbox, signed: "jws.\(id)")
 }
 
 private final class Rejections: @unchecked Sendable {
@@ -257,13 +257,15 @@ struct RetiredPurchaseTests {
 }
 
 struct RefreshTests {
-    @Test(arguments: [nil, "uid:a"]) func onlyPurchasesTheServerHasTakenBeforeAreSentAsARefresh(_ person: String?) async {
+    private let package = PurchasePackage(id: "$rc_annual", offering: "default", productID: "annual", plan: .annual, price: "¥6,000")
+
+    @Test(arguments: [nil, "uid:a"]) func openingTheAppNeverMovesAPurchase(_ person: String?) async {
         let device = Device()
         device.signIn(person)
         device.purchasing.transactions = [bought("1")]
         device.backend.answer = { _ in Backend.active("annual") }
-        await device.entitlements.foreground()
-        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+        #expect(await device.entitlements.foreground().isPremium)
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
         device.pass(16 * minute)
         await device.entitlements.foreground()
         #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
@@ -271,31 +273,108 @@ struct RefreshTests {
         #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
         device.purchasing.transactions = [bought("1"), bought("2", "coins")]
         await device.entitlements.record([bought("2", "coins")])
-        #expect(device.backend.takePosts().filter { $0.refresh == nil } == [.init(ids: ["2"], refresh: nil)])
         device.pass(16 * minute)
         await device.entitlements.foreground()
-        #expect(device.backend.takePosts() == [.init(ids: ["1", "2"], refresh: "1")])
+        #expect(Set(device.backend.takePosts().map(\.refresh)) == ["1"])
     }
 
-    @Test func aRestoreAndASignInAreNotARefresh() async {
+    @Test func openingAnAppWithoutSignInNeverMovesAPurchase() async {
         let device = Device()
-        device.signIn("uid:a")
+        device.purchasing.transactions = [bought("1")]
+        await device.entitlements.foreground()
+        device.pass(16 * minute)
+        await device.entitlements.foreground()
+        await device.entitlements.record([bought("2")])
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1"), .init(ids: ["2"], refresh: "1")])
+    }
+
+    @Test(arguments: [nil, "uid:a", "no sign-in"]) func aPurchaseAndARestoreMoveOnlyWhatWasAskedFor(_ person: String?) async {
+        let device = Device()
+        if person != "no sign-in" { device.signIn(person) }
         device.purchasing.transactions = [bought("1")]
         await device.entitlements.foreground()
         _ = device.backend.takePosts()
+        device.purchasing.purchaseOutcome = .purchased(bought("2"))
+        _ = await device.entitlements.purchase(package)
+        #expect(device.backend.takePosts().filter { $0.refresh == nil } == [.init(ids: ["2"], refresh: nil)])
         device.purchasing.restoreOutcome = .restored([bought("1")])
         _ = await device.entitlements.restore()
-        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+        #expect(device.backend.takePosts().filter { $0.refresh == nil } == [.init(ids: ["1"], refresh: nil)])
+        device.pass(16 * minute)
+        device.purchasing.transactions = [bought("1"), bought("3")]
+        await device.entitlements.foreground()
+        #expect(Set(device.backend.takePosts().map(\.refresh)) == ["1"])
+    }
+
+    @Test(arguments: [nil, "uid:a", "no sign-in"]) func aRestoreThatDidNotArriveIsStillARestoreAfterALaunch(_ person: String?) async {
+        let device = Device()
+        if person != "no sign-in" { device.signIn(person) }
+        device.purchasing.transactions = [bought("1")]
+        await device.entitlements.foreground()
+        device.purchasing.restoreOutcome = .restored([bought("1")])
+        device.backend.isOnline = false
+        _ = await device.entitlements.restore()
+        await device.entitlements.foreground()
+        device.backend.isOnline = true
+        let launched = Device(previous: device)
+        _ = launched.backend.takePosts()
+        await launched.entitlements.foreground()
+        #expect(launched.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+        launched.pass(16 * minute)
+        launched.purchasing.transactions = [bought("1"), bought("2")]
+        await launched.entitlements.foreground()
+        #expect(Set(launched.backend.takePosts().map(\.refresh)) == ["1"])
+    }
+
+    @Test(arguments: [nil, "uid:a"]) func aSignInDoesNotMoveAPurchase(_ before: String?) async {
+        let device = Device()
+        device.signIn(before)
+        device.purchasing.transactions = [bought("1")]
+        await device.entitlements.foreground()
+        _ = device.backend.takePosts()
         device.signIn("uid:b")
+        await device.entitlements.foreground()
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
+    }
+
+    @Test func aRestoreThatDidNotArriveWaitsForThePersonWhoAsked() async {
+        let device = Device()
+        device.signIn("uid:a")
+        device.purchasing.transactions = [bought("1")]
+        device.purchasing.restoreOutcome = .restored([bought("1")])
+        device.backend.isOnline = false
+        _ = await device.entitlements.restore()
+        device.backend.isOnline = true
+        _ = device.backend.takePosts()
+        device.signIn("uid:b")
+        await device.entitlements.foreground()
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
+        device.signIn("uid:a")
         await device.entitlements.foreground()
         #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
     }
 
-    @Test func aPurchaseTheServerHasNeverTakenIsSentApartFromTheRefresh() async {
+    @Test func aRestoreThatDidNotArriveFollowsAMerge() async {
+        let device = Device()
+        device.signIn("uid:a")
+        device.purchasing.restoreOutcome = .restored([bought("1")])
+        device.backend.isOnline = false
+        _ = await device.entitlements.restore()
+        device.backend.isOnline = true
+        device.backend.merges = ["uid:a"]
+        _ = device.backend.takePosts()
+        device.signIn("uid:b", mergedFrom: "uid:a")
+        await device.entitlements.foreground()
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+    }
+
+    @Test func aPostponedRestoreKeepsAskingAndTheRestIsARefresh() async {
         let device = Device()
         device.signIn("uid:a")
         device.purchasing.transactions = [bought("1"), bought("wait")]
         device.backend.judge = { $0 == "wait" ? #"{"status":"retry_later","reason":"payment_pending"}"# : #"{"status":"accepted","reason":null}"# }
+        device.purchasing.restoreOutcome = .restored([bought("wait")])
+        _ = await device.entitlements.restore()
         await device.entitlements.foreground()
         _ = device.backend.takePosts()
         device.pass(16 * minute)
@@ -304,101 +383,80 @@ struct RefreshTests {
         #expect(device.store.record.unsent.map(\.originalID) == ["wait"])
     }
 
-    @Test(arguments: [nil, "uid:a"], [false, true]) func aSignInThatDidNotArriveBeforeTheAppEndedIsNotARefresh(_ before: String?, _ tries: Bool) async {
+    @Test func aRenewalThatWasRestoredIsAskedOnlyOnce() async {
         let device = Device()
-        device.signIn(before)
-        device.purchasing.transactions = [bought("1")]
-        device.backend.answer = { _ in Backend.active("annual") }
-        await device.entitlements.foreground()
-        device.signIn("uid:b")
-        if tries {
-            device.backend.isOnline = false
-            await device.entitlements.foreground()
-            device.backend.isOnline = true
-        }
-        let launched = Device(previous: device)
-        _ = launched.backend.takePosts()
-        await launched.entitlements.foreground()
-        #expect(launched.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
-    }
-
-    @Test func aDeviceThatNeverHadAPersonDoesNotSendARefresh() async {
-        let device = Device()
-        device.purchasing.transactions = [bought("1")]
-        await device.entitlements.foreground()
-        device.pass(16 * minute)
-        await device.entitlements.foreground()
-        await device.entitlements.record([bought("2")])
-        #expect(Set(device.backend.takePosts().map(\.refresh)) == [nil])
-    }
-}
-
-struct RenewalTests {
-    private func subscribed(_ person: String? = "uid:a") async -> Device {
-        let device = Device()
-        device.signIn(person)
-        device.backend.answer = { _ in Backend.active("annual", days: 90) }
-        device.purchasing.transactions = [renewed("1", month: 0)]
-        await device.entitlements.foreground()
-        _ = device.backend.takePosts()
-        return device
-    }
-
-    @Test(arguments: [nil, "uid:a"]) func aRenewalOfAPurchaseTheServerTookIsARefresh(_ person: String?) async {
-        let device = await subscribed(person)
-        for month in 1...2 {
-            device.pass(30 * day)
-            device.purchasing.transactions = [renewed("1", month: Double(month))]
-            await device.entitlements.foreground()
-            #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
-        }
-        #expect(device.store.record.unsent.isEmpty)
-    }
-
-    @Test func aRenewalThatArrivesFromTheStoreIsARefreshAlsoWhenItIsSentAgain() async {
-        let device = await subscribed()
-        device.backend.isOnline = false
-        await device.entitlements.record([renewed("1", month: 1)])
-        #expect(device.store.record.unsent.count == 1)
-        device.backend.isOnline = true
-        let launched = Device(previous: device)
-        launched.purchasing.transactions = [renewed("1", month: 1)]
-        await launched.entitlements.foreground()
-        #expect(Set(device.backend.takePosts().map(\.refresh)) == ["1"])
-        #expect(launched.store.record.unsent.isEmpty)
-    }
-
-    @Test(arguments: [StoreTransactionReason.purchase, nil]) func aPurchaseMadeAgainAfterAnEndIsNotARefresh(_ reason: StoreTransactionReason?) async {
-        let device = await subscribed()
-        await device.entitlements.record([renewed("1", month: 2, reason: reason)])
-        #expect(device.backend.takePosts().first == .init(ids: ["1"], refresh: nil))
-    }
-
-    @Test func aRestoredRenewalIsNotARefreshUntilTheServerTookIt() async {
-        let device = await subscribed()
-        device.purchasing.transactions = [renewed("1", month: 1)]
+        device.signIn("uid:a")
         device.purchasing.restoreOutcome = .restored([renewed("1", month: 1)])
-        device.backend.isOnline = false
         _ = await device.entitlements.restore()
-        device.backend.isOnline = true
-        let launched = Device(previous: device)
-        await launched.entitlements.foreground()
-        #expect(Set(device.backend.takePosts().map(\.refresh)) == [nil])
-        launched.purchasing.transactions = [renewed("1", month: 2)]
-        await launched.entitlements.foreground()
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+        device.purchasing.transactions = [renewed("1", month: 2)]
+        await device.entitlements.foreground()
         #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
     }
 
-    @Test func theFirstRenewalSentForAPersonIsNotARefresh() async {
-        let device = await subscribed()
-        device.purchasing.transactions = [renewed("1", month: 1)]
+    @Test func aProductThatIsNoLongerSoldStaysPremiumOnTheSecondDeviceOfAnAppWithoutSignIn() async {
+        let device = Device()
+        device.purchasing.transactions = [bought("1", "retired")]
+        device.backend.answer = { $0.contains("1") ? Backend.active("retired") : Backend.none }
+        #expect(await device.entitlements.foreground().isPremium)
+        device.pass(minute)
+        await device.stack.me.refresh(force: true)
+        #expect(await device.entitlements.refresh().isPremium)
+        for _ in 0..<2 {
+            device.pass(16 * minute)
+            #expect(await device.entitlements.foreground().isPremium)
+        }
+        #expect(Set(device.backend.takePosts()) == [.init(ids: ["1"], refresh: "1")])
+    }
+
+    @Test func aRestoreWhileNobodyIsSignedInIsNotARestoreOfTheNextPerson() async {
+        let device = Device()
+        device.signIn(nil)
+        device.purchasing.transactions = [bought("1")]
+        device.purchasing.restoreOutcome = .restored([bought("1")])
+        device.backend.isOnline = false
+        _ = await device.entitlements.restore()
+        device.backend.isOnline = true
+        _ = device.backend.takePosts()
         device.signIn("uid:b")
         await device.entitlements.foreground()
-        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
-        let unknown = Device()
-        unknown.signIn("uid:a")
-        await unknown.entitlements.record([renewed("1", month: 1)])
-        #expect(unknown.backend.takePosts() == [.init(ids: ["1"], refresh: nil)])
+        #expect(device.backend.takePosts() == [.init(ids: ["1"], refresh: "1")])
+    }
+
+    @Test func aRestoreThatTheStorePutsOffKeepsAProductThatIsNoLongerSold() async {
+        let device = Device()
+        device.purchasing.transactions = [bought("1", "retired")]
+        device.backend.answer = { _ in Backend.active("retired") }
+        #expect(await device.entitlements.foreground().isPremium)
+        device.backend.answer = { _ in Backend.none }
+        device.backend.judge = { _ in #"{"status":"retry_later","reason":"store_unavailable"}"# }
+        device.purchasing.restoreOutcome = .restored([bought("1", "retired")])
+        _ = await device.entitlements.restore()
+        #expect(device.entitlements.current.isPremium)
+        #expect(await device.entitlements.refresh().isPremium)
+    }
+
+    @Test func theStrongestAnswerOfSeveralRequestsIsUsedWithoutSignIn() async {
+        let device = Device()
+        device.purchasing.transactions = [bought("01", "retired")] + (2...25).map { bought($0 < 10 ? "0\($0)" : "\($0)", "coins") }
+        device.backend.answer = { $0.contains("01") ? Backend.active("retired") : Backend.none }
+        #expect(await device.entitlements.foreground().isPremium)
+    }
+
+    @Test func aRefusedRestoreIsNoLongerARestore() async {
+        let device = Device()
+        device.signIn("uid:a")
+        device.backend.judge = { _ in #"{"status":"rejected","reason":"bad_signature"}"# }
+        device.purchasing.restoreOutcome = .restored([bought("1")])
+        _ = await device.entitlements.restore()
+        #expect(device.store.record.ownership.asked.isEmpty)
+    }
+
+    @Test func thePurchasesKeptByAnOlderVersionAreRead() throws {
+        let kept = #"{"person":"uid:a","unlinked":[],"linked":["app_store:annual:1"],"waiting":{},"accountIDs":{},"taken":["app_store:annual:1"],"rejected":{}}"#
+        let ownership = try JSONDecoder().decode(PurchaseOwnership.self, from: Data(kept.utf8))
+        #expect(ownership.person == "uid:a")
+        #expect(ownership.linked == ["app_store:annual:1"])
     }
 }
 

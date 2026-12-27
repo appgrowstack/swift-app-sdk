@@ -89,7 +89,7 @@ struct PurchasesAppGrowStackTests {
         http.answers["POST /v1/entitlements/google/purchases"] = (200, storeBody)
         let server = AppGrowStackEntitlementServer(stack: makeStack(http))
         let many = (0..<25).map { transaction("t\($0)") } + [transaction("play", store: .playStore)]
-        let answer = try #require(await server.send(many, person: nil, taken: []).answer)
+        let answer = try #require(await server.send(many, person: nil, refreshing: []).answer)
         #expect(answer.productID == "app_premium_annual" && answer.willRenew == true)
         #expect(http.requests.map { $0.url?.path() } == ["/v1/entitlements/transactions", "/v1/entitlements/transactions",
                                                          "/v1/entitlements/google/purchases"])
@@ -366,7 +366,7 @@ struct PurchasesAppGrowStackTests {
     @Test func theRequestSaysThatResultsAreReadAndTheAnswerCarriesTheBasePlan() async throws {
         let http = FakeHTTP()
         http.answers["POST /v1/entitlements/transactions"] = (200, storeBody.replacingOccurrences(of: #""state""#, with: #""base_plan":"monthly","state""#))
-        let answer = try #require(await AppGrowStackEntitlementServer(stack: makeStack(http)).send([transaction("t")], person: nil, taken: []).answer)
+        let answer = try #require(await AppGrowStackEntitlementServer(stack: makeStack(http)).send([transaction("t")], person: nil, refreshing: []).answer)
         #expect(http.requests[0].value(forHTTPHeaderField: "AppGrowStack-Purchase-Results") == "1")
         #expect(answer.basePlan == "monthly")
         http.answers["GET /v1/people/me"] = (200, me(grantBody))
