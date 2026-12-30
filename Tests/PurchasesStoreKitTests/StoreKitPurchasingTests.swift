@@ -78,6 +78,17 @@ private final class FakeClient: StoreKitClient, @unchecked Sendable {
         return products.filter { ids.contains($0.id) }
     }
 
+    var intro: @Sendable (String, Int) async -> Bool = { id, _ in id == "app_premium_annual" }
+    var introAsked: [String] = []
+
+    func isEligibleForIntroOffer(productID: String) async -> Bool {
+        let turn = lock.withLock {
+            introAsked.append(productID)
+            return introAsked.count
+        }
+        return await intro(productID, turn)
+    }
+
     func purchase(productID: String, options: StoreKitPurchaseOptions) async throws(PurchaseFailure) -> StoreKitPurchaseResult {
         lock.withLock { purchased.append((productID, options)) }
         record.add(.opened(productID: productID))
@@ -127,13 +138,127 @@ private func client() -> FakeClient {
     let client = FakeClient()
     client.products = [
         StoreKitProduct(id: "app_premium_annual", kind: .autoRenewable, displayPrice: "¥6,000", price: 6000, currencyCode: "JPY",
-                        period: PurchasePeriod(unit: .year, value: 1), introOffer: trial, introEligible: true),
+                        period: PurchasePeriod(unit: .year, value: 1), introOffer: trial),
         StoreKitProduct(id: "app_premium_monthly", kind: .autoRenewable, displayPrice: "¥800", price: 800, currencyCode: "JPY",
-                        period: PurchasePeriod(unit: .month, value: 1), introOffer: trial, introEligible: false),
+                        period: PurchasePeriod(unit: .month, value: 1), introOffer: trial),
         StoreKitProduct(id: "app_premium_annual_intro", kind: .autoRenewable, displayPrice: "¥4,800", price: 4800, currencyCode: "JPY",
                         period: PurchasePeriod(unit: .year, value: 1)),
     ]
     return client
+}
+
+private final class Door: Sendable {
+    private let (stream, continuation) = AsyncStream<Void>.makeStream()
+
+    func open() { continuation.finish() }
+
+    func passed() async { for await _ in stream {} }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct StoreKitIntroEligibilityTests {
+    private static let firstYear = PurchaseCatalog(offerings: ["first_year": [.init(id: "$rc_annual", plan: .annual, ios: "app_premium_annual")]])
+
+    private func store(_ fake: FakeClient, patience: Duration = .seconds(60)) -> StoreKitPurchasing {
+        StoreKitPurchasing(catalog: { Self.firstYear }, client: fake, introPatience: patience, now: { now })
+    }
+
+    private func isEligible(_ store: StoreKitPurchasing) async throws -> Bool {
+        try #require(try await store.offering("first_year").packages.first).introEligible
+    }
+
+    @Test func aNoIsAskedAgainAndAYesIsKept() async throws {
+        let fake = client()
+        fake.intro = { _, turn in turn == 2 }
+        let store = store(fake)
+        #expect(await store.prefetch())
+        #expect(try await isEligible(store))
+        #expect(try await isEligible(store))
+        #expect(fake.introAsked.count == 2 && fake.asked.count == 1)
+    }
+
+    @Test func readsAtTheSameTimeWaitForOneSlowAnswer() async throws {
+        let (fake, asked, answered) = (client(), Door(), Door())
+        fake.intro = { _, turn in
+            asked.open()
+            await answered.passed()
+            return turn == 1
+        }
+        let store = store(fake, patience: .zero)
+        async let first = isEligible(store)
+        await asked.passed()
+        async let second = isEligible(store)
+        for _ in 0..<100 { await Task.yield() }
+        answered.open()
+        #expect(try await [first, second] == [true, true])
+        #expect(fake.introAsked.count == 1)
+    }
+
+    @Test func aSlowSecondAnswerDoesNotHoldTheOfferingAndIsUsedWhenItArrives() async throws {
+        let (fake, answered) = (client(), Door())
+        fake.intro = { _, turn in
+            if turn == 1 { return false }
+            await answered.passed()
+            return true
+        }
+        let store = store(fake, patience: .milliseconds(10))
+        #expect(try await isEligible(store) == false)
+        #expect(try await isEligible(store) == false)
+        #expect(try await isEligible(store) == false)
+        answered.open()
+        while try await !isEligible(store) { await Task.yield() }
+        #expect(fake.introAsked.count == 2)
+    }
+
+    @Test func aPurchaseARestoreAndATransactionAskAgainAfterAYes() async throws {
+        let bought = transaction("t1", product: "app_premium_annual")
+        let changes: [@Sendable (StoreKitPurchasing) async throws -> Void] = [
+            { store in _ = await store.purchase(try await store.offering("first_year").packages[0], option: nil) },
+            { store in _ = await store.restore() },
+            { store in for await _ in store.transactionUpdates() { break } },
+        ]
+        for change in changes {
+            let fake = client()
+            fake.intro = { _, turn in turn == 1 }
+            fake.result = .success(.success(.verified(bought)))
+            fake.streamed = [.verified(bought)]
+            let store = store(fake)
+            #expect(try await isEligible(store))
+            try await change(store)
+            #expect(try await isEligible(store) == false)
+        }
+    }
+
+    @Test func aSlowAnswerAfterARestoreDoesNotHoldTheOffering() async throws {
+        let (fake, never) = (client(), Door())
+        fake.intro = { _, turn in
+            if turn > 1 { await never.passed() }
+            return true
+        }
+        let store = store(fake, patience: .milliseconds(10))
+        #expect(try await isEligible(store))
+        _ = await store.restore()
+        #expect(try await isEligible(store) == false)
+        never.open()
+    }
+
+    @Test func anAnswerAskedBeforeAPurchaseIsNotKept() async throws {
+        let (fake, asked, answered) = (client(), Door(), Door())
+        fake.intro = { _, turn in
+            guard turn == 1 else { return false }
+            asked.open()
+            await answered.passed()
+            return true
+        }
+        fake.result = .success(.success(.verified(transaction("t1", product: "app_premium_annual"))))
+        let store = store(fake)
+        async let before = isEligible(store)
+        await asked.passed()
+        let package = PurchasePackage(id: "$rc_annual", offering: "first_year", productID: "app_premium_annual", plan: .annual, price: "¥6,000")
+        _ = await store.purchase(package, option: nil)
+        answered.open()
+        _ = try await before
+        #expect(try await isEligible(store) == false)
+    }
 }
 
 struct StoreKitPurchasingTests {
@@ -149,6 +274,14 @@ struct StoreKitPurchasingTests {
         #expect(offering.packages[1].introOffer == trial && !offering.packages[1].introEligible)
         let offer = try await purchasing.offering("annual_offer")
         #expect(offer.packages.map(\.productID) == ["app_premium_annual_intro"])
+    }
+
+    @Test func aPackageCarriesTheNameFromTheStoreAlsoWhenItIsPaidMonthly() async throws {
+        let fake = withMonthlyPlan()
+        fake.products[0].displayName = "Premium Yearly"
+        let annual = try #require(try await StoreKitPurchasing(catalog: { catalog }, client: fake, now: { now }).offering("default").packages.first)
+        #expect(annual.displayName == "Premium Yearly")
+        #expect(annual.committed?.displayName == "Premium Yearly")
     }
 
     @Test func anUnknownOfferingOrOneWithoutStoreProductsIsNotFound() async {
@@ -250,7 +383,7 @@ struct StoreKitPurchasingTests {
     private func withMonthlyPlan() -> FakeClient {
         let fake = client()
         fake.products[0] = StoreKitProduct(id: "app_premium_annual", kind: .autoRenewable, displayPrice: "¥6,000", price: 6000, currencyCode: "JPY",
-                                           period: PurchasePeriod(unit: .year, value: 1), introOffer: trial, introEligible: true, monthlyPlan: yearly)
+                                           period: PurchasePeriod(unit: .year, value: 1), introOffer: trial, monthlyPlan: yearly)
         return fake
     }
 

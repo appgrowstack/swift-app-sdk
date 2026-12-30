@@ -25,7 +25,9 @@ let catalog = try PurchaseCatalog(json: paywallJSON)
 let offering = try await purchasing.offering("annual_offer")
 ```
 
-`offering(_:)` throws `PurchaseFailure.productNotFound` when the offering is not in the catalog or the store has none of its products. `RevenueCatPurchasing` reads only the named RevenueCat offering and never falls back to the current one. Each `PurchasePackage` carries its offering, the plan, the store price, the introductory offer and whether this person can use it (`introEligible`).
+`offering(_:)` throws `PurchaseFailure.productNotFound` when the offering is not in the catalog or the store has none of its products. `RevenueCatPurchasing` reads only the named RevenueCat offering and never falls back to the current one. Each `PurchasePackage` carries its offering, the plan, the store price, the name in the store (`displayName`), the introductory offer and whether this person can use it (`introEligible`).
+
+`StoreKitPurchasing` waits for the first answer of the App Store about `introEligible`, which can take seconds. StoreKit gives only yes or no and never says that it could not find out, so a no is asked again each time you read the offering. That waits for 1 second at most, then gives the no it had. A yes that arrives later is used the next time you read. A yes is kept until a purchase, a restore or a new transaction. After that it counts as a no and is asked again in the same way. Read the offering again when you are about to show the offer. Do not keep `introEligible` in your app.
 
 ### Passes
 

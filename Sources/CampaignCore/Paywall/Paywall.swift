@@ -80,6 +80,7 @@ public final class Paywall {
     private let appName: String
     public let forEntitled: Set<String>
     public var closableMinimalPlacements: Set<String> = []
+    public var fallbackLegal: CampaignLegal?
     private var bundledFile: PaywallBundledFile??
     private var lastTransaction: StoreTransaction?
     private var purchaseCount = 0
@@ -438,7 +439,7 @@ public final class Paywall {
 
     private func showMinimal(_ placement: String, closable: Bool, alreadyPremium: Bool) async -> PaywallOutcome? {
         if !alreadyPremium, entitlements.current.isPremium { return .entitled(entitlements.current.source) }
-        let model = MinimalPaywallModel(appName: appName, legal: campaignSet?.legal, purchasing: purchasing,
+        let model = MinimalPaywallModel(appName: appName, legal: campaignSet?.legal ?? fallbackLegal, purchasing: purchasing,
                                         entitlements: entitlements)
         model.closable = closable
         model.onPurchased = { [weak self] transaction in self?.purchased(transaction) }

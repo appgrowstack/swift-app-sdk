@@ -37,7 +37,17 @@ let preview = await paywall.presentationResult("onboarding_end")
 
 ## 何も読めない時
 
-前に読んだ組 → 同梱のファイル `appgrowstack-campaigns.json` → `MinimalPaywall` の順に使う。同梱のファイルの形は `{"set": <署名した組>, "bundles": {"<sha256>": "<HTML>"}}`。組の署名をアプリの公開キーで検証し、バンドルはハッシュで検証する。`MinimalPaywall` はアプリ名・Offering `default` の商品・購入・復元・組の `legal` のリンクだけを出し、`gate: purchase` の時と `fallback_gate` が `purchase` のプレースメントの時と、`open` でほかに出せる画面が無い時に出す。
+前に読んだ組 → 同梱のファイル `appgrowstack-campaigns.json` → `MinimalPaywall` の順に使う。同梱のファイルの形は `{"set": <署名した組>, "bundles": {"<sha256>": "<HTML>"}}`。組の署名をアプリの公開キーで検証し、バンドルはハッシュで検証する。`MinimalPaywall` はアプリ名・Offering `default` のプラン・復元・利用規約とプライバシーポリシーのリンクだけを出し、`gate: purchase` の時と `fallback_gate` が `purchase` のプレースメントの時と、`open` でほかに出せる画面が無い時に出す。
+
+プランごとに、ストアの名前（`PurchasePackage.displayName`）・値段と期間・今日払う額を出す。この人が使える導入価格があれば、最初の期間の値段と、その後の値段の両方を出す。更新するプランがあれば、自動で更新される事と解約の場所も出す。買い切りの商品には出さない。値段と期間は商品の情報から作る。`RevenueCatPurchasing` のように `displayName` を渡さない `StorePurchasing` では、プランの種類から作った名前（「年額プラン」）を出す。文は英語と日本語がある（`MinimalPaywallText`）。
+
+リンクは組の `legal` を使う。組を1度も取れていない時のために、アプリのリンクを起動の時に渡す。
+
+```swift
+paywall.fallbackLegal = CampaignLegal(terms: termsURL, privacy: privacyURL)
+```
+
+組にリンクがあれば、そちらを優先する。どちらも無ければ、リンクは出さない。
 
 `MinimalPaywall` は、指定しなければ閉じられない。買わなくても使えるアプリは、閉じられるプレースメントの名前を渡す。
 

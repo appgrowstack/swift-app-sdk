@@ -110,6 +110,7 @@ public struct PurchasePackage: Sendable, Hashable, Codable, Identifiable {
     public let introEligible: Bool
     public let commitment: PurchaseCommitment?
     public let basePlan: String?
+    public var displayName: String? = nil
 
     public init(id: String, offering: OfferingID, productID: String, plan: PurchasePlan, price: String, priceAmountMicros: Int? = nil,
                 currencyCode: String? = nil, period: PurchasePeriod? = nil, passLength: PurchasePeriod? = nil,
@@ -137,9 +138,11 @@ public struct PurchasePackage: Sendable, Hashable, Codable, Identifiable {
     public var committed: PurchasePackage? {
         guard let commitment else { return nil }
         if isCommitment { return self }
-        return PurchasePackage(id: commitment.packageID, offering: offering, productID: productID, plan: plan, price: commitment.price,
-                               priceAmountMicros: commitment.priceAmountMicros, currencyCode: currencyCode,
-                               period: PurchasePeriod(unit: .month, value: 1), commitment: commitment, basePlan: basePlan)
+        var package = PurchasePackage(id: commitment.packageID, offering: offering, productID: productID, plan: plan, price: commitment.price,
+                                      priceAmountMicros: commitment.priceAmountMicros, currencyCode: currencyCode,
+                                      period: PurchasePeriod(unit: .month, value: 1), commitment: commitment, basePlan: basePlan)
+        package.displayName = displayName
+        return package
     }
 
     public static func micros(_ amount: Decimal) -> Int {

@@ -794,6 +794,23 @@ struct PaywallTests {
         #expect(await outcome.value == .purchased(productID: "app_annual"))
     }
 
+    @Test func theMinimalPaywallUsesTheLinksOfTheAppOnlyWhenTheSetHasNone() async throws {
+        let own = CampaignLegal(terms: try #require(URL(string: "https://app.example/terms")),
+                                privacy: try #require(URL(string: "https://app.example/privacy")))
+        for (set, given, expected) in [(nil, own, "https://app.example/terms"), (nil, nil, nil),
+                                       (paywallSet([]), own, "https://example.com/terms")] as [(Data?, CampaignLegal?, String?)] {
+            let box = PaywallHarness()
+            let paywall = await box.paywall(set)
+            paywall.fallbackLegal = given
+            let outcome = Task { await paywall.open("settings") }
+            await box.waitShown(1)
+            #expect(box.presenter.top?.how == .minimal)
+            #expect(box.presenter.minimal?.legal?.terms.absoluteString == expected)
+            box.presenter.minimal?.close()
+            #expect(await outcome.value == .closed)
+        }
+    }
+
     @Test func theAppCanMakeTheMinimalPaywallClosableForAPlacement() async {
         let box = PaywallHarness()
         let paywall = await box.paywall(paywallSet([], placements: ["settings": ["fallback_gate": "purchase"],

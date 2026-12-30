@@ -37,7 +37,17 @@ The first time a step with an `offer` is shown, `OfferWindows` opens the window 
 
 ## When nothing can be read
 
-The order is the last set read, then the bundled file `appgrowstack-campaigns.json`, then `MinimalPaywall`. The bundled file is `{"set": <signed set>, "bundles": {"<sha256>": "<HTML>"}}`; the set's signature is checked with the app's public keys and each bundle with its hash. `MinimalPaywall` shows the app name, the `default` Offering, buy, restore and the set's `legal` links, and is shown for `gate: purchase`, for a placement whose `fallback_gate` is `purchase`, and when `open` can show nothing else.
+The order is the last set read, then the bundled file `appgrowstack-campaigns.json`, then `MinimalPaywall`. The bundled file is `{"set": <signed set>, "bundles": {"<sha256>": "<HTML>"}}`; the set's signature is checked with the app's public keys and each bundle with its hash. `MinimalPaywall` shows the app name, the `default` Offering, restore and the links to the terms and the privacy policy, and is shown for `gate: purchase`, for a placement whose `fallback_gate` is `purchase`, and when `open` can show nothing else.
+
+Each plan has its name in the store (`PurchasePackage.displayName`), its price and period, and what is paid today. With an intro offer the person can use, it says the first period with its price and the price after it. When a plan renews, the screen also says that it renews automatically and where to cancel. A product bought once has no such text. Prices and periods come from the product. A `StorePurchasing` that gives no `displayName`, such as `RevenueCatPurchasing`, gets a name made from the plan ("Yearly plan"). The words are in English and Japanese (`MinimalPaywallText`).
+
+The links come from the set's `legal`. Pass your own at launch so that they are there when no set was ever read:
+
+```swift
+paywall.fallbackLegal = CampaignLegal(terms: termsURL, privacy: privacyURL)
+```
+
+The set's links are used when it has them. Without either, no links are shown.
 
 `MinimalPaywall` cannot be closed by default. An app that people can use without buying names the placements where it can be closed:
 

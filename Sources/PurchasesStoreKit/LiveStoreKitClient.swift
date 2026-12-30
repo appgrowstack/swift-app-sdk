@@ -16,9 +16,12 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
             throw StoreKitFailures.failure(error) ?? .storeUnavailable
         }
         lock.withLock { for product in fetched { products[product.id] = product } }
-        var out: [StoreKitProduct] = []
-        for product in fetched { out.append(await Self.product(product)) }
-        return out
+        return fetched.map(Self.product)
+    }
+
+    func isEligibleForIntroOffer(productID: String) async -> Bool {
+        guard let subscription = lock.withLock({ products[productID] })?.subscription, subscription.introductoryOffer != nil else { return false }
+        return await Product.SubscriptionInfo.isEligibleForIntroOffer(for: subscription.subscriptionGroupID)
     }
 
     func purchase(productID: String, options: StoreKitPurchaseOptions) async throws(PurchaseFailure) -> StoreKitPurchaseResult {
@@ -180,7 +183,7 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
         }
     }
 
-    static func product(_ product: Product) async -> StoreKitProduct {
+    static func product(_ product: Product) -> StoreKitProduct {
         let kind: StoreKitProduct.Kind = switch product.type {
         case .autoRenewable: .autoRenewable
         case .nonRenewable: .nonRenewable
@@ -195,10 +198,11 @@ final class LiveStoreKitClient: StoreKitClient, @unchecked Sendable {
                 periodCount: offer.period.value, cycles: offer.periodCount, paymentMode: StoreKitFailures.paymentMode(offer.paymentMode),
                 renewalPrice: product.displayPrice)
         }
-        let eligible = if intro != nil, let subscription { await subscription.isEligibleForIntroOffer } else { false }
-        return StoreKitProduct(id: product.id, kind: kind, displayPrice: product.displayPrice, price: product.price,
-                               currencyCode: product.priceFormatStyle.currencyCode, period: period, introOffer: intro, introEligible: eligible,
-                               monthlyPlan: monthlyPlan(product))
+        var read = StoreKitProduct(id: product.id, kind: kind, displayPrice: product.displayPrice, price: product.price,
+                                   currencyCode: product.priceFormatStyle.currencyCode, period: period, introOffer: intro,
+                                   monthlyPlan: monthlyPlan(product))
+        read.displayName = product.displayName
+        return read
     }
 }
 

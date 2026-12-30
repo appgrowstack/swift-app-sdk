@@ -25,7 +25,9 @@ let catalog = try PurchaseCatalog(json: paywallJSON)
 let offering = try await purchasing.offering("annual_offer")
 ```
 
-`offering(_:)` は、Offeringが一覧に無い時と、ストアにその商品が1つも無い時に `PurchaseFailure.productNotFound` を投げる。`RevenueCatPurchasing` は名前を指定したRevenueCatのOfferingだけを読み、currentに落とさない。`PurchasePackage` はOffering・プラン・ストアの値段・導入価格と、この人が使えるか（`introEligible`）を持つ。
+`offering(_:)` は、Offeringが一覧に無い時と、ストアにその商品が1つも無い時に `PurchaseFailure.productNotFound` を投げる。`RevenueCatPurchasing` は名前を指定したRevenueCatのOfferingだけを読み、currentに落とさない。`PurchasePackage` はOffering・プラン・ストアの値段・ストアの名前（`displayName`）・導入価格と、この人が使えるか（`introEligible`）を持つ。
+
+`StoreKitPurchasing` は、`introEligible` についてのApp Storeの最初の返事を待つ。数秒かかることがある。StoreKitの返事は「使える」か「使えない」だけで、調べられなかった事は伝わらない。そのため「使えない」はOfferingを読むたびに聞き直す。聞き直す時に待つのは1秒までで、過ぎたら前の「使えない」を返す。後から届いた「使える」は、次に読んだ時に使う。「使える」は、購入・復元・新しい取引があるまで覚えておく。その後は「使えない」と同じ扱いにして、同じように聞き直す。案内を出す直前にOfferingを読み直し、`introEligible` をアプリの中に残さない。
 
 ### 期間のある買い切り
 
